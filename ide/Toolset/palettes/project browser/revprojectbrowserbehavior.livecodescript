@@ -170,8 +170,53 @@ end hxtApplyAppearance
 on resizeStack
    lock screen
    set the rect of group "content" of card 1 of me to the contentRect of me
+   updateEmptyLabel
    unlock screen
 end resizeStack
+
+constant kEmptyLabel = "No open stacks"
+
+# Shows a large dimmed label in the middle of the list while there is nothing
+# to list, so that an empty Project Browser does not look broken.
+command updateEmptyLabel
+   local tEmpty, tOldDefault, tCantModify, tRect
+   put sDisplayArray["visible object keys"] is empty into tEmpty
+   
+   if there is not a field "emptyLabel" of card 1 of me then
+      if not tEmpty then exit updateEmptyLabel
+      
+      put the defaultStack into tOldDefault
+      put the cantModify of me into tCantModify
+      lock messages
+      set the cantModify of me to false
+      set the defaultStack to the short name of me
+      reset the templateField
+      create field "emptyLabel"
+      reset the templateField
+      set the lockText of field "emptyLabel" of card 1 of me to true
+      set the traversalOn of field "emptyLabel" of card 1 of me to false
+      set the opaque of field "emptyLabel" of card 1 of me to false
+      set the showBorder of field "emptyLabel" of card 1 of me to false
+      set the threeD of field "emptyLabel" of card 1 of me to false
+      set the showFocusBorder of field "emptyLabel" of card 1 of me to false
+      set the textAlign of field "emptyLabel" of card 1 of me to "center"
+      set the textSize of field "emptyLabel" of card 1 of me to 18
+      set the blendLevel of field "emptyLabel" of card 1 of me to 50
+      set the text of field "emptyLabel" of card 1 of me to kEmptyLabel
+      set the cantModify of me to tCantModify
+      set the defaultStack to tOldDefault
+      unlock messages
+   end if
+   
+   if tEmpty then
+      put the contentRect of me into tRect
+      set the rect of field "emptyLabel" of card 1 of me to \
+            item 1 of tRect + 10, (item 2 of tRect + item 4 of tRect) div 2 - 16, \
+            item 3 of tRect - 10, (item 2 of tRect + item 4 of tRect) div 2 + 16
+      set the layer of field "emptyLabel" of card 1 of me to top
+   end if
+   set the visible of field "emptyLabel" of card 1 of me to tEmpty
+end updateEmptyLabel
 
 on closeStack
    local tExpanded
@@ -223,6 +268,10 @@ on ideNewControl pTarget
    else
       addControlToProjectBrowser pTarget
    end if
+   
+   # Open out the card (and any groups) the new control is in, so that it
+   # is listed straight away.
+   showObjects pTarget
 end ideNewControl
 
 on ideNewCard pTarget
@@ -464,6 +513,16 @@ command buildProjectView pRememberExpansion
    
    put revIDEGetPreference("pb_sections") into tSections
    
+   # Which stacks are listed already. A row that addStackToProjectBrowser
+   # put in just before this rebuild is marked as new and does not count.
+   local tOldStacksA
+   repeat for each key tKey in sDisplayArray["objects"]
+      if sDisplayArray["objects"][tKey]["type"] is "stack" \
+            and sDisplayArray["objects"][tKey]["justAdded"] is not true then
+         put true into tOldStacksA[sDisplayArray["objects"][tKey]["long id"]]
+      end if
+   end repeat
+   
    if pRememberExpansion then
       repeat for each key tKey in sDisplayArray["objects"]
          if sDisplayArray["objects"][tKey]["expanded"] is true then
@@ -539,9 +598,55 @@ command buildProjectView pRememberExpansion
       end if
    end repeat
    
+   # A stack starts opened out to its cards' controls. That is done once,
+   # when the stack first appears in the list, so collapsing it sticks.
+   discloseNewStacks tOldStacksA
+   
    refreshProjectView
    unlock screen
 end buildProjectView
+
+constant kDiscloseMaxCards = 10
+
+# Expands the row of each stack that was not in the list before, and the
+# rows of its cards, so that its controls are listed without any clicking.
+# Only the first few cards of a long stack are opened out.
+#
+# pOldStacksA: the long ids of the stacks that were already listed, as keys
+private command discloseNewStacks pOldStacksA
+   local tStacks, tKey, tStack, tCard
+   repeat for each key tKey in sDisplayArray["objects"]
+      if sDisplayArray["objects"][tKey]["type"] is not "stack" then next repeat
+      put sDisplayArray["objects"][tKey]["long id"] into tStack
+      if tStack is empty or pOldStacksA[tStack] then next repeat
+      put tStack & return after tStacks
+   end repeat
+   
+   repeat for each line tStack in tStacks
+      if not exists(tStack) then next repeat
+      discloseRow tStack
+      repeat with tCard = 1 to min(the number of cards of tStack, kDiscloseMaxCards)
+         discloseRow the long id of card tCard of tStack
+      end repeat
+   end repeat
+end discloseNewStacks
+
+private command discloseRow pObject
+   local tRow, tVisibleRows, tVisibleRowNumber
+   put getRow(pObject) into tRow
+   if tRow is empty then exit discloseRow
+   if sDisplayArray["objects"][tRow]["expanded"] is true then exit discloseRow
+   if sDisplayArray["objects"][tRow]["childCount"] is 0 then exit discloseRow
+   
+   set the wholeMatches to true
+   put sDisplayArray["visible object keys"] into tVisibleRows
+   put itemOffset(tRow, tVisibleRows) into tVisibleRowNumber
+   if tVisibleRowNumber is 0 then exit discloseRow
+   
+   put false into sDisplayArray["objects"][tRow]["expanded"]
+   addChildren pObject, tRow, false
+   dispatch "TreeToggleRow" to group "objectList" with sDisplayArray, tVisibleRowNumber, 0, true
+end discloseRow
 
 on refreshProjectView
    updateListeners
@@ -550,6 +655,7 @@ on refreshProjectView
    lock messages
    send "RenderView" to group "objectList" of me
    unlock messages
+   updateEmptyLabel
    ideSelectedObjectChanged
 end refreshProjectView
 
@@ -1639,6 +1745,7 @@ on addStackToProjectBrowser pTarget
    
    put tIndex into sLongIDToRow[pTarget]
    put revIDEStackProperties(pTarget, 1) into sDisplayArray["objects"][tIndex]
+   put true into sDisplayArray["objects"][tIndex]["justAdded"]
    
    if tVisibleRows is empty then
       put tIndex into tVisibleRows

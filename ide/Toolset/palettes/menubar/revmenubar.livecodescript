@@ -714,7 +714,10 @@ on layoutMenu
    hide group "tutorial" of me
    hide group "upgrade" of me
    
-   set the width of me to tLeft
+   # Docked layout: the tool buttons go after the toolbar\'s own, and the
+   # toolbar then runs the width of the screen.
+   revIDEDockLayoutToolbar the long id of me, tLeft, tTop
+   set the width of me to the result
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me
    set the topleft of group "revMenuBar" of me to 0,0
@@ -2112,6 +2115,8 @@ private function revMenubarViewMenu pContext
    put "-" & return after tView
    put toggleMenuItem("Palettes", gREVPalettes is empty) & return after tView
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
+   put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & return after tView
+   put "!i:rectangle.split.3x1 " before line -1 of tView
    put "-" & return after tView
    put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & return after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
@@ -3345,6 +3350,9 @@ on revMenubarViewMenuPick pWhich
          break
       case "Palettes"
          revIDETogglePaletteView
+         break
+      case "Docked Layout"
+         revIDEDockToggle
          break
    end switch
 end revMenubarViewMenuPick

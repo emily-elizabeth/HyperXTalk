@@ -1206,6 +1206,7 @@ command revInternal__InitialiseLibraries
    put return & "revSBLibrary" after tLoadList
    put return & "revIDELibrary" after tLoadList
    put return & "revidemessagehandlerlibrary" after tLoadList
+   put return & "revIDEDockLibrary" after tLoadList
    put return & "revBackScriptLibrary" after tLoadList 
    // HXT put return & "revDeployLibrary" after tLoadList
    put return & "revDebuggerLibrary" after tLoadList 
@@ -1636,7 +1637,17 @@ command revInternal__InitialiseTools
    
    --PM-2015-10-05: [[ Bug 16099 ]] IDE should default to Pointer tool and highlight its icon on the Tools palette
    revIDESetTool "pointer"
-   
+
+   # Docked layout: the toolbar stands in for the Tools palette, so do not
+   # open the palette at all. Opening it and closing it again a moment
+   # later shows as a flash while the IDE starts.
+   if revIDEDockIsOn() then
+      set the showInvisibles of stack tToolsStackName to false
+      set the _ideoverride of stack tToolsStackName to true
+      revInternal__Log "Leave", "Tools Initialisation"
+      return true
+   end if
+
    lock screen
    go invisible stack tToolsStackName as palette
    revIDEPositionPalette("tools")

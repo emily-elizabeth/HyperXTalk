@@ -98,6 +98,10 @@ on ideInspectObjects pObjects
    palette stack tTargetInspector
    unlock messages
    set the cSelectedObjects of stack tTargetInspector to tSelectedObjects
+   # Docked layout: put the inspector in its pane, and again once it has
+   # sized itself to what it shows.
+   revIDEDockLayout
+   send "revIDEDockLayout" to stack "revIDEDockLibrary" in 200 milliseconds
   
    unlock screen
 end ideInspectObjects

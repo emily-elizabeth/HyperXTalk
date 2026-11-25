@@ -1,0 +1,1124 @@
+script "revIDEDockLibrary"
+/*
+Docked layout for the IDE (experimental).
+
+When the "ideDockedLayout" preference is true:
+
+- the toolbar under the menubar runs the full width of the screen and gains
+  the Pointer and Browse tools plus one button per group of tools (Buttons,
+  Fields, Controls, Widgets, Shapes, Draw, Paint). A group button opens a
+  popover listing that group's tools;
+- the Tools palette is closed, since the toolbar replaces it;
+- the Project Browser, the property inspector and the Message Box are laid
+  out as panes on the right and along the bottom of the screen, without
+  title bars;
+- the space left over is kept for the stacks being worked on (it is what a
+  zoomed stack fills).
+
+The palettes stay ordinary stacks, so nothing in them changes and turning the
+preference off puts everything back where it was.
+
+All pane placement goes through __dockPlace. That is the one handler to change
+if the engine later lets a stack be attached to another stack's window.
+*/
+
+constant kDockPreference = "ideDockedLayout"
+constant kDockRightWidth = 300
+constant kDockGap = 1
+constant kDockTitleBarHeight = 30
+constant kInspectorPrefix = "revPropertyInspector"
+
+constant kToolbarGroup = "dockTools"
+constant kToolbarButtonHeight = 43
+constant kToolbarMinButtonWidth = 52
+constant kToolbarPadding = 10
+constant kToolbarDividerWidth = 2
+constant kToolbarDividerHeight = 41
+
+constant kPopoverStack = "revIDEDockToolsPopover"
+constant kPopoverColumns = 3
+constant kPopoverCellWidth = 96
+constant kPopoverCellHeight = 62
+constant kPopoverMargin = 8
+constant kPopoverTopMargin = 16
+constant kPopoverScrollStep = 30
+constant kPopoverMaxHeight = 390
+
+local sLayingOut
+local sWellRect
+local sDecorationsA
+local sColumnWidth
+local sPopoverClosedAt
+local sHiddenForRun
+
+on extensionInitialize
+   if the target is me then
+      insert the script of me into back
+   end if
+end extensionInitialize
+
+on extensionFinalize
+   if the target is me then
+      remove the script of me from back
+   end if
+end extensionFinalize
+
+################################################################################
+# Switching
+################################################################################
+
+/**
+Returns true if the IDE is using the docked layout.
+*/
+function revIDEDockIsOn
+   return revIDEGetPreference(kDockPreference) is true
+end revIDEDockIsOn
+
+/**
+Returns the rect, in screen coordinates, left free for the user's stacks.
+Empty when the docked layout is off or has not been laid out yet.
+*/
+function revIDEDockWellRect
+   if not revIDEDockIsOn() then return empty
+   return sWellRect
+end revIDEDockWellRect
+
+command revIDEDockToggle
+   revIDEDockSet not revIDEDockIsOn()
+end revIDEDockToggle
+
+/**
+Turns the docked layout on or off.
+
+pOn (boolean): true for the docked layout, false for the floating palettes.
+*/
+command revIDEDockSet pOn
+   local tStack, tTools
+   put revIDEPaletteToStackName("tools") into tTools
+
+   if pOn is true then
+      if not revIDEDockIsOn() then
+         # Remember where the floating palettes were. This has to happen
+         # before the preference is set: once it is, rects are not stored.
+         repeat for each line tStack in tTools & return & __dockedStacks()
+            if __isShowing(tStack) and not (tStack begins with kInspectorPrefix) then
+               revIDESetPaletteRectPreference tStack
+            end if
+         end repeat
+      end if
+      revIDESetPreference kDockPreference, true
+      __closeToolsPalette
+      __relayoutMenubar
+      revIDEDockEnsurePanes
+      revIDEDockLayout
+      __fitUserStacks
+   else
+      __closePopover
+      __showPanesHiddenForRun
+      revIDESetPreference kDockPreference, false
+      put empty into sWellRect
+      put empty into sColumnWidth
+      __relayoutMenubar
+      repeat for each line tStack in __dockedStacks()
+         if there is not a stack tStack then next repeat
+         __restoreDecorations tStack
+         if tStack begins with kInspectorPrefix then next repeat
+         if the mode of stack tStack is not 0 then
+            revIDEPositionPalette tStack
+         end if
+      end repeat
+      if not __isShowing(tTools) then
+         revIDEOpenPalette "tools"
+      end if
+      ideSetWindowBoundingRect
+   end if
+end revIDEDockSet
+
+/**
+Lays the open palettes out as panes. Does nothing when the docked layout is
+off, so it is safe to call from anywhere a palette opens, closes or resizes.
+
+pWhen (optional): "startup" when called as the IDE finishes launching. The
+Tools palette the IDE has just restored is closed then.
+*/
+command revIDEDockLayout pWhen
+   if not revIDEDockIsOn() then exit revIDEDockLayout
+   if sLayingOut is true then exit revIDEDockLayout
+   put true into sLayingOut
+
+   local tError, tOldWell
+   put sWellRect into tOldWell
+   try
+      if pWhen is "startup" then
+         __closeToolsPalette
+         __relayoutMenubar
+         send "revIDEDockEnsurePanes" to me in 500 milliseconds
+      end if
+      __layout
+      # A pane that grew (the inspector, usually) may now cover a stack.
+      if tOldWell is not empty and sWellRect is not tOldWell then
+         __fitUserStacks
+      end if
+   catch tError
+      put false into sLayingOut
+      throw tError
+   end try
+
+   put false into sLayingOut
+end revIDEDockLayout
+
+/**
+Sets the windowBoundingRect to the space left between the panes.
+Called by ideSetWindowBoundingRect while the docked layout is on.
+*/
+command revIDEDockSetBoundingRect
+   if sWellRect is empty then
+      revIDEDockLayout
+   end if
+   if sWellRect is not empty then
+      set the windowBoundingRect to sWellRect
+   end if
+end revIDEDockSetBoundingRect
+
+################################################################################
+# Which panes are open
+################################################################################
+
+/**
+Opens the Project Browser and the property inspector if they are not open
+already. While the docked layout is on the two are always there together in
+Edit mode; in Run mode (the browse tool) they are out of the way.
+*/
+command revIDEDockEnsurePanes
+   if not revIDEDockIsOn() then exit revIDEDockEnsurePanes
+   if the tool is "browse tool" then exit revIDEDockEnsurePanes
+   if sHiddenForRun is not empty then exit revIDEDockEnsurePanes
+   
+   if not __isShowing(revIDEPaletteToStackName("project browser")) then
+      revIDEOpenPalette "project browser"
+   end if
+   
+   if __inspectorStack() is empty then
+      local tObjects
+      put __inspectTarget() into tObjects
+      if tObjects is not empty then
+         revIDEInspectObjects tObjects
+      end if
+   end if
+   revIDEDockLayout
+end revIDEDockEnsurePanes
+
+# What the inspector should show when it is opened for the user: the
+# selection, or failing that the stack being edited.
+private function __inspectTarget
+   local tObjects
+   put the selectedObjects into tObjects
+   if tObjects is not empty then return tObjects
+   
+   local tStack
+   put the short name of the topStack into tStack
+   if tStack is empty or revIDEStackNameIsIDEStack(tStack) then return empty
+   if the mode of stack tStack is not 1 then return empty
+   return the long id of stack tStack
+end __inspectTarget
+
+/**
+Sent by the toolbar when the tool changes. Going to the browse tool hides
+the Project Browser and the inspector, leaving the stack room to run;
+any other tool brings them back.
+*/
+command revIDEDockToolChanged
+   revIDEDockToolbarRefresh
+   if not revIDEDockIsOn() then exit revIDEDockToolChanged
+   
+   if the tool is "browse tool" then
+      local tStack
+      repeat for each line tStack in __dockedStacks()
+         if tStack is revIDEPaletteToStackName("message box") then next repeat
+         if __isShowing(tStack) then
+            hide stack tStack
+            put tStack & return after sHiddenForRun
+         end if
+      end repeat
+      revIDEDockLayout
+   else
+      __showPanesHiddenForRun
+      revIDEDockEnsurePanes
+   end if
+end revIDEDockToolChanged
+
+private command __showPanesHiddenForRun
+   local tStack, tHidden
+   put sHiddenForRun into tHidden
+   put empty into sHiddenForRun
+   repeat for each line tStack in tHidden
+      if there is a stack tStack and the mode of stack tStack is not 0 then
+         show stack tStack
+      end if
+   end repeat
+end __showPanesHiddenForRun
+
+/**
+Sent by the toolbar when a stack is created, opened or brought forward, so
+that the inspector appears once there is something for it to show.
+*/
+command revIDEDockStackChanged
+   if not revIDEDockIsOn() then exit revIDEDockStackChanged
+   if __inspectorStack() is empty or not __isShowing(revIDEPaletteToStackName("project browser")) then
+      send "revIDEDockEnsurePanes" to me in 200 milliseconds
+   end if
+end revIDEDockStackChanged
+
+################################################################################
+# Panes
+################################################################################
+
+private command __layout
+   local tMenuBar, tBrowser, tMessageBox, tInspector
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   put revIDEPaletteToStackName("project browser") into tBrowser
+   put revIDEPaletteToStackName("message box") into tMessageBox
+   put __inspectorStack() into tInspector
+
+   # The screen the menubar is on, less the system menu bar and Dock.
+   local tScreen, tLeft, tTop, tRight, tBottom
+   put revIDEStackScreenRect(tMenuBar, true) into tScreen
+   if tScreen is "0,0,0,0" then exit __layout
+   put item 1 of tScreen into tLeft
+   put item 2 of tScreen into tTop
+   put item 3 of tScreen into tRight
+   put item 4 of tScreen into tBottom
+
+   # The toolbar stands in for the Tools palette, so it is never left open.
+   __closeToolsPalette
+   
+   if __isShowing(tMenuBar) then
+      if the width of stack tMenuBar is not tRight - tLeft then
+         __relayoutMenubar
+      end if
+      put the bottom of stack tMenuBar + kDockGap into tTop
+   end if
+
+   # Right: the Project Browser above the property inspector.
+   local tHasBrowser, tHasInspector
+   put __isShowing(tBrowser) into tHasBrowser
+   put tInspector is not empty into tHasInspector
+
+   # One width for the whole column. The inspector says how narrow it can
+   # go for what it is showing; the column never shrinks again once it
+   # has had to widen, so the middle does not keep shifting.
+   put max(kDockRightWidth, sColumnWidth) into sColumnWidth
+   if tHasInspector then
+      put max(sColumnWidth, the minWidth of stack tInspector) into sColumnWidth
+   end if
+
+   local tColumnLeft, tColumnTop
+   put tRight - sColumnWidth into tColumnLeft
+   put tTop into tColumnTop
+
+   if tHasBrowser then
+      local tBrowserBottom
+      if tHasInspector then
+         put tTop + round((tBottom - tTop) * 0.4) into tBrowserBottom
+      else
+         put tBottom into tBrowserBottom
+      end if
+      __dockPlace tBrowser, tColumnLeft, tTop, tRight, tBrowserBottom
+      put tBrowserBottom + kDockGap into tColumnTop
+   end if
+
+   if tHasInspector then
+      # The inspector sets its own height from what it shows, so keep
+      # that, but stop it running off the bottom of the screen.
+      local tInspectorHeight
+      put min(the height of stack tInspector, tBottom - tColumnTop) into tInspectorHeight
+      __dockPlace tInspector, tColumnLeft, tColumnTop, tRight, tColumnTop + tInspectorHeight
+   end if
+
+   local tWellRight
+   put tRight into tWellRight
+   if tHasBrowser or tHasInspector then
+      put tColumnLeft - kDockGap into tWellRight
+   end if
+
+   # Bottom, left of the column: the Message Box, at the height it has.
+   local tWellBottom
+   put tBottom into tWellBottom
+   if __isShowing(tMessageBox) then
+      local tBoxHeight
+      put min(the height of stack tMessageBox, round((tBottom - tTop) * 0.35)) into tBoxHeight
+      __dockPlace tMessageBox, tLeft, tBottom - tBoxHeight, tWellRight, tBottom
+      put tBottom - tBoxHeight - kDockGap into tWellBottom
+   end if
+
+   put tLeft, tTop, tWellRight, tWellBottom into sWellRect
+   set the windowBoundingRect to sWellRect
+end __layout
+
+# Puts a palette in its pane. The palette loses its title bar the first
+# time, and what it had is remembered so that undocking can give it back.
+private command __dockPlace pStack, pLeft, pTop, pRight, pBottom
+   if sDecorationsA[pStack] is empty then
+      put the decorations of stack pStack into sDecorationsA[pStack]
+      if sDecorationsA[pStack] is empty then
+         put "none" into sDecorationsA[pStack]
+      end if
+   end if
+   if the decorations of stack pStack is not empty then
+      set the decorations of stack pStack to empty
+   end if
+
+   local tRect
+   put pLeft, pTop, pRight, pBottom into tRect
+   if the rect of stack pStack is not tRect then
+      set the rect of stack pStack to tRect
+   end if
+end __dockPlace
+
+private command __restoreDecorations pStack
+   local tDecorations
+   put sDecorationsA[pStack] into tDecorations
+   delete variable sDecorationsA[pStack]
+   if tDecorations is "none" then
+      exit __restoreDecorations
+   end if
+   if tDecorations is empty then
+      # Not docked by this library since it loaded. Leave a stack that
+      # still has a title bar alone.
+      if the decorations of stack pStack is not empty then
+         exit __restoreDecorations
+      end if
+      put "default" into tDecorations
+   end if
+   if the decorations of stack pStack is not tDecorations then
+      set the decorations of stack pStack to tDecorations
+   end if
+end __restoreDecorations
+
+# Moves any of the user's stacks that sit under a pane into the free space.
+# Stacks are moved, never resized.
+private command __fitUserStacks
+   if sWellRect is empty then exit __fitUserStacks
+
+   local tStack, tRect, tLeft, tTop
+   repeat for each line tStack in the openStacks
+      if revIDEStackNameIsIDEStack(tStack) then next repeat
+      if the mode of stack tStack is not 1 then next repeat
+      if not the visible of stack tStack then next repeat
+
+      put the rect of stack tStack into tRect
+      put item 1 of tRect into tLeft
+      put item 2 of tRect into tTop
+      if item 3 of tRect > item 3 of sWellRect then
+         put item 3 of sWellRect - (item 3 of tRect - item 1 of tRect) into tLeft
+      end if
+      if item 4 of tRect > item 4 of sWellRect then
+         put item 4 of sWellRect - (item 4 of tRect - item 2 of tRect) into tTop
+      end if
+      put max(tLeft, item 1 of sWellRect) into tLeft
+      put max(tTop, item 2 of sWellRect + kDockTitleBarHeight) into tTop
+      if tLeft is not item 1 of tRect or tTop is not item 2 of tRect then
+         set the topLeft of stack tStack to tLeft, tTop
+      end if
+   end repeat
+end __fitUserStacks
+
+private function __isShowing pStack
+   if there is not a stack pStack then return false
+   return the mode of stack pStack is not 0 and the visible of stack pStack
+end __isShowing
+
+# The stacks this library places: the fixed palettes and any inspector.
+private function __dockedStacks
+   local tStacks, tStack
+   put revIDEPaletteToStackName("project browser") into tStacks
+   put return & revIDEPaletteToStackName("message box") after tStacks
+   repeat for each line tStack in the openStacks
+      if tStack begins with kInspectorPrefix then
+         put return & tStack after tStacks
+      end if
+   end repeat
+   return tStacks
+end __dockedStacks
+
+# The inspector to dock: the first open one. Further (locked) inspectors
+# are left floating.
+private function __inspectorStack
+   local tStack
+   repeat for each line tStack in the openStacks
+      if tStack begins with kInspectorPrefix and __isShowing(tStack) then
+         return tStack
+      end if
+   end repeat
+   return empty
+end __inspectorStack
+
+private command __closeToolsPalette
+   local tTools
+   put revIDEPaletteToStackName("tools") into tTools
+   if there is a stack tTools and the mode of stack tTools is not 0 then
+      close stack tTools
+   end if
+end __closeToolsPalette
+
+################################################################################
+# Toolbar
+################################################################################
+
+private command __relayoutMenubar
+   local tMenuBar
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if there is a stack tMenuBar and the mode of stack tMenuBar is not 0 then
+      dispatch "layoutMenu" to stack tMenuBar
+   end if
+end __relayoutMenubar
+
+# name, label and the tool whose icon stands for the group
+private function __toolbarItems
+   return "dockPointer,Edit,com.livecode.tool.Pointer" & return & \
+         "dockBrowse,Run,com.livecode.tool.Browse" & return & \
+         "buttons,Buttons,com.livecode.interface.classic.Button" & return & \
+         "fields,Fields,com.livecode.interface.classic.Field" & return & \
+         "controls,Controls,com.livecode.interface.classic.Slider" & return & \
+         "widgets,Widgets," & return & \
+         "shapes,Shapes,com.livecode.interface.classic.RectangleGraphic" & return & \
+         "draw,Draw," & return & \
+         "paint,Paint,com.livecode.tool.Pencil"
+end __toolbarItems
+
+/**
+Called by the menubar's layoutMenu once its own buttons are placed.
+
+Adds the tool buttons to the right of them while the docked layout is on,
+and removes them when it is off. The result is the width the menubar stack
+should have.
+
+pMenuBar: the long id of the menubar stack
+pLeft: where the menubar's own buttons end
+pTop: the top of the toolbar's buttons
+*/
+command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
+   # The menubar stack can be locked against changes (cantModify), which
+   # stops controls being created in it or deleted from it.
+   local tCantModify
+   put the cantModify of pMenuBar into tCantModify
+   
+   if not revIDEDockIsOn() then
+      if there is a group kToolbarGroup of pMenuBar then
+         set the cantModify of pMenuBar to false
+         delete group kToolbarGroup of pMenuBar
+         set the cantModify of pMenuBar to tCantModify
+      end if
+      return pLeft
+   end if
+
+   if there is not a group kToolbarGroup of pMenuBar then
+      set the cantModify of pMenuBar to false
+      __buildToolbar pMenuBar
+      set the cantModify of pMenuBar to tCantModify
+   end if
+
+   local tLeft, tLine, tName, tButton, tWidth
+   set the lockLoc of group kToolbarGroup of pMenuBar to false
+   put pLeft into tLeft
+   __placeSeparator pMenuBar, 1, tLeft, pTop
+   add kToolbarPadding to tLeft
+   repeat for each line tLine in __toolbarItems()
+      put item 1 of tLine into tName
+      if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
+      put the long id of button tName of group kToolbarGroup of pMenuBar into tButton
+      put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
+      set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
+      add tWidth to tLeft
+      if tName is "dockBrowse" then
+         __placeSeparator pMenuBar, 2, tLeft, pTop
+         add kToolbarPadding to tLeft
+      end if
+   end repeat
+   __refreshToolbar pMenuBar
+
+   local tScreen
+   put revIDEStackScreenRect(the short name of pMenuBar, true) into tScreen
+   return max(tLeft + kToolbarPadding, item 3 of tScreen - item 1 of tScreen)
+end revIDEDockLayoutToolbar
+
+# Puts one of the two dividers at the left edge of a gap in the toolbar. It
+# borrows the image the menubar uses for its own dividers, so it matches
+# them in light and dark mode.
+private command __placeSeparator pMenuBar, pIndex, pLeft, pTop
+   local tName, tSource, tImage
+   put "dockDivide" & pIndex into tName
+   if there is not an image tName of group kToolbarGroup of pMenuBar then
+      exit __placeSeparator
+   end if
+   put the long id of image tName of group kToolbarGroup of pMenuBar into tImage
+   
+   if the systemAppearance is "dark" then
+      put "Divide1-DM" into tSource
+   else
+      put "Divide1" into tSource
+   end if
+   if there is an image tSource of group "toolbar" of pMenuBar then
+      if the filename of tImage is not the filename of image tSource of group "toolbar" of pMenuBar then
+         set the filename of tImage to the filename of image tSource of group "toolbar" of pMenuBar
+      end if
+   end if
+   set the rect of tImage to 0, 0, kToolbarDividerWidth, kToolbarDividerHeight
+   set the topLeft of tImage to pLeft + kToolbarPadding div 2 - kToolbarDividerWidth div 2, pTop
+   set the visible of tImage to true
+end __placeSeparator
+
+private command __buildToolbar pMenuBar
+   local tOldDefault, tLine, tName, tLabel, tIconFile, tImage
+   put the defaultStack into tOldDefault
+   set the defaultStack to the short name of pMenuBar
+
+   reset the templateGroup
+   reset the templateButton
+   reset the templateImage
+   create group kToolbarGroup
+   create group "dockIcons" in group kToolbarGroup
+
+   set the showName of the templateButton to true
+   set the style of the templateButton to "transparent"
+   set the threeD of the templateButton to false
+   set the borderWidth of the templateButton to 0
+   set the margins of the templateButton to "4,0,4,1"
+   set the traversalOn of the templateButton to false
+   set the autoHilite of the templateButton to false
+   set the resizeQuality of the templateImage to "best"
+   set the visible of the templateImage to false
+
+   repeat for each line tLine in __toolbarItems()
+      put item 1 of tLine into tName
+      put item 2 of tLine into tLabel
+      put __toolbarIconFile(tName, item 3 of tLine) into tIconFile
+
+      create button tName in group kToolbarGroup
+      set the label of it to tLabel
+      set the toolTip of it to __toolbarToolTip(tName)
+      if tIconFile is not empty then
+         create image tName in group "dockIcons" of group kToolbarGroup
+         put the long id of it into tImage
+         set the id of tImage to revIDENewIconID()
+         put the long id of image tName of group "dockIcons" of group kToolbarGroup into tImage
+         set the filename of tImage to tIconFile
+         revIDEResizeImageInBounds tImage, 40, 20
+         set the icon of button tName of group kToolbarGroup to the id of tImage
+      end if
+   end repeat
+
+   reset the templateButton
+   reset the templateImage
+
+   create image "dockDivide1" in group kToolbarGroup
+   create image "dockDivide2" in group kToolbarGroup
+   
+   set the script of group kToolbarGroup to __toolbarScript()
+   send "dockSubscribe" to group kToolbarGroup
+   set the defaultStack to tOldDefault
+end __buildToolbar
+
+private function __toolbarToolTip pName
+   switch pName
+      case "dockPointer"
+         return "Pointer Tool - Select and edit objects"
+      case "dockBrowse"
+         return "Browse Tool - Your stack is running and can be interacted with"
+      case "buttons"
+         return "Add a button"
+      case "fields"
+         return "Add a field"
+      case "controls"
+         return "Add a menu, scrollbar, image, player or data grid"
+      case "widgets"
+         return "Add a widget"
+      case "shapes"
+         return "Add a graphic"
+      case "draw"
+         return "Draw a graphic"
+      case "paint"
+         return "Paint on an image"
+   end switch
+   return empty
+end __toolbarToolTip
+
+# The icon for a toolbar button: the named tool's, or failing that the icon
+# of the first tool in the group.
+private function __toolbarIconFile pName, pTypeID
+   local tFile, tItemsA, tOrder
+   if pTypeID is not empty then
+      put revIDEThemePath() & slash & pTypeID & ".icon.png" into tFile
+      if there is a file tFile then return tFile
+   end if
+   if pName begins with "dock" then return empty
+
+   put __groupItems(pName) into tItemsA
+   put __orderedKeys(pName, tItemsA) into tOrder
+   if tOrder is empty then return empty
+   return __iconFile(line 1 of tOrder, tItemsA[line 1 of tOrder])
+end __toolbarIconFile
+
+private function __toolbarScript
+   return "on mouseUp" & return & \
+         "   if word 1 of the target is" && quote & "button" & quote && "then" & return & \
+         "      revIDEDockToolbarClicked the short name of the target, the long id of the target" & return & \
+         "   end if" & return & \
+         "end mouseUp" & return & return & \
+         "on ideToolChanged" & return & \
+         "   revIDEDockToolChanged" & return & \
+         "end ideToolChanged" & return & return & \
+         "on ideNewStack" & return & \
+         "   revIDEDockStackChanged" & return & \
+         "end ideNewStack" & return & return & \
+         "on ideOpenStack" & return & \
+         "   revIDEDockStackChanged" & return & \
+         "end ideOpenStack" & return & return & \
+         "on ideResumeStack" & return & \
+         "   revIDEDockStackChanged" & return & \
+         "end ideResumeStack" & return & return & \
+         "on dockSubscribe" & return & \
+         "   revIDESubscribe" && quote & "ideToolChanged" & quote & return & \
+         "   revIDESubscribe" && quote & "ideNewStack" & quote & return & \
+         "   revIDESubscribe" && quote & "ideOpenStack" & quote & return & \
+         "   revIDESubscribe" && quote & "ideResumeStack" & quote & return & \
+         "end dockSubscribe" & return
+end __toolbarScript
+
+/**
+Sent by the toolbar's tool buttons.
+*/
+command revIDEDockToolbarClicked pName, pButton
+   switch pName
+      case "dockPointer"
+         __closePopover
+         revIDESetTool "pointer tool"
+         break
+      case "dockBrowse"
+         __closePopover
+         revIDESetTool "browse tool"
+         break
+      default
+         __togglePopover pName, pButton
+         break
+   end switch
+   revIDEDockToolbarRefresh
+end revIDEDockToolbarClicked
+
+/**
+Shows which of the Edit and Run tools is chosen.
+*/
+command revIDEDockToolbarRefresh
+   local tMenuBar
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if there is a stack tMenuBar then
+      __refreshToolbar the long id of stack tMenuBar
+   end if
+end revIDEDockToolbarRefresh
+
+private command __refreshToolbar pMenuBar
+   if there is not a group kToolbarGroup of pMenuBar then exit __refreshToolbar
+
+   local tName, tChosen
+   repeat for each item tName in "dockPointer,dockBrowse"
+      if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
+      if tName is "dockPointer" then
+         put the tool is "pointer tool" into tChosen
+      else
+         put the tool is "browse tool" into tChosen
+      end if
+      if tChosen then
+         set the textStyle of button tName of group kToolbarGroup of pMenuBar to "bold"
+      else
+         set the textStyle of button tName of group kToolbarGroup of pMenuBar to empty
+      end if
+   end repeat
+end __refreshToolbar
+
+################################################################################
+# Tool groups
+################################################################################
+
+# The tools in a group, as the same arrays the Tools palette is built from.
+private function __groupItems pGroup
+   local tAllA, tItemsA, tKey
+   switch pGroup
+      case "buttons"
+      case "fields"
+      case "controls"
+         put revIDEClassicControls() into tAllA
+         repeat for each key tKey in tAllA
+            if __classicGroup(tAllA[tKey]["type"]) is pGroup then
+               put tAllA[tKey] into tItemsA[tKey]
+            end if
+         end repeat
+         break
+      case "widgets"
+         put revIDEWidgets() into tItemsA
+         break
+      case "shapes"
+         put revIDEGraphics() into tItemsA
+         break
+      case "draw"
+         put revIDEGraphicTools() into tItemsA
+         break
+      case "paint"
+         put revIDEPaintTools() into tItemsA
+         break
+   end switch
+
+   # Leave out anything the Tools palette would not show or cannot make.
+   local tKeys
+   put the keys of tItemsA into tKeys
+   repeat for each line tKey in tKeys
+      if tItemsA[tKey]["userVisible"] is false \
+            or tItemsA[tKey]["status"] is "error" \
+            or tItemsA[tKey]["type"] is "option" then
+         delete variable tItemsA[tKey]
+      end if
+   end repeat
+   return tItemsA
+end __groupItems
+
+private function __classicGroup pType
+   switch pType
+      case "button"
+         return "buttons"
+      case "field"
+         return "fields"
+   end switch
+   return "controls"
+end __classicGroup
+
+private function __orderedKeys pGroup, pItemsA
+   local tOrder
+   put the keys of pItemsA into tOrder
+   if pGroup is "widgets" then
+      sort lines of tOrder by pItemsA[each]["title"]
+   else
+      sort lines of tOrder numeric ascending by pItemsA[each]["order"]
+   end if
+   return tOrder
+end __orderedKeys
+
+private function __iconFile pTypeID, pItemA
+   local tTypeID, tFile
+   put item 1 of pTypeID into tTypeID
+   if pItemA["icon"] is not empty then return pItemA["icon"]
+   put revIDEThemePath() & slash & tTypeID & ".icon.png" into tFile
+   if there is a file tFile then return tFile
+   return revIDEDefaultExtensionIcon("widget")
+end __iconFile
+
+private function __itemTitle pTypeID, pItemA
+   local tTitle
+   put pItemA["title"] into tTitle
+   if tTitle is empty then
+      put pItemA["tooltip"] into tTitle
+      set the itemDelimiter to " - "
+      put item 1 of tTitle into tTitle
+      set the itemDelimiter to comma
+   end if
+   if tTitle is empty then
+      put item 1 of pTypeID into tTitle
+      set the itemDelimiter to "."
+      put the last item of tTitle into tTitle
+      set the itemDelimiter to comma
+   end if
+   return tTitle
+end __itemTitle
+
+################################################################################
+# Popover
+################################################################################
+
+private command __closePopover
+   if there is a stack kPopoverStack and the mode of stack kPopoverStack is not 0 then
+      close stack kPopoverStack
+   end if
+end __closePopover
+
+/**
+Sent by the popover as it closes, however it was closed.
+*/
+command revIDEDockPopoverClosed
+   put the milliseconds into sPopoverClosedAt
+end revIDEDockPopoverClosed
+
+private command __togglePopover pGroup, pAnchor
+   local tWasOpen, tWasGroup
+   put false into tWasOpen
+   if there is a stack kPopoverStack then
+      put the cDockGroup of stack kPopoverStack into tWasGroup
+      if the mode of stack kPopoverStack is not 0 then
+         put true into tWasOpen
+         close stack kPopoverStack
+      else if sPopoverClosedAt is not empty and the milliseconds - sPopoverClosedAt < 400 then
+         # The click on the button is what just dismissed it.
+         put true into tWasOpen
+      end if
+   end if
+   if tWasOpen and tWasGroup is pGroup then
+      exit __togglePopover
+   end if
+
+   __fillPopover pGroup
+   if the result is 0 then
+      beep
+      exit __togglePopover
+   end if
+   # The engine attaches a popover to whichever window has the keyboard
+   # focus, so give the toolbar the focus first. Without this the popover
+   # is positioned against the stack being edited and does not appear.
+   go stack revIDEPaletteToStackName("menubar")
+   popover stack kPopoverStack anchored to pAnchor edge "bottom"
+end __togglePopover
+
+# Rebuilds the popover's contents for a group of tools. The result is the
+# number of tools shown.
+private command __fillPopover pGroup
+   local tOldDefault, tItemsA, tOrder
+   put __groupItems(pGroup) into tItemsA
+   put __orderedKeys(pGroup, tItemsA) into tOrder
+   if tOrder is empty then return 0
+
+   put the defaultStack into tOldDefault
+   lock screen
+   lock messages
+
+   if there is not a stack kPopoverStack then
+      reset the templateStack
+      create invisible stack kPopoverStack
+      reset the templateStack
+      set the mainStack of stack kPopoverStack to the short name of me
+      set the script of stack kPopoverStack to __popoverStackScript()
+      # Created invisible so it does not flash up as a window; it has to
+      # be visible to show as a popover.
+      set the visible of stack kPopoverStack to true
+   end if
+   set the defaultStack to kPopoverStack
+   set the cDockGroup of stack kPopoverStack to pGroup
+
+   if there is a group "items" then
+      delete group "items"
+   end if
+   reset the templateGroup
+   reset the templateField
+   reset the templateImage
+   create group "items"
+   set the showBorder of group "items" to false
+   # A scrolling group starts its contents at its margins, wherever they
+   # were placed, so the space round the cells has to be given as margins.
+   set the margins of group "items" to (kPopoverMargin + 2) & comma & kPopoverTopMargin & comma & 0 & comma & kPopoverMargin
+   # Fix the group in place before filling it. An unlocked group takes its
+   # rect from its contents, and moving it afterwards drags them with it.
+   set the lockLoc of group "items" to true
+   set the rect of group "items" to 0, 0, kPopoverColumns * kPopoverCellWidth + kPopoverMargin * 2, kPopoverMaxHeight
+
+   set the traversalOn of the templateField to false
+   set the threeD of the templateField to false
+   set the showBorder of the templateField to false
+   set the showFocusBorder of the templateField to false
+   set the opaque of the templateField to false
+   set the lockText of the templateField to true
+   set the textAlign of the templateField to "center"
+   set the textSize of the templateField to 10
+   set the dontWrap of the templateField to false
+   set the resizeQuality of the templateImage to "best"
+
+   local tIconColor
+   if the systemAppearance is "dark" then
+      put "200,200,200" into tIconColor
+   else
+      put "100,100,100" into tIconColor
+   end if
+
+   local tCount, tKey, tCell, tLeft, tTop, tTitle, tIcon, tToolType
+   put 0 into tCount
+   repeat for each line tKey in tOrder
+      put kPopoverMargin + (tCount mod kPopoverColumns) * kPopoverCellWidth into tLeft
+      put kPopoverTopMargin + (tCount div kPopoverColumns) * kPopoverCellHeight into tTop
+      add 1 to tCount
+
+      put __itemTitle(tKey, tItemsA[tKey]) into tTitle
+      create group ("cell" && tCount) in group "items"
+      put the long id of it into tCell
+      set the margins of tCell to 0
+
+      # What to do when the cell is clicked
+      put tItemsA[tKey]["type"] into tToolType
+      if tToolType is not among the items of "tool,paint tool,graphic tool" then
+         put "create" into tToolType
+      end if
+      set the cDockKind of tCell to tToolType
+      set the cDockTypeID of tCell to item 1 of tKey
+      set the cDockToolName of tCell to tItemsA[tKey]["tool"]
+      set the cDockStyle of tCell to tItemsA[tKey]["properties"]["style"]["default"]
+      set the cDockName of tCell to tItemsA[tKey]["properties"]["name"]["default"]
+
+      if tItemsA[tKey]["svgicon"] is not empty then
+         create widget "icon" as "com.livecode.widget.svgpath" in tCell
+         put the long id of it into tIcon
+         set the foregroundColor of tIcon to tIconColor
+         set the iconPath of tIcon to tItemsA[tKey]["svgicon"]
+         set the rect of tIcon to tLeft + 28, tTop + 6, tLeft + kPopoverCellWidth - 28, tTop + 30
+      else
+         create image "icon" in tCell
+         put the long id of it into tIcon
+         set the filename of tIcon to __iconFile(tKey, tItemsA[tKey])
+         revIDEResizeImageInBounds tIcon, 44, 24
+         set the loc of tIcon to tLeft + kPopoverCellWidth div 2, tTop + 18
+      end if
+      set the toolTip of tIcon to tItemsA[tKey]["tooltip"]
+
+      create field "title" in tCell
+      set the text of it to tTitle
+      set the toolTip of it to tItemsA[tKey]["tooltip"]
+      set the rect of it to tLeft + 2, tTop + 32, tLeft + kPopoverCellWidth - 2, tTop + kPopoverCellHeight
+   end repeat
+
+   reset the templateField
+   reset the templateImage
+
+   # Size the popover to its contents, and scroll what does not fit.
+   local tRows, tContentHeight, tWidth, tHeight
+   put (tCount + kPopoverColumns - 1) div kPopoverColumns into tRows
+   put tRows * kPopoverCellHeight + kPopoverTopMargin + kPopoverMargin into tContentHeight
+   put kPopoverColumns * kPopoverCellWidth + kPopoverMargin * 2 into tWidth
+   put min(tContentHeight, kPopoverMaxHeight) into tHeight
+   if tContentHeight > tHeight then
+      add 16 to tWidth
+   end if
+   set the width of stack kPopoverStack to tWidth
+   set the height of stack kPopoverStack to tHeight
+   set the rect of group "items" to 0, 0, tWidth, tHeight
+   set the vScrollbar of group "items" to (tContentHeight > tHeight)
+   set the vScroll of group "items" to 0
+   set the script of group "items" to __popoverItemsScript()
+
+   unlock messages
+   unlock screen
+   set the defaultStack to tOldDefault
+   return tCount
+end __fillPopover
+
+private function __popoverStackScript
+   return "on closeStack" & return & \
+         "   revIDEDockPopoverClosed" & return & \
+         "end closeStack" & return
+end __popoverStackScript
+
+private function __popoverItemsScript
+   return "on mouseUp" & return & \
+         "   local tCell" & return & \
+         "   put the long id of the target into tCell" & return & \
+         "   repeat while word 1 of tCell is not among the items of" && quote & "card,stack" & quote & return & \
+         "      if the cDockKind of tCell is not empty then" & return & \
+         "         revIDEDockToolPicked tCell" & return & \
+         "         exit mouseUp" & return & \
+         "      end if" & return & \
+         "      put the long owner of tCell into tCell" & return & \
+         "   end repeat" & return & \
+         "end mouseUp" & return & return & \
+         "on rawKeyDown pKey" & return & \
+         "   revIDEDockPopoverScroll the long id of me, pKey" & return & \
+         "   if the result is not true then pass rawKeyDown" & return & \
+         "end rawKeyDown" & return
+end __popoverItemsScript
+
+/**
+Sent by the popover's list for every raw key. The scroll wheel and trackpad
+arrive as raw keys aimed at whatever is under the mouse, which is a cell and
+not the scrolling group, so the list is scrolled here. The result is true if
+the key was a scroll.
+*/
+command revIDEDockPopoverScroll pGroup, pKey
+   local tStep
+   switch pKey
+      case 65309
+         put - kPopoverScrollStep into tStep
+         break
+      case 65308
+         put kPopoverScrollStep into tStep
+         break
+      default
+         return false
+   end switch
+   if the vScrollbar of pGroup then
+      set the vScroll of pGroup to max(0, the vScroll of pGroup + tStep)
+   end if
+   return true
+end revIDEDockPopoverScroll
+
+/**
+Sent when a tool is clicked in the popover.
+
+pCell: the long id of the cell that was clicked
+*/
+command revIDEDockToolPicked pCell
+   local tKind, tTypeID, tToolName, tStyle, tName, tTools
+   put the cDockKind of pCell into tKind
+   put the cDockTypeID of pCell into tTypeID
+   put the cDockToolName of pCell into tToolName
+   put the cDockStyle of pCell into tStyle
+   put the cDockName of pCell into tName
+   put revIDEPaletteToStackName("tools") into tTools
+
+   __closePopover
+
+   switch tKind
+      case "tool"
+         revIDESetTool tToolName
+         break
+      case "graphic tool"
+         # The Tools palette holds the line and fill settings for drawing.
+         dispatch "revToolsConfigureTemplateGraphic" to stack tTools with tStyle, tName
+         revIDESetTool "graphic tool"
+         break
+      case "paint tool"
+         dispatch "revToolsConfigurePaint" to stack tTools
+         revIDESetTool tToolName
+         # The tool only works once its cursor has been set like this.
+         switch tToolName
+            case "spray tool"
+               set the spray to the spray
+               break
+            case "eraser tool"
+               set the eraser to the eraser
+               break
+            case "brush tool"
+               set the brush to the brush
+               break
+         end switch
+         break
+      default
+         __createObject tTypeID
+         break
+   end switch
+
+   # Opening the popover gave the toolbar the keyboard focus. Hand it back
+   # to the stack being edited.
+   if the mode of the topStack is 1 then
+      go stack (the short name of the topStack)
+   end if
+   revIDEDockToolbarRefresh
+end revIDEDockToolPicked
+
+# Adds a new object of the given type to the middle of the stack being
+# edited and selects it, as a double-click in the Tools palette does.
+private command __createObject pTypeID
+   if the mode of the topStack is not 1 or the cantModify of the topStack then
+      beep
+      exit __createObject
+   end if
+
+   local tObject
+   lock screen
+   revIDECreateObject pTypeID, the long id of the topStack, the loc of this card of the topStack
+   put the result into tObject
+   choose pointer tool
+   if tObject is not false and tObject is not empty then
+      select tObject
+   end if
+   unlock screen
+end __createObject
