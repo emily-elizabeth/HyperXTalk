@@ -437,7 +437,7 @@ command revInternal__SetupCustomizationPath
   # If there is a customization path set in the preferences, and it exists, then use it, otherwise
   # revert to old behavior.
   local tUserCustomizationPath
-  put the cCustomizationPath of stack "revPreferences" into tUserCustomizationPath
+	put revIDEGetPreference ("cCustomizationPath") into tUserCustomizationPath
   if tUserCustomizationPath is not empty then
     put tUserCustomizationPath into sCustomizationPath
   else
@@ -656,7 +656,7 @@ private command revInternal__SetupPreferences
    set the script of stack tPreferencesStackFile7 to empty
    
    put the stackFiles of stack "Home" into tStackFiles
-   put return & "revPreferences", tPreferencesStackFile7 after tStackFiles
+   put cr & "revPreferences", tPreferencesStackFile7 after tStackFiles
    set the stackFiles of stack "Home" to tStackFiles
    
    revInternal__Log "Message", "Mapping Stack 'revpreferences.rev' to stackfile '" & tPreferencesStackFile7 & "'"
@@ -691,8 +691,10 @@ end revInternal__SetupSplash
 
 command revInternal__ResetPreferences
    -- clear the preferences stack
-   set the customKeys of stack "revPreferences" to empty
-   set the customPropertySets of stack "revPreferences" to empty
+   --set the customKeys of stack "revPreferences" to empty
+   --set the customPropertySets of stack "revPreferences" to empty
+	revIDESetPreference "customKeys", empty
+	revIDESetPreference "customPropertySets", empty
    
    local tPropsArray
    -- default custom property set
@@ -1110,7 +1112,7 @@ command revInternal__InitialiseSystem
    
    put true into tSuccess
    
-   get the cCrashReportStyle of stack "revPreferences"
+	get revIDEGetPreference ("cCrashReportStyle")
    if it is empty then
       get "Small"
    end if
@@ -1137,7 +1139,7 @@ command revInternal__InitialiseSystem
    -- before any palette opens. Older engines have no preferredAppearance
    -- property, so the set goes through "do" inside try and is simply skipped.
    local tAppearance
-   put the cAppearance of stack "revPreferences" into tAppearance
+	put revIDEGetPreference ("cAppearance") into tAppearance
    if tAppearance is not among the items of "system,light,dark" then
       put "system" into tAppearance
    end if
@@ -1376,7 +1378,7 @@ private command revInternal__SetupExternals
    
    # OK-2007-09-24 : Support for legacy drivers. If the legacy drivers are in use, then the revdb
    # external should come from the user legacy externals folder rather than the main externals folder.
-   if the cREVUseLegacyDrivers of stack "revPreferences" then
+	if revIDEGetPreference ("cREVUseLegacyDrivers") then
       local tOffset
       put lineOffset("/revdb.", tExternals) into tOffset
       if tOffset is not 0 then
@@ -1502,7 +1504,7 @@ command revInternal__InitialiseDefaults
          break
    end switch
    
-   set the traceDelay to the cTraceDelay of stack "revPreferences"
+	set the traceDelay to revIDEGetPreference ("cTraceDelay")
    
    revInternal__Log "Leave", "Defaults Initialisation"
    
@@ -1512,67 +1514,72 @@ end revInternal__InitialiseDefaults
 command revInternal__InitialiseOptions
    revInternal__Log "Enter", "Options Initialisation"
    
-   set the selectGroupedControls to the cSelectGrouped of stack "revPreferences"
-   set the tooltipDelay to the cREVToolTipDelay of stack "revPreferences"
-   set the grid to the cGrid of stack "revPreferences"
-   set the scriptTextFont to the cREVScriptFont of stack "revPreferences"
-   set the scriptTextSize to the cREVScriptSize of stack "revPreferences"
+   set the selectGroupedControls to revIDEGetPreference ("cSelectGrouped")
+   set the tooltipDelay to revIDEGetPreference ("cREVToolTipDelay")
+   set the grid to revIDEGetPreference ("cGrid")
+   set the scriptTextFont to revIDEGetPreference ("cREVScriptFont")
+   set the scriptTextSize to revIDEGetPreference ("cREVScriptSize")
    
-   if the cHttpProxy of stack "revPreferences" is not empty then
-      set the httpProxy to the cHttpProxy of stack "revPreferences"
-   end if
+	local tProxy
+	put revIDEGetPreference ("cHttpProxy") into tProxy
+	if tProxy is not empty then
+      set the httpProxy to tProxy
+	end if
+
+ 	set the gridSize to revIDEGetPreference ("cGridSize")
+
+	local tHandleColor
+	put revIDEGetPreference ("cSelectionHandleColor") into tHandleColor
+	if tHandleColor is empty then
+		put "Gray50" into tHandleColor
+	end if
+	set the selectionHandleColor to tHandleColor
    
-   set the gridSize to the cGridSize of stack "revPreferences"
-   
-   if the cSelectionHandleColor of stack "revPreferences" is empty then
-      set the selectionHandleColor to "Gray50"
-   else
-      set the selectionHandleColor to the cSelectionHandleColor of stack "revPreferences"
-   end if
-   
-   set the navigationArrows to the cNavigationArrows of stack "revPreferences"
+	set the navigationArrows to revIDEGetPreference ("cNavigationArrows")
    
    global gREVShowStacks, gREVDevelopment
+	local tShowHxTStacks
+	put revIDEGetPreference ("cShowRevolutionStacks") into tShowHxTStacks
    if gREVDevelopment then
-      put true into gREVShowStacks
-   else if the cShowRevolutionStacks of stack "revPreferences" is empty then
-      put false into gREVShowStacks
-   else
-      put the cShowRevolutionStacks of stack "revPreferences" into gREVShowStacks
+      put true into tShowHxTStacks
+	else if tShowHxTStacks is empty then
+      put false into tShowHxTStacks
    end if
+	put tShowHxTStacks into gREVShowStacks
    
    global gREVLanguageNames
-   put the cLanguageNames of card 1 of stack "revPreferences" into gREVLanguageNames
+   put revIDEGetPreference ("cLanguageNames") into gREVLanguageNames
    
    revInternal__Log "Message", "Obtained preference languageNames = " & gREVLanguageNames
    
    global gREVPopups
-   put the cRevPopups of stack "revPreferences" into gREVPopups
+   put revIDEGetPreference ("cRevPopups") into gREVPopups
    
    global gREVAutoFormat
-   put the cAutoFormat of stack "revPreferences" into gREVAutoFormat
+   put revIDEGetPreference ("cAutoFormat") into gREVAutoFormat
    
    global gREVUIScriptShortcut
-   put the cREVUIScriptShortcut of stack "revPreferences" into gREVUIScriptShortcut
+   put revIDEGetPreference ("cREVUIScriptShortcut") into gREVUIScriptShortcut
    
    global gREVScriptShortcut
-   put the cREVScriptShortcut of stack "revPreferences" into gREVScriptShortcut
+   put revIDEGetPreference ("cREVScriptShortcut") into gREVScriptShortcut
    
    global gREVCommentCharacter
-   if the cCommentCharacter of stack "revPreferences" is not empty then
-      put the cCommentCharacter of stack "revPreferences" into gREVCommentCharacter
-   else
-      put "--" into gREVCommentCharacter
-   end if
+	local tCommentCharacter
+	put revIDEGetPreference ("cCommentCharacter") into tCommentCharacter
+	if tCommentCharacter is empty then
+		put "--" into tCommentCharacter
+	end if
+      put tCommentCharacter into gREVCommentCharacter
    
    global gREVTemplateMasterName
-   put the cREVTemplateMasterName of stack "revPreferences" into gREVTemplateMasterName
+   put revIDEGetPreference ("cREVTemplateMasterName") into gREVTemplateMasterName
    
    global gREVAutoCreateProfiles
-   put the cREVAutoCreateProfiles of stack "revPreferences" into gREVAutoCreateProfiles
+   put revIDEGetPreference ("cREVAutoCreateProfiles") into gREVAutoCreateProfiles
    
    global gREVProfileReadOnly
-   put the cREVProfileReadOnly of stack "revPreferences" into gREVProfileReadOnly
+   put revIDEGetPreference ("cREVProfileReadOnly") into gREVProfileReadOnly
    
    revInternal__Log "Leave", "Options Initialisation"
    
@@ -1717,14 +1724,14 @@ end revInternal__InitialiseMenus
 command revInternal__InitialiseProjectBrowser
    revInternal__Log "Enter", "Project Browser Initialisation"
 
-   if the cAppOverview of stack "revPreferences" and there is a stack "revApplicationOverview" then
+   if revIDEGetPreference ("cAppOverview") and there is a stack "revApplicationOverview" then
       set the _ideoverride of stack "revApplicationOverview" to true
       toplevel "revApplicationOverview"
    end if
 
    // EJB
    if there is a stack "revProjectBrowser" then
-      if the cIDEProjectBrowserOpen of stack "revPreferences" is not false then
+   		if revIDEGetPreference ("cIDEProjectBrowserOpen") is not false then
          modeless "revProjectBrowser"
       end if
    end if
@@ -1788,11 +1795,10 @@ command revInternal__InitialiseFinalSteps
    set the cREVGeneral["handlerlist"] of stack "revShortCutsLibrary" to revInternal__FilterHandlerList(the revAvailableHandlers of stack "revShortCutsLibrary")
    
    revInternal__Log "Message", "Setting up verbose debugging"
-   send "revVerboseDebug" && the cVerboseDebug of stack "revPreferences" to stack "revFrontScriptLibrary"
-   
-   if the cBackDrop of stack "revPreferences" is not "none" then
+   dispatch "revVerboseDebug" to stack "revFrontScriptLibrary" with revIDEGetPreference ("cVerboseDebug")
+	if revIDEGetPreference ("cBackDrop") is not "none" then
       revInternal__Log "Message", "Setting up backdrop"
-      set the backdrop to the cBackDropColor of stack "revPreferences"
+		set the backdrop to revIDEGetPreference ("cBackDropColor")
    end if
    
    revInternal__Log "Message", "Closing Splash"
@@ -2447,6 +2453,57 @@ private function revEnvironmentGuessRepositoryPath pEnginePath
    return tRepositoryPath
 end revEnvironmentGuessRepositoryPath
 
+### preferences moved to home stack from revidelibrary
+### 2026.11.24 mark wieder
+/*
+Sets a preference.
+
+pPreferenceName (String): The name of the preference to set
+pValue (Any): The value to set the preference to
+tags: preferences
+Example: set revIDEGetPreference("text size") to 12
+Returns (Any): The value of the preference
+*/
+command revIDESetPreference pPreferenceName, pValue
+   if the pPreferenceName of stack "revpreferences" is not pValue then
+      set the pPreferenceName of stack "revpreferences" to pValue
+      revInternal__SavePreferences
+      ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
+   end if
+end revIDESetPreference
+
+function revIDEGetPreference pPreferenceName
+   local tValue
+   
+   __DevPreference pPreferenceName, tValue
+   
+   if tValue is empty and there is a stack "revPreferences" then
+      put the pPreferenceName of stack "revPreferences" into tValue
+   end if
+   
+   if pPreferenceName is "cScriptEditor,editor,font" and \
+         tValue is empty and \
+         "Source Code Pro" is among the lines of the fontNames then
+      return "Source Code Pro"
+   end if
+   
+   return tValue
+end revIDEGetPreference
+
+command __DevPreference pPreferenceName, @rValue
+   if not revEnvironmentIsInstalled() then
+      switch pPreferenceName
+         case "cScriptEditor,editor,commentchar"
+            put "--" into rValue
+            break
+         case "cScriptEditor,editor,tabdepth"
+            put 3 into rValue
+            break
+      end switch
+
+   end if
+end __DevPreference
+
 --------------------------------------------------------------------------------
 -- Global Environment Functions - General Support
 --
@@ -2474,4 +2531,4 @@ function revEnvironmentPlatform
    return tPlatform
 end revEnvironmentPlatform
 */
-                                                                                                                                                                                                                                                                
+

@@ -2289,6 +2289,7 @@ tags: preferences
 Example: set revIDEGetPreference("text size") to 12
 Returns (Any): The value of the preference
 */
+/*
 on revIDESetPreference pPreferenceName, pValue
    if the pPreferenceName of stack "revpreferences" is not pValue then
       set the pPreferenceName of stack "revpreferences" to pValue
@@ -2296,7 +2297,7 @@ on revIDESetPreference pPreferenceName, pValue
       ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
    end if
 end revIDESetPreference
-
+*/
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
    local tProps
    put the customproperties[pSetName] of stack "revpreferences" into tProps
@@ -2351,6 +2352,8 @@ command revIDEApplyAppearancePreference
    end try
 end revIDEApplyAppearancePreference
 
+-- moved to the home stack
+/*
 function revIDEGetPreference pPreferenceName
    local tValue
    
@@ -2368,6 +2371,7 @@ function revIDEGetPreference pPreferenceName
    
    return tValue
 end revIDEGetPreference
+*/
 
 function revIDEGetPreferenceOfSet pSetName, pPreferenceName
    local tProps
@@ -2375,6 +2379,7 @@ function revIDEGetPreferenceOfSet pSetName, pPreferenceName
    return tProps[pPreferenceName]
 end revIDEGetPreferenceOfSet
 
+/*
 command __DevPreference pPreferenceName, @rValue
    if not revEnvironmentIsInstalled() then
       switch pPreferenceName
@@ -2388,6 +2393,7 @@ command __DevPreference pPreferenceName, @rValue
 
    end if
 end __DevPreference
+*/
 
 function revIDEPreferences
    return the customproperties of stack "revpreferences"
