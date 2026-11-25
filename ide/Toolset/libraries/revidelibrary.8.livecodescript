@@ -933,7 +933,7 @@ function __readStructureOfStackForDataView @pData, pParent, pLevel, pIndex
    --   put tChildCardIDs into pData[tStackIndex]["children"]
    
    --put the number of cards of the target into pData[tStackIndex]["childCount"]
-   put the number of cards of the target & the number of lines in the substacks of the target into pData[tStackIndex]["childCount"]
+   put the number of cards of the target + the number of lines in the substacks of the target into pData[tStackIndex]["childCount"]
    put false into pData[tStackIndex]["expanded"]
    put "container" into pData[tStackIndex]["style"]
    put "stack" into pData[tStackIndex]["type"]
@@ -2142,9 +2142,10 @@ function revIDEStacksForDataView pIndex
          ## No nothing this is the correct order
       else 
          repeat with x = the number of lines in tMainStacks down to 1
-            put line x of tMainStacks & return after tInvertedMainStacks
+            put line x of tMainStacks & cr after tInvertedMainStacks
          end repeat
-         delete the last line of tMainStacks
+         --delete the last line of tMainStacks
+			delete char -1 of tMainStacks
          put tInvertedMainStacks into tMainStacks
       end if
    end if
@@ -2288,8 +2289,8 @@ pValue (Any): The value to set the preference to
 tags: preferences
 Example: set revIDEGetPreference("text size") to 12
 Returns (Any): The value of the preference
-*/
-/*
+
+
 on revIDESetPreference pPreferenceName, pValue
    if the pPreferenceName of stack "revpreferences" is not pValue then
       set the pPreferenceName of stack "revpreferences" to pValue
@@ -2297,7 +2298,7 @@ on revIDESetPreference pPreferenceName, pValue
       ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
    end if
 end revIDESetPreference
-*/
+
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
    local tProps
    put the customproperties[pSetName] of stack "revpreferences" into tProps
@@ -2322,7 +2323,7 @@ command revIDEDeletePreferenceSet pSetName
    end if
 end revIDEDeletePreferenceSet
 
-/*
+
 Gets a preference.
 
 pPreferenceName (String): The name of the preference
@@ -2330,6 +2331,7 @@ tags: preferences
 Example: set the textsize of field 1 to revIDEGetPreference("text size")
 Returns (Any): The value of the preference
 */
+
 /**
 Applies the IDE's Appearance preference to the engine
 
@@ -3728,7 +3730,7 @@ on revIDEEditScriptOfObject pObject
    global gREVMessageDispatch
    repeat for each line tPlugin in gREVMessageDispatch["revEditScript"]
       try
-         send "revEditScript tObject" to this card of stack tPlugin
+         dispatch "revEditScript" to this card of stack tPlugin with tObject
       end try
    end repeat
 
@@ -3736,7 +3738,7 @@ on revIDEEditScriptOfObject pObject
    local tExistingEditor
    put revScriptEditor(tObject) into tExistingEditor
    if tExistingEditor is not empty then
-      send "revSESetCurrentObject tObject" to stack tExistingEditor
+      dispatch "revSESetCurrentObject tObject" to stack tExistingEditor
       toplevel stack tExistingEditor
       exit revIDEEditScriptOfObject
    end if
@@ -3755,7 +3757,7 @@ on revIDEEditScriptOfObject pObject
    local tUseTabsString
    put "useTabs" into tUseTabsString
 
-   send "revSEGetPreference tUseTabsString" to revScriptEditorMain()
+   dispatch "revSEGetPreference" to revScriptEditorMain() with tUseTabsString
    put the result into tUseTabs
 
    if tUseTabs then
@@ -3948,7 +3950,7 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
                set the top of it to round(tOffset)
                add the height of it + tPerSpace to tOffset
             end if
-            send "revCacheGeometry true" to it
+			dispatch "revCacheGeometry" to it with true
          end repeat
          break
       case "Across card"
@@ -3980,7 +3982,7 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
                set the top of it to round(tOffset)
                add the height of it + tPerSpace to tOffset
             end if
-            send "revCacheGeometry true" to it
+            dispatch "revCacheGeometry" to it with true
          end repeat
          break
       case "Edge to edge"
@@ -3994,7 +3996,7 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
             else             
                set the top of tNextObj to the bottom of tPrevObj
             end if
-            send "revCacheGeometry true" to tNextObj
+            dispatch "revCacheGeometry" to tNextObj with true
          end repeat
          break
    end switch
@@ -5056,7 +5058,8 @@ on revIDEGoToDictionaryEntry pLibrary, pTag, pType
       revIDEGenerateDictionaryHTML "api", pLibrary, pTag, pType
       launch url ("file:" & revIDEGetDictionaryUrl("api"))
    else
-      send "goToEntry pLibrary, pTag, pType" to stack revIDEPaletteToStackName("dictionary") 
+      --send "goToEntry pLibrary, pTag, pType" to stack revIDEPaletteToStackName("dictionary") 
+      dispatch "goToEntry" to stack revIDEPaletteToStackName("dictionary") with pLibrary, pTag, pType
    end if
    revIDEMessageSend "ideOpenPalette", "dictionary"
 end revIDEGoToDictionaryEntry
@@ -5745,7 +5748,7 @@ command AddDataGridToStack pStack, pRect, pDataGridControl, pTemplateGroupSource
       -- set the parentscript of button "TrackDragDrop" of theDataGridGroup to the long id of button id 1006 of stack kResourceStack
 
       set the dgProps["record template"] of theDataGridGroup to pTemplateGroupSource
-      send "ResetControl" to theDataGridGroup
+      dispatch "ResetControl" to theDataGridGroup
    end if
 
    put theDataGridGroup into rGroupId
@@ -6213,7 +6216,7 @@ command revIDENewDataGridColumnBehavior pObject
    set the defaultStack to tDefault
    unlock messages
    
-   send "resetList" to pObject
+   dispatch "resetList" to pObject
 end revIDENewDataGridColumnBehavior
 
 on revIDESetTableProperty pObject, pProperty, pValue
@@ -6511,7 +6514,7 @@ end revIDESetImageFilename
 #############
 
 on revIDEStandaloneSettingsForStack pStackID
-   send "revStandaloneSettings" && quote & the short name of pStackID & quote to stack "revStandaloneSettings"
+   dispatch "revStandaloneSettings" to stack "revStandaloneSettings" with quote & the short name of pStackID & quote
 end revIDEStandaloneSettingsForStack
 
 private function __standaloneSettingsInfoFilename
@@ -7755,7 +7758,7 @@ on revIDESaveStack pStackID
    # Old style message handling. Queue of stacks to save are being notified to save
    global gREVMessageDispatch
    repeat for each line tStack in gREVMessageDispatch["revSaveStackRequest"]
-      send "revSaveStackRequest" to this card of stack tStack
+      dispatch "revSaveStackRequest" to this card of stack tStack
    end repeat
    
    # If this stack was loaded from a project file, redirect to the project saver.
@@ -8015,7 +8018,7 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    
    global gREVMessageDispatch
    repeat for each line tStack in gREVMessageDispatch["revSaveStackRequest"]
-      send "revSaveStackRequest" to this cd of stack tStack
+      dispatch "revSaveStackRequest" to this cd of stack tStack
    end repeat
    
    local tDefaultStackBackup
@@ -8327,7 +8330,7 @@ on revIDESaveAsProject pStackID, pFolderPath
    set the topleft of field 1 of stack "revSaving" to 0,0
    set the width of stack "revSaving" to the right of field 1 of stack "revSaving"
    set the height of stack "revSaving" to the height of field 1 of stack "revSaving"
-   send "revCheckSaveStackRect" to card 1 of stack "revSaving"
+   dispatch "revCheckSaveStackRect" to card 1 of stack "revSaving"
    
    -- Build the full object tree as a LiveCode array
    local tTree
@@ -9576,11 +9579,11 @@ on revIDELoadFromProject pFilePath
       unlock screen
       lock error dialogs
       go card 1 of stack tNewStackName
-      send "preOpenStack" to card 1 of stack tNewStackName
-      send "preOpenCard" to card 1 of stack tNewStackName
+      dispatch "preOpenStack" to card 1 of stack tNewStackName
+      dispatch "preOpenCard" to card 1 of stack tNewStackName
       go stack tNewStackName
-      send "openStack" to card 1 of stack tNewStackName
-      send "openCard" to card 1 of stack tNewStackName
+      dispatch "openStack" to card 1 of stack tNewStackName
+      dispatch "openCard" to card 1 of stack tNewStackName
       unlock error dialogs
    else
       unlock screen
@@ -10520,21 +10523,21 @@ on revIDEUndo
             if there is a tObject then
                set the width of tObject to item -1 of tLine
             end if
-            send "revCacheGeometry true" to tObject
+            dispatch "revCacheGeometry" to tObject with true
          end repeat
       else if line -1 of gREVUndoList is "height" then
          delete last line of gREVUndoList
          repeat for each line l in gREVUndoList
             put item 1 to -2 of l into tObject
             if there is a tObject then set the height of tObject to item -1 of l
-            send "revCacheGeometry true" to tObject
+            dispatch "revCacheGeometry" to tObject with true
          end repeat
       else if line -1 of gREVUndoList is "rect" then
          delete last line of gREVUndoList
          repeat for each line l in gREVUndoList
             put item 1 to -5 of l into tObject
             if there is a tObject then set the rect of tObject to item -4 to -1 of l
-            send "revCacheGeometry true" to tObject
+            dispatch "revCacheGeometry" to tObject with true
          end repeat
       end if
       put empty into gREVUndoList
@@ -10542,7 +10545,7 @@ on revIDEUndo
       # Otherwise just use engine undo, and cache all the selected object rects
       undo
       repeat for each line l in the selObj
-         send "revCacheGeometry true" to l
+         dispatch "revCacheGeometry" to l with true
       end repeat
    end if
 
@@ -11414,9 +11417,9 @@ on revIDEErrorDialog pExecutionError, pScriptError
    end if
    set the errorObject of stack "revErrorDisplay" to tObject
    if the mode of stack "revErrorDisplay" is not 0 then
-      send "openStack" to stack "revErrorDisplay"
-      send "preOpenCard" to stack "revErrorDisplay"
-      send "opencard" to stack "revErrorDisplay"
+      dispatch "openStack" to stack "revErrorDisplay"
+      dispatch "preOpenCard" to stack "revErrorDisplay"
+      dispatch "opencard" to stack "revErrorDisplay"
    else
       modeless "revErrorDisplay"
    end if
@@ -11666,7 +11669,7 @@ on revIDESendMessageToObject pMessage, pTarget
       end if
    end repeat
 
-   send pMessage to pTarget 
+   dispatch pMessage to pTarget 
    
    # Restore frontscripts
    repeat for each line tScript in tRemoveFrontList
@@ -12074,7 +12077,7 @@ command revIDESuspendDevelopmentTools
    revIDESetPreference "cREVScriptDebugMode",false
    
    # OK-2008-05-23 : Suspend any script editors.
-   send "revSESuspendEditors" to revScriptEditorMain()
+   dispatch "revSESuspendEditors" to revScriptEditorMain()
    
    -- Remove front and back scripts that pertain to the IDE
    -- If the shift-key is down, we remove *all* 'rev' front and back scripts, including
@@ -12221,7 +12224,7 @@ command revIDERestoreDevelopmentTools
    revIDESetPreference "cREVScriptDebugMode", gREVRestore["scriptdebugmode"]
    
    # OK-2008-05-23 : Restore any script editors.
-   send "revSERestoreEditors" to revScriptEditorMain()
+   dispatch "revSERestoreEditors" to revScriptEditorMain()
    
    unlock messages
 end revIDERestoreDevelopmentTools
@@ -14344,7 +14347,7 @@ command revIDEShareStack pStackID
       # If login was successful
       if revOnlineSession() is not empty then
          revGoOnline
-         send "rvoShareThisStack tStackPath" to stack "revonline"
+         dispatch "rvoShareThisStack" to stack "revonline" with tStackPath
       end if
    end if
    break
@@ -14735,8 +14738,7 @@ end revIDEObjectsAreSelectable
 on revIDEFindMoreWidgets
    lock screen
    revIDEOpenPalette "extension manager"
-   send "showExtensionStore" to \ 
-         stack revIDEPaletteToStackName("extension manager")
+   dispatch "showExtensionStore" to stack revIDEPaletteToStackName("extension manager")
    unlock screen
 end revIDEFindMoreWidgets
 

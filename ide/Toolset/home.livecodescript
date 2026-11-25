@@ -43,7 +43,7 @@ on relaunch
       put param(x) into tParameters[x]
    end repeat
    dispatch command "revHookLaunchInstance" to me with tParameters
-   if it is "handled" then
+   if it is not "unhandled" then
       if the result is empty then
          pass relaunch
       else if the result is "background" then
@@ -2461,8 +2461,7 @@ Sets a preference.
 pPreferenceName (String): The name of the preference to set
 pValue (Any): The value to set the preference to
 tags: preferences
-Example: set revIDEGetPreference("text size") to 12
-Returns (Any): The value of the preference
+Example: revIDESetPreference "text size", 12
 */
 command revIDESetPreference pPreferenceName, pValue
    if the pPreferenceName of stack "revpreferences" is not pValue then
@@ -2472,36 +2471,88 @@ command revIDESetPreference pPreferenceName, pValue
    end if
 end revIDESetPreference
 
+/*
+Sets a preference.
+
+pPreferenceName (String): The name of the preference to set
+pValue (Any): The value to set the preference to
+tags: preferences
+Example: put revIDEGetPreference("text size") into tTextSize
+Returns (Any): The value of the preference
+*/
 function revIDEGetPreference pPreferenceName
    local tValue
    
-   __DevPreference pPreferenceName, tValue
+   put __DevPreference (pPreferenceName) into tValue
    
    if tValue is empty and there is a stack "revPreferences" then
       put the pPreferenceName of stack "revPreferences" into tValue
    end if
    
+   --   if pPreferenceName is "cScriptEditor,editor,font" and \
+   --         tValue is empty and \
+   --         "Source Code Pro" is among the lines of the fontNames then
+   --      return "Source Code Pro"
+   --   end if
+   
+   return tValue
+end revIDEGetPreference
+
+/* this is only called from revextensionlibrary.livecodescript
+ to check the uservisible and loadOnStartup boolean values */
+function revIDEGetPreferenceOfSet pSetName, pPreferenceName
+   local tProps
+   put the customproperties[pSetName] of stack "revpreferences" into tProps
+   return tProps[pPreferenceName]
+end revIDEGetPreferenceOfSet
+
+/* this is only called from revextensionlibrary.livecodescript
+ to set the uservisible and loadOnStartup boolean values */
+command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
+   local tProps
+   --put the customproperties[pSetName] of stack "revpreferences" into tProps
+   put revIDEGetPreferenceOfSet(pSetName) into tProps
+   put pValue into tProps[pPreferenceName]
+   set the customproperties[pSetName] of stack "revpreferences" to tProps
+   revInternal__SavePreferences
+   local tParams
+   put pSetName into tParams[1]
+   put pPreferenceName into tParams[2]
+   put pValue into tParams[3]
+   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+end revIDESetPreferenceOfSet
+
+/* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
+command revIDEDeletePreferenceSet pSetName
+   local tSets, tLineOffset
+   --put the custompropertysets of stack "revpreferences" into tSets
+   put revIDEGetPreferenceOfSet(pSetName) into tSets
+   put lineOffset(pSetName, tSets) into tLineOffset
+   if tLineOffset is not 0 then
+      delete line tLineOffset of tSets
+      set the customPropertySets of stack "revpreferences" to tSets
+      revInternal__SavePreferences
+   end if
+end revIDEDeletePreferenceSet
+
+private function __DevPreference pPreferenceName
+   local tValue
+   if not revEnvironmentIsInstalled() then
+      switch pPreferenceName
+         case "cScriptEditor,editor,commentchar"
+            put "--" into tValue
+            break
+         case "cScriptEditor,editor,tabdepth"
+            put 3 into tValue
+            break
+      end switch
+   end if
    if pPreferenceName is "cScriptEditor,editor,font" and \
          tValue is empty and \
          "Source Code Pro" is among the lines of the fontNames then
       return "Source Code Pro"
    end if
-   
    return tValue
-end revIDEGetPreference
-
-command __DevPreference pPreferenceName, @rValue
-   if not revEnvironmentIsInstalled() then
-      switch pPreferenceName
-         case "cScriptEditor,editor,commentchar"
-            put "--" into rValue
-            break
-         case "cScriptEditor,editor,tabdepth"
-            put 3 into rValue
-            break
-      end switch
-
-   end if
 end __DevPreference
 
 --------------------------------------------------------------------------------
