@@ -25,6 +25,10 @@ if the engine later lets a stack be attached to another stack's window.
 constant kDockPreference = "ideDockedLayout"
 constant kDockRightWidth = 300
 constant kDockGap = 1
+constant kDockDividerHeight = 6
+constant kDockDividerStack = "revIDEDockDivider"
+constant kDockDividerPreference = "ideDockDivider"
+constant kDockMinPaneHeight = 140
 constant kDockTitleBarHeight = 30
 constant kInspectorPrefix = "revPropertyInspector"
 
@@ -50,6 +54,7 @@ local sDecorationsA
 local sColumnWidth
 local sPopoverClosedAt
 local sHiddenForRun
+local sDividerFraction
 
 on extensionInitialize
    if the target is me then
@@ -118,6 +123,7 @@ command revIDEDockSet pOn
       revIDESetPreference kDockPreference, false
       put empty into sWellRect
       put empty into sColumnWidth
+      __closeDivider
       __relayoutMenubar
       repeat for each line tStack in __dockedStacks()
          if there is not a stack tStack then next repeat
@@ -299,11 +305,12 @@ private command __layout
       put the bottom of stack tMenuBar + kDockGap into tTop
    end if
 
-   # Right: the Project Browser above the property inspector.
+   # Right: the Project Browser above the property inspector, with a
+   # divider between them that can be dragged.
    local tHasBrowser, tHasInspector
    put __isShowing(tBrowser) into tHasBrowser
    put tInspector is not empty into tHasInspector
-
+   
    # One width for the whole column. The inspector says how narrow it can
    # go for what it is showing; the column never shrinks again once it
    # has had to widen, so the middle does not keep shifting.
@@ -311,30 +318,29 @@ private command __layout
    if tHasInspector then
       put max(sColumnWidth, the minWidth of stack tInspector) into sColumnWidth
    end if
-
-   local tColumnLeft, tColumnTop
+   
+   local tColumnLeft
    put tRight - sColumnWidth into tColumnLeft
-   put tTop into tColumnTop
-
-   if tHasBrowser then
-      local tBrowserBottom
-      if tHasInspector then
-         put tTop + round((tBottom - tTop) * 0.4) into tBrowserBottom
-      else
-         put tBottom into tBrowserBottom
+   
+   if tHasBrowser and tHasInspector then
+      # The divider is where the user put it: the browser ends there and
+      # the inspector has everything below, whether or not what it is
+      # showing fills that.
+      local tDividerTop
+      put __dividerTop(tTop, tBottom) into tDividerTop
+      
+      __dockPlace tBrowser, tColumnLeft, tTop, tRight, tDividerTop
+      __placeDivider tColumnLeft, tDividerTop, tRight, tDividerTop + kDockDividerHeight
+      __dockPlaceInspector tInspector, tColumnLeft, tDividerTop + kDockDividerHeight, tRight, tBottom
+   else
+      __closeDivider
+      if tHasBrowser then
+         __dockPlace tBrowser, tColumnLeft, tTop, tRight, tBottom
+      else if tHasInspector then
+         __dockPlaceInspector tInspector, tColumnLeft, tTop, tRight, tBottom
       end if
-      __dockPlace tBrowser, tColumnLeft, tTop, tRight, tBrowserBottom
-      put tBrowserBottom + kDockGap into tColumnTop
    end if
-
-   if tHasInspector then
-      # The inspector sets its own height from what it shows, so keep
-      # that, but stop it running off the bottom of the screen.
-      local tInspectorHeight
-      put min(the height of stack tInspector, tBottom - tColumnTop) into tInspectorHeight
-      __dockPlace tInspector, tColumnLeft, tColumnTop, tRight, tColumnTop + tInspectorHeight
-   end if
-
+   
    local tWellRight
    put tRight into tWellRight
    if tHasBrowser or tHasInspector then
@@ -354,6 +360,148 @@ private command __layout
    put tLeft, tTop, tWellRight, tWellBottom into sWellRect
    set the windowBoundingRect to sWellRect
 end __layout
+
+################################################################################
+# Divider between the Project Browser and the inspector
+################################################################################
+
+# Where the user has put the divider, as a fraction of the column's height.
+private function __dividerFraction
+   if sDividerFraction is empty then
+      put revIDEGetPreference(kDockDividerPreference) into sDividerFraction
+      if sDividerFraction is not a number or sDividerFraction <= 0 or sDividerFraction >= 1 then
+         put 0.4 into sDividerFraction
+      end if
+   end if
+   return sDividerFraction
+end __dividerFraction
+
+# The top of the divider for a column running from pTop to pBottom, keeping
+# a usable height for the pane on either side.
+private function __dividerTop pTop, pBottom
+   local tY
+   put pTop + round((pBottom - pTop) * __dividerFraction()) into tY
+   put max(tY, pTop + kDockMinPaneHeight) into tY
+   put min(tY, pBottom - kDockMinPaneHeight - kDockDividerHeight) into tY
+   return tY
+end __dividerTop
+
+# Puts the inspector in its pane and makes sure it fills it.
+#
+# The inspector limits its own height to what it is showing, and puts that
+# limit back whenever it is resized, which would leave a hole below it in
+# the column. So it is placed normally first, which lets it lay itself out
+# (and scroll, if the pane is shorter than its contents). If it then comes
+# up short, the limit is lifted and the pane's rect is set again without it
+# being told, leaving its background to fill the rest.
+private command __dockPlaceInspector pInspector, pLeft, pTop, pRight, pBottom
+   __dockPlace pInspector, pLeft, pTop, pRight, pBottom
+   
+   local tRect
+   put pLeft, pTop, pRight, pBottom into tRect
+   if the rect of stack pInspector is not tRect then
+      lock messages
+      set the maxHeight of stack pInspector to 65535
+      set the rect of stack pInspector to tRect
+      unlock messages
+   end if
+end __dockPlaceInspector
+
+private command __placeDivider pLeft, pTop, pRight, pBottom
+   local tRect
+   if there is not a stack kDockDividerStack then
+      lock messages
+      reset the templateStack
+      create invisible stack kDockDividerStack
+      reset the templateStack
+      set the mainStack of stack kDockDividerStack to the short name of me
+      set the decorations of stack kDockDividerStack to empty
+      set the resizable of stack kDockDividerStack to false
+      set the script of stack kDockDividerStack to __dividerScript()
+      # Creating a stack opens it as an ordinary (toplevel) window. Close
+      # it so that it can be opened as a palette below: in a toplevel
+      # window the pointer tool would swallow the clicks.
+      close stack kDockDividerStack
+      set the visible of stack kDockDividerStack to true
+      unlock messages
+   end if
+   set the backgroundColor of stack kDockDividerStack to __dividerColor()
+   
+   put pLeft, pTop, pRight, pBottom into tRect
+   if the rect of stack kDockDividerStack is not tRect then
+      set the rect of stack kDockDividerStack to tRect
+   end if
+   if the mode of stack kDockDividerStack is not 4 then
+      lock messages
+      if the mode of stack kDockDividerStack is not 0 then
+         close stack kDockDividerStack
+      end if
+      palette stack kDockDividerStack
+      unlock messages
+   end if
+   if not the visible of stack kDockDividerStack then
+      show stack kDockDividerStack
+   end if
+end __placeDivider
+
+private command __closeDivider
+   if there is a stack kDockDividerStack and the mode of stack kDockDividerStack is not 0 then
+      lock messages
+      close stack kDockDividerStack
+      unlock messages
+   end if
+end __closeDivider
+
+private function __dividerColor
+   if the systemAppearance is "dark" then
+      return "90,90,90"
+   end if
+   return "170,170,170"
+end __dividerColor
+
+private function __dividerScript
+   return "on mouseDown" & return & \
+         "   revIDEDockDividerDrag" & return & \
+         "end mouseDown" & return & return & \
+         "on mouseEnter" & return & \
+         "   lock cursor" & return & \
+         "   set the cursor to hand" & return & \
+         "end mouseEnter" & return & return & \
+         "on mouseLeave" & return & \
+         "   unlock cursor" & return & \
+         "end mouseLeave" & return
+end __dividerScript
+
+/**
+Sent by the divider when it is pressed. Follows the mouse until the button
+is let go, moving the boundary between the Project Browser and the
+inspector, then remembers where it was left.
+*/
+command revIDEDockDividerDrag
+   local tMenuBar, tScreen, tTop, tBottom, tY, tFraction
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   put revIDEStackScreenRect(tMenuBar, true) into tScreen
+   put item 2 of tScreen into tTop
+   put item 4 of tScreen into tBottom
+   if __isShowing(tMenuBar) then
+      put the bottom of stack tMenuBar + kDockGap into tTop
+   end if
+   if tBottom - tTop < kDockMinPaneHeight * 2 then exit revIDEDockDividerDrag
+   
+   repeat while the mouse is down
+      put item 2 of the screenMouseLoc into tY
+      put (tY - tTop) / (tBottom - tTop) into tFraction
+      put max(0.05, min(0.95, tFraction)) into tFraction
+      if tFraction is not sDividerFraction then
+         put tFraction into sDividerFraction
+         revIDEDockLayout
+      end if
+      wait 15 milliseconds with messages
+   end repeat
+   
+   unlock cursor
+   revIDESetPreference kDockDividerPreference, sDividerFraction
+end revIDEDockDividerDrag
 
 # Puts a palette in its pane. The palette loses its title bar the first
 # time, and what it had is remembered so that undocking can give it back.
@@ -732,8 +880,34 @@ private command __refreshToolbar pMenuBar
       else
          set the textStyle of button tName of group kToolbarGroup of pMenuBar to empty
       end if
+      __tintForDarkMode the long id of button tName of group kToolbarGroup of pMenuBar
    end repeat
+   
+   # The Draw group's icon is one of the black drawing-tool icons too.
+   if there is a button "draw" of group kToolbarGroup of pMenuBar then
+      __tintForDarkMode the long id of button "draw" of group kToolbarGroup of pMenuBar
+   end if
 end __refreshToolbar
+
+# The pointer, browse and drawing tools have small black icons, which cannot
+# be seen on a dark background. In dark mode they are drawn in the light icon
+# colour by a colour overlay, as the Tools palette does for its own.
+private command __tintForDarkMode pObject
+   if the systemAppearance is "dark" then
+      set the colorOverlay["color"] of pObject to __iconColor()
+      set the colorOverlay["blendMode"] of pObject to "normal"
+      set the colorOverlay["opacity"] of pObject to 255
+   else
+      set the colorOverlay of pObject to empty
+   end if
+end __tintForDarkMode
+
+private function __iconColor
+   if the systemAppearance is "dark" then
+      return "200,200,200"
+   end if
+   return "100,100,100"
+end __iconColor
 
 ################################################################################
 # Tool groups
@@ -927,11 +1101,7 @@ private command __fillPopover pGroup
    set the resizeQuality of the templateImage to "best"
 
    local tIconColor
-   if the systemAppearance is "dark" then
-      put "200,200,200" into tIconColor
-   else
-      put "100,100,100" into tIconColor
-   end if
+   put __iconColor() into tIconColor
 
    local tCount, tKey, tCell, tLeft, tTop, tTitle, tIcon, tToolType
    put 0 into tCount
@@ -968,6 +1138,9 @@ private command __fillPopover pGroup
          set the filename of tIcon to __iconFile(tKey, tItemsA[tKey])
          revIDEResizeImageInBounds tIcon, 44, 24
          set the loc of tIcon to tLeft + kPopoverCellWidth div 2, tTop + 18
+         if tToolType is "graphic tool" then
+            __tintForDarkMode tIcon
+         end if
       end if
       set the toolTip of tIcon to tItemsA[tKey]["tooltip"]
 

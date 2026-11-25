@@ -261,6 +261,16 @@ on ideNewControl pTarget
       exit ideNewControl
    end if
    
+   # Open out the card (and any groups) the new control is in, so that it
+   # is listed straight away. Opening a collapsed card lists everything on
+   # it, the new control included, so only add the control by hand if that
+   # did not happen: adding it twice leaves a blank row.
+   showObjects pTarget
+   if getRow(pTarget) is not empty then
+      refreshProjectView
+      exit ideNewControl
+   end if
+   
    local tSortType,tSortOrder
    revIDEGetPBSortPreferences "pb_controlSort", tSortType, tSortOrder
    if word  1 of pTarget is "group" and tSortType is "layer" then
@@ -268,10 +278,6 @@ on ideNewControl pTarget
    else
       addControlToProjectBrowser pTarget
    end if
-   
-   # Open out the card (and any groups) the new control is in, so that it
-   # is listed straight away.
-   showObjects pTarget
 end ideNewControl
 
 on ideNewCard pTarget
