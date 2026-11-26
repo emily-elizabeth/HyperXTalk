@@ -1126,7 +1126,7 @@ end revInsertMessageBlock
 function revExtensionShow
    --returns true if windows is hiding file extensions for files registered, otherwise returns false
    if the platform is "MacOS" then
-      return the cREVExtension of stack "revPreferences"
+      return revIDEGetPreference ("cREVExtension") 
    else if the platform is "Win32" then
       return queryRegistry("HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\HideFileExt") is not the cREVGeneral["cREVHideFileTypes"] of stack "Home"
    end if
@@ -1139,7 +1139,7 @@ on revCalculateRulers
    lock messages
    hide stack "revRulersH"
    hide stack "revRulersV"
-   switch the cREVRulerMeasurement of stack "revPreferences"
+   switch revIDEGetPreference ("cREVRulerMeasurement")
       case "centimeters"
          set the icon of btn 1 of stack "revRulersH" to 200708
          set the icon of btn 1 of stack "revRulersV" to 200711
@@ -2186,7 +2186,7 @@ on revSEDelayTogglePalettes pShow
          put empty into sHiddenPalettes["revErrorDisplay"]
       end if
       
-      if the cSEHidePalettes of stack "revPreferences" then
+      if revIDEGetPreference ("cSEHidePalettes") then
          local tOpenStacks
          put the openStacks into tOpenStacks
          repeat for each line tStackName in tOpenStacks
@@ -2256,73 +2256,73 @@ on revImportImageFile pStack
          if the platform is "MacOS" then
             if revIsPICT(tFilePath) then
                put true into tConvertPICT
-               if not (the cNOPICTWarning of stack "revPreferences") then
-                  answer warning "This file is in Macintosh PICT format, which can only be displayed on Mac OS systems.  " & \
-                  "LiveCode can convert the imported image to PNG format, which can be displayed cross platform. " & \
-                  "Would you like LiveCode to convert the imported image to PNG format?" \
-                        with "Don't Show Again" or "Cancel" or "Don't Convert" or "Convert to PNG Format"
+                  if not revIDEGetPreference ("cNOPICTWarning") then
+                     answer warning "This file is in Macintosh PICT format, which can only be displayed on Mac OS systems.  " & \
+                           "LiveCode can convert the imported image to PNG format, which can be displayed cross platform. " & \
+                           "Would you like LiveCode to convert the imported image to PNG format?" \
+                           with "Don't Show Again" or "Cancel" or "Don't Convert" or "Convert to PNG Format"
+                     
+                     if it is "Cancel" then
+                        exit revImportImageFile
+                     end if
+                     if it is "Don't Show Again" then
+                        revIDESetPreference "cNOPICTWarning", true
+                     end if
+                     if it is "Don't Convert" then
+                        put false into tConvertPICT
+                     end if
+                  end if
+               end if
+               if tFilePath is not empty then
+                  lock screen
                   
-                  if it is "Cancel" then
-                     exit revImportImageFile
+                  # OK-2007-11-23 : Bug 5562
+                  set the defaultStack to the short name of tStack
+                  
+                  import paint from file tFilePath
+                  if tConvertPICT then
+                     import snapshot from last image
+                     set the name of last image to the short name of image (the number of images -1)
+                     delete image (the number of images -1)
                   end if
-                  if it is "Don't Show Again" then
-                     set the cNOPICTWarning of stack "revPreferences" to true
-                  end if
-                  if it is "Don't Convert" then
-                     put false into tConvertPICT
+                  set the loc of last image to the loc of this card
+                  
+                  set the defaultStack to tDefaultStack
+                  
+                  unlock screen
+               end if
+            else
+               # Windows and Unix
+               if revIsPICT(tFilePath) then
+                  put true into tConvertPICT
+                  if not revIDEGetPreference ("cNOPICTWarning") then
+                     answer warning "This file is in Macintosh PICT format.  This format can only be displayed on Mac OS systems." with "Don't Show Again" or "Cancel" or "Continue"
+                     if it is "Cancel" then
+                        exit revImportImageFile
+                     end if
+                     if it is "Don't Show Again" then
+                        revIDESetPreference "cNOPICTWarning", true
+                     end if
+                     if it is "No" then
+                        put false into tConvertPICT
+                     end if
                   end if
                end if
-            end if
-            if tFilePath is not empty then
-               lock screen
-               
-               # OK-2007-11-23 : Bug 5562
-               set the defaultStack to the short name of tStack
-               
-               import paint from file tFilePath
-               if tConvertPICT then
-                  import snapshot from last image
-                  set the name of last image to the short name of image (the number of images -1)
-                  delete image (the number of images -1)
-               end if
-               set the loc of last image to the loc of this card
-               
-               set the defaultStack to tDefaultStack
-               
-               unlock screen
-            end if
-         else
-            # Windows and Unix
-            if revIsPICT(tFilePath) then
-               put true into tConvertPICT
-               if not (the cNOPICTWarning of stack "revPreferences") then
-                  answer warning "This file is in Macintosh PICT format.  This format can only be displayed on Mac OS systems." with "Don't Show Again" or "Cancel" or "Continue"
-                  if it is "Cancel" then
-                     exit revImportImageFile
-                  end if
-                  if it is "Don't Show Again" then
-                     set the cNOPICTWarning of stack "revPreferences" to true
-                  end if
-                  if it is "No" then
-                     put false into tConvertPICT
-                  end if
+               if tFilePath is not empty then
+                  # OK-2007-11-23 : Bug 5562
+                  set the defaultStack to the short name of tStack
+                  
+                  import paint from file tFilePath
+                  set the loc of last image to the loc of this card
+                  
+                  set the defaultStack to tDefaultStack
                end if
             end if
-            if tFilePath is not empty then
-               # OK-2007-11-23 : Bug 5562
-               set the defaultStack to the short name of tStack
-               
-               import paint from file tFilePath
-               set the loc of last image to the loc of this card
-               
-               set the defaultStack to tDefaultStack
-            end if
-         end if
-      end repeat
-   catch someError
-      answer "An error occurred when trying to import the image file:" & cr & tFilePath & cr & someError
-   end try
-end revImportImageFile
+         end repeat
+      catch someError
+         answer "An error occurred when trying to import the image file:" & cr & tFilePath & cr & someError
+      end try
+   end revImportImageFile
 
 on revUpdateAOControls pTarget
    global gREVStackName
@@ -2473,7 +2473,7 @@ function revDatabaseDriverList
       
       # OK-2007-09-24 : Legacy driver support. If legacy drivers are in use, we ignore the environment list
       # as things might get confused if we use a mixture of new and legacy drivers.
-      if the cREVUseLegacyDrivers of stack "revPreferences" then
+      if revIDEGetPreference ("cREVUseLegacyDrivers") then
          put empty into tEnvironmentList
       else
          put url ("file:" & tEnvironmentFile) into tEnvironmentList
@@ -2611,13 +2611,13 @@ function revDBDriverPath pDriver, pPlatform, pArchitecture
    # OK-2009-02-03 : Bug 7433 - If using legacy drivers, this is where the index will be. Otherwise the variable
    # will simply be empty and we fall back to using the normal driver.
    local tLegacyDrivers
-   if the cREVUseLegacyDrivers of stack "revPreferences" and pPlatform is not "Linux" then 
+   if revIDEGetPreference ("cREVUseLegacyDrivers") and pPlatform is not "Linux" then
       put url ("file:" & tLegacyFile) into tLegacyDrivers
    end if
    
    # Attempt to locate a legacy driver if we are meant to use them, otherwise just search for the drivers as normal
    local tLineNo, tBasePath
-   if the cREVUseLegacyDrivers of stack "revPreferences" and pPlatform is not "Linux" then
+   if revIDEGetPreference ("cREVUseLegacyDrivers") and pPlatform is not "Linux" then
       put lineOffset(pDriver & comma, tLegacyDrivers) into tLineNo
       if tLineNo <> 0 then
          put line tLineNo of tLegacyDrivers into tLine
@@ -2707,48 +2707,48 @@ function revExternalPath pDriver, pPlatform, pArchitecture
    
    # OK-2009-01-31 : Bug 7433
    local tLegacyDrivers
-   if the cREVUseLegacyDrivers of stack "revPreferences" then
-      put url ("file:" & tLegacyFile) into tLegacyDrivers
-   end if
-   
-   # OK-2009-01-31 : Bug 7433 - If we're set to use legacy drivers, check them first,
-   # if no legacy driver was found for the required libray, then we just default to the normal one.
-   local tLineNo, tBasePath
-   if the cREVUseLegacyDrivers of stack "revPreferences" then
-      
-      put lineOffset(pDriver & comma, tLegacyDrivers) into tLineNo
-      if tLineNo <> 0 then
-         put line tLineNo of tLegacyDrivers into tLine
-         put tLegacyFile into tBasePath
+      if revIDEGetPreference ("cREVUseLegacyDrivers") then
+         put url ("file:" & tLegacyFile) into tLegacyDrivers
       end if
-   end if
-   
-   if tLineNo is empty or tLineNo is 0 then
-      put lineOffset(pDriver & comma, tUserDrivers) into tLineNo
       
-      if tLineNo is not 0 then 
-         put line tLineNo of tUserDrivers into tLine
-         put tUserFile into tBasePath
-      else
-         put lineOffset(pDriver & comma, tEnvironmentDrivers) into tLineNo
-         if tLineNo is not 0 then 
-            put line tLineNo of tEnvironmentDrivers into tLine
-            put tEnvironmentFile into tBasePath
+      # OK-2009-01-31 : Bug 7433 - If we're set to use legacy drivers, check them first,
+      # if no legacy driver was found for the required libray, then we just default to the normal one.
+      local tLineNo, tBasePath
+      if revIDEGetPreference ("cREVUseLegacyDrivers") then
+         
+         put lineOffset(pDriver & comma, tLegacyDrivers) into tLineNo
+         if tLineNo <> 0 then
+            put line tLineNo of tLegacyDrivers into tLine
+            put tLegacyFile into tBasePath
          end if
       end if
-   end if
-   
-   set the itemDelimiter to slash
-   delete item -1 of tBasePath
-   set the itemDelimiter to comma
-   
-   local tReturn
-   repeat with i = 2 to the number of items in tLine
-      put tBasePath & slash & item i of tLine & return after tReturn
-   end repeat
-   delete last char of tReturn
-   return tReturn
-end revExternalPath
+      
+      if tLineNo is empty or tLineNo is 0 then
+         put lineOffset(pDriver & comma, tUserDrivers) into tLineNo
+         
+         if tLineNo is not 0 then 
+            put line tLineNo of tUserDrivers into tLine
+            put tUserFile into tBasePath
+         else
+            put lineOffset(pDriver & comma, tEnvironmentDrivers) into tLineNo
+            if tLineNo is not 0 then 
+               put line tLineNo of tEnvironmentDrivers into tLine
+               put tEnvironmentFile into tBasePath
+            end if
+         end if
+      end if
+      
+      set the itemDelimiter to slash
+      delete item -1 of tBasePath
+      set the itemDelimiter to comma
+      
+      local tReturn
+      repeat with i = 2 to the number of items in tLine
+         put tBasePath & slash & item i of tLine & return after tReturn
+      end repeat
+      delete last char of tReturn
+      return tReturn
+   end revExternalPath
 
 
 
