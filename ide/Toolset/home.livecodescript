@@ -2489,12 +2489,6 @@ function revIDEGetPreference pPreferenceName
       put the pPreferenceName of stack "revPreferences" into tValue
    end if
    
-   --   if pPreferenceName is "cScriptEditor,editor,font" and \
-   --         tValue is empty and \
-   --         "Source Code Pro" is among the lines of the fontNames then
-   --      return "Source Code Pro"
-   --   end if
-   
    return tValue
 end revIDEGetPreference
 

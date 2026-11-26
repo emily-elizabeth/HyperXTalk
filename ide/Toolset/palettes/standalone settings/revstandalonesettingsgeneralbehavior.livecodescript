@@ -87,6 +87,6 @@ on tipDisplayUpdate
 end tipDisplayUpdate
 
 on tipPreferenceSet pValue
-   set the cIDE_SAGeneralTipShow of stack "revPreferences" to pValue
-   set the cIDE_SAGeneralTipLastShown of stack "revPreferences" to the seconds
+   revIDESetPreference "cIDE_SAGeneralTipShow", pValue
+   revIDESetPreference "cIDE_SAGeneralTipLastShown", the seconds
 end tipPreferenceSet

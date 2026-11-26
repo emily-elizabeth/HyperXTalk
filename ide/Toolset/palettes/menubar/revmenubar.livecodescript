@@ -2094,36 +2094,36 @@ private function revMenubarViewMenu pContext
    global gREVPalettes, gREVShowStacks
    
    local tView
-   put enableMenuItem("Go &First/1", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go &First/1", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.backward.to.line " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Pre&v/2", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Pre&v/2", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.backward " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Ne&xt/3", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Ne&xt/3", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.forward " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go &Last/4", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go &Last/4", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.right.to.line " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Recent/5", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Recent/5", the mode of the topStack is 1) & cr after tView
    put "!i:clock " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Toolbar Text", the cToolbarText of stack "revPreferences") & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Toolbar Text", revIDEGetPreference ("cToolbarText")) & cr after tView
    put "!i:textformat " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Toolbar Icons", the cToolbarIcons of stack "revPreferences") & return after tView
+   put toggleMenuItem("Toolbar Icons", revIDEGetPreference ("cToolbarIcons")) & cr after tView
    put "!i:square.grid.2x2 " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Palettes", gREVPalettes is empty) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Palettes", gREVPalettes is empty) & cr after tView
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & cr after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Grid", the grid) & return after tView
+   put toggleMenuItem("Grid", the grid) & cr after tView
    put "!i:grid " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Backdrop", the backdrop is not "none") & return after tView
+   put toggleMenuItem("Backdrop", the backdrop is not "none") & cr after tView
    put "!i:photo " before line -1 of tView  -- added RK 7.4.26
-   --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & return after tView
-   put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & return after tView
+   --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & cr after tView
+   put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & cr after tView
    put "!i:list.bullet.rectangle " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Show &Invisible Objects" , the showInvisibles) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Show &Invisible Objects" , the showInvisibles) & cr after tView
    put "!i:eye.slash " before line -1 of tView  -- added RK 7.4.26
    
    return modifyMenu("View", tView)
@@ -2249,10 +2249,10 @@ function revMenubarSendContextMenu pObject, pIndent
    end repeat
    
    local tHandlerList, tText
-   put revListMenuHandlers(pObject, the cSort of stack "revPreferences", pIndent + 1) into tHandlerList
+   put revListMenuHandlers(pObject, revIDEGetPreference ("cSort"), pIndent + 1) into tHandlerList
    put tIndent & enableMenuItem("Send Message", tHandlerList is not tIndent & tab) after tText
    if tHandlerList is not tIndent & tab then
-      put return & tHandlerList after tText
+      put cr & tHandlerList after tText
    end if
    return tText
 end revMenubarSendContextMenu
@@ -3428,6 +3428,7 @@ end systemAppearanceChanged
 
 
 private function isColorDark pColor
+   local tRed, tGreen, tBlue, tLuminance
    -- pColor: any LC color string "R,G,B" (0-255)
    -- Returns true if the colour reads as dark
    put item 1 of pColor into tRed

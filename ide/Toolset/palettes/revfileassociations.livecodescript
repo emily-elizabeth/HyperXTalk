@@ -78,7 +78,7 @@ on OpenCard
          break
    end switch
    
-   set the hilite of button "Show" to (the cDontShowFileAssociationsDialog of stack "revPreferences" is true)
+   set the hilite of button "Show" to (revIDESetPreference ("cDontShowFileAssociationsDialog") is true)
    set the cantModify of me to true
    set the visible of me to true
 end OpenCard
@@ -95,7 +95,7 @@ on mouseUp
    if "button" is word 1 of the name of the target then
       if "Show" is trueWord 2 of the name of the target then
          # We need this done as soon as the user clicks the button. In case they close the window for example.
-         set the cDontShowFileAssociationsDialog of stack "revPreferences" to the hilite of me
+         revIDESetPreference "cDontShowFileAssociationsDialog", the hilite of me
       else
          answerQuestion the label of me
       end if

@@ -809,12 +809,13 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
    put pTextColor into tFgColor
    if tFgColor is not a color then put the systemTextColor into tFgColor
    if tFgColor is not a color then put revIDEColor("text_1") into tFgColor
-
-   set the cInspectorBackgroundColor of stack "revPreferences" to tBgColor
+   
+   --set the cInspectorBackgroundColor of stack "revPreferences" to tBgColor
+   revIDESetPreference "cInspectorBackgroundColor", tBgColor
    set the backgroundColor of this stack to tBgColor
    set the backgroundColor of this card to tBgColor
    set the foregroundColor of this stack to tFgColor
-
+   
    -- Let revPaletteBehavior recolour the frame widgets (icons) as well.
    pass systemAppearanceChanged
 end systemAppearanceChanged
