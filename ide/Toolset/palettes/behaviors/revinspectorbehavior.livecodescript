@@ -810,7 +810,6 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
    if tFgColor is not a color then put the systemTextColor into tFgColor
    if tFgColor is not a color then put revIDEColor("text_1") into tFgColor
    
-   --set the cInspectorBackgroundColor of stack "revPreferences" to tBgColor
    revIDESetPreference "cInspectorBackgroundColor", tBgColor
    set the backgroundColor of this stack to tBgColor
    set the backgroundColor of this card to tBgColor

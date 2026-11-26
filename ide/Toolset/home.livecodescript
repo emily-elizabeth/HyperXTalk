@@ -691,10 +691,8 @@ end revInternal__SetupSplash
 
 command revInternal__ResetPreferences
    -- clear the preferences stack
-   --set the customKeys of stack "revPreferences" to empty
-   --set the customPropertySets of stack "revPreferences" to empty
-	revIDESetPreference "customKeys", empty
-	revIDESetPreference "customPropertySets", empty
+   revIDESetPreference "customKeys", empty
+   revIDESetPreference "customPropertySets", empty
    
    local tPropsArray
    -- default custom property set
@@ -2504,8 +2502,8 @@ end revIDEGetPreferenceOfSet
  to set the uservisible and loadOnStartup boolean values */
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
    local tProps
-   --put the customproperties[pSetName] of stack "revpreferences" into tProps
-   put revIDEGetPreferenceOfSet(pSetName) into tProps
+   put the customproperties[pSetName] of stack "revpreferences" into tProps
+   --put revIDEGetPreferenceOfSet(pSetName) into tProps
    put pValue into tProps[pPreferenceName]
    set the customproperties[pSetName] of stack "revpreferences" to tProps
    revInternal__SavePreferences
@@ -2519,8 +2517,8 @@ end revIDESetPreferenceOfSet
 /* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
 command revIDEDeletePreferenceSet pSetName
    local tSets, tLineOffset
-   --put the custompropertysets of stack "revpreferences" into tSets
-   put revIDEGetPreferenceOfSet(pSetName) into tSets
+   put the custompropertysets of stack "revpreferences" into tSets
+   --put revIDEGetPreferenceOfSet(pSetName) into tSets
    put lineOffset(pSetName, tSets) into tLineOffset
    if tLineOffset is not 0 then
       delete line tLineOffset of tSets

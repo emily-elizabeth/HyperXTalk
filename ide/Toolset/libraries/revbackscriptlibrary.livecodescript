@@ -814,8 +814,6 @@ on newEPS
    if not gREVSuppressMessages or (gREVSuppressMessages and revOKTarget()) then pass newEPS
 end newEPS
 
-
-
 on newGraphic
    set the cREVGeneral["revUniqueID"] of the target to the milliseconds
    // PM-2015-09-17: [[ Bug 13826 ]] Allow a new graphic to appear offscreen
@@ -825,8 +823,10 @@ end newGraphic
 
 on newPlayer
    if the width of the target < 9 and the height of the target < 9 then
-      set the width of the target to the cREVPlayerWidth of stack "revPreferences"
-      set the height of the target to the cREVPlayerHeight of stack "revPreferences"
+      --set the width of the target to the cREVPlayerWidth of stack "revPreferences"
+      --set the height of the target to the cREVPlayerHeight of stack "revPreferences"
+      set the width of the target to revIDEGetPreference ("cREVPlayerWidth")
+      set the height of the target to revIDEGetPreference ("cREVPlayerHeight")
    end if
    set the cREVGeneral["revUniqueID"] of the target to the milliseconds
    // PM-2015-09-17: [[ Bug 13826 ]] Allow a new player to appear offscreen

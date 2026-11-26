@@ -201,7 +201,6 @@ command revIDEDeployInitialize
    if tDeployPlatforms is not empty then
       put tDeployPlatforms into sDeployPlatforms
       put tDeployTargets into sDeployTargets
-      --else if the cSimulatorFamily of stack "revPreferences" is not empty then
    else if revIDEGetPreference ("cSimulatorFamily") is not empty then
       put "ios," into sDeployPlatforms
       put revIDEGetPreference ("cSimulatorFamily") && "Simulator" && revIDEGetPreference ("cSimulatorVersion") into sDeployTargets["ios"] 
