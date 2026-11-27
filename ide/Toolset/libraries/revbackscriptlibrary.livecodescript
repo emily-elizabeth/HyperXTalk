@@ -208,7 +208,7 @@ on revCheckQuit
       put revSaveCheck(l,false) into tCheck
       if tCheck is false then return false -- exit appleEvent handler too
    end repeat
-   set the cSelectGrouped of stack "revPreferences" to the selectGroupedControls
+   revIDESetPreference "cSelectGrouped", the selectGroupedControls
    
    local tMode
    repeat for each line l in gREVShutdownlist
@@ -253,10 +253,10 @@ on revCheckQuit
    end try
    
    delete last char of tOpenTabPositions
-   set the cREVOpenTabPositions of stack "revPreferences" to tOpenTabPositions
+   revIDESetPreference "cREVOpenTabPositions", tOpenTabPositions
    
-   set the cREVScriptFont of stack "revPreferences" to the scriptTextFont
-   set the cREVScriptSize of stack "revPreferences" to the scriptTextSize
+   revIDESetPreference "cREVScriptFont", the scriptTextFont
+   revIDESetPreference "cREVScriptSize", the scriptTextSize
    
    if not the secureMode then
       revInternal__savePreferences
@@ -724,15 +724,15 @@ on revNewButton pTarget
    if the width of pTarget < 9 and the height of pTarget < 9 then
       if the style of pTarget is "menu" then
          if the menuMode of pTarget is "tabbed" then
-            set the width of pTarget to the cTabButtonWidth of stack "revPreferences"
-            set the height of pTarget to the cTabButtonHeight of stack "revPreferences"
+            set the width of pTarget to revIDEGetPreference ("cTabButtonWidth")
+            set the height of pTarget to revIDEGetPreference ("cTabButtonHeight")
          else
-            set the width of pTarget to the cMenuWidth of stack "revPreferences"
-            set the height of pTarget to the cMenuHeight of stack "revPreferences"
+            set the width of pTarget to revIDEGetPreference ("cMenuWidth")
+            set the height of pTarget to revIDEGetPreference ("cMenuHeight")
          end if
       else
-         set the width of pTarget to the cButtonWidth of stack "revPreferences"
-         set the height of pTarget to the cButtonHeight of  stack "revPreferences"
+         set the width of pTarget to revIDEGetPreference ("cButtonWidth")
+         set the height of pTarget to revIDEGetPreference ("cButtonHeight")
       end if
    end if
    set the defaultStack to revTargetStack(pTarget)
@@ -759,11 +759,11 @@ end revNewButton
 on newField
    if the width of the target < 9 and the height of the target < 9 then
       if the text target is "label text" then
-         set the width of the target to the cLabelFieldWidth of stack "revPreferences"
-         set the height of the target to the cLabelFieldHeight of stack "revPreferences"
+         set the width of the target to revIDEGetPreference ("cLabelFieldWidth")
+         set the height of the target to revIDEGetPreference ("cLabelFieldHeight")
       else
-         set the width of the target to the cFieldWidth of stack "revPreferences"
-         set the height of the target to the cFieldHeight of stack "revPreferences"
+         set the width of the target to revIDEGetPreference ("cFieldWidth")
+         set the height of the target to revIDEGetPreference ("cFieldHeight")
       end if
    end if
    set the cREVGeneral["revUniqueID"] of the target to the milliseconds
@@ -776,15 +776,15 @@ on newScrollbar
    if the width of the target < 9 and the height of the target < 9 then
       if the platform is "MacOS" then
          if the style of the target is not "progress" then
-            set the width of the target to the cMacOSScrollbarWidth of stack "revPreferences"
-            set the height of the target to the cMacOSScrollbarHeight of stack "revPreferences"
+           set the width of the target to revIDEGetPreference ("cMacOSScrollbarWidth")
+            set the height of the target to revIDEGetPreference ("cMacOSScrollbarHeight")
          else
-            set the width of the target to the cMacOSProgressScrollbarWidth of stack "revPreferences"
-            set the height of the target to the cMacOSProgressScrollbarHeight of stack "revPreferences"
+            set the width of the target to revIDEGetPreference ("cMacOSProgressScrollbarWidth")
+            set the height of the target to revIDEGetPreference ("cMacOSProgressScrollbarHeight")
          end if
       else
-         set the width of the target to the cScrollbarwidth of stack "revPreferences"
-         set the height of the target to the cScrollbarHeight of stack "revPreferences"
+         set the width of the target to revIDEGetPreference ("cScrollbarwidth")
+         set the height of the target to revIDEGetPreference ("cScrollbarHeight")
       end if
    end if
    set the cREVGeneral["revUniqueID"] of the target to the milliseconds
@@ -823,8 +823,6 @@ end newGraphic
 
 on newPlayer
    if the width of the target < 9 and the height of the target < 9 then
-      --set the width of the target to the cREVPlayerWidth of stack "revPreferences"
-      --set the height of the target to the cREVPlayerHeight of stack "revPreferences"
       set the width of the target to revIDEGetPreference ("cREVPlayerWidth")
       set the height of the target to revIDEGetPreference ("cREVPlayerHeight")
    end if
