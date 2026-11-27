@@ -6,7 +6,7 @@ When the "ideDockedLayout" preference is true:
 
 - the toolbar under the menubar runs the full width of the screen and gains
   the Pointer and Browse tools plus one button per group of tools (Buttons,
-  Fields, Controls, Widgets, Shapes, Draw, Paint). A group button opens a
+  Fields, Controls, Widgets, Vectors, Paint). A group button opens a
   popover listing that group's tools;
 - the Tools palette is closed, since the toolbar replaces it;
 - the Project Browser, the property inspector and the Message Box are laid
@@ -55,6 +55,7 @@ local sColumnWidth
 local sPopoverClosedAt
 local sHiddenForRun
 local sDividerFraction
+local sOptionColorsA
 
 on extensionInitialize
    if the target is me then
@@ -67,6 +68,21 @@ on extensionFinalize
       remove the script of me from back
    end if
 end extensionFinalize
+
+################################################################################
+# Escape returns to the pointer tool
+################################################################################
+
+# After drawing or painting, the drawing tool stays chosen, and the only way
+# back to selecting and moving things was to click the pointer tool. Escape
+# now does the same. It applies in either layout, and is passed on so that
+# anything else that uses Escape still gets it.
+on escapeKey
+   if the tool is not "browse tool" and the tool is not "pointer tool" then
+      revIDESetTool "pointer tool"
+   end if
+   pass escapeKey
+end escapeKey
 
 ################################################################################
 # Switching
@@ -117,6 +133,7 @@ command revIDEDockSet pOn
       revIDEDockEnsurePanes
       revIDEDockLayout
       __fitUserStacks
+      __recolourBrowser
    else
       __closePopover
       __showPanesHiddenForRun
@@ -137,8 +154,20 @@ command revIDEDockSet pOn
          revIDEOpenPalette "tools"
       end if
       ideSetWindowBoundingRect
+      __recolourBrowser
    end if
 end revIDEDockSet
+
+# The Project Browser's list colours depend on whether it is docked, so
+# have it apply them again and redraw when the layout is switched.
+private command __recolourBrowser
+   local tBrowser
+   put revIDEPaletteToStackName("project browser") into tBrowser
+   if there is a stack tBrowser and the mode of stack tBrowser is not 0 then
+      dispatch "hxtApplyAppearance" to stack tBrowser
+      dispatch "refreshProjectView" to stack tBrowser
+   end if
+end __recolourBrowser
 
 /**
 Lays the open palettes out as panes. Does nothing when the docked layout is
@@ -236,6 +265,17 @@ any other tool brings them back.
 command revIDEDockToolChanged
    revIDEDockToolbarRefresh
    if not revIDEDockIsOn() then exit revIDEDockToolChanged
+   
+   # Painting does not mark a stack as edited, so a stack that had only
+   # been painted on closed without the offer to save. There is no message
+   # for a brush stroke, so count choosing a paint tool as an edit.
+   if the tool is not among the items of "browse tool,pointer tool,graphic tool" then
+      local tStackName
+      put the short name of the topStack into tStackName
+      if tStackName is not empty and not revIDEStackNameIsIDEStack(tStackName) then
+         revIDESetEdited tStackName
+      end if
+   end if
    
    if the tool is "browse tool" then
       local tStack
@@ -629,9 +669,11 @@ private function __toolbarItems
          "fields,Fields,com.livecode.interface.classic.Field" & return & \
          "controls,Controls,com.livecode.interface.classic.Slider" & return & \
          "widgets,Widgets," & return & \
-         "shapes,Shapes,com.livecode.interface.classic.RectangleGraphic" & return & \
-         "draw,Draw," & return & \
-         "paint,Paint,com.livecode.tool.Pencil"
+         "vectors,Vectors,com.livecode.interface.classic.RectangleGraphic" & return & \
+         "paint,Paint,com.livecode.tool.Pencil" & return & \
+         "invisibles,Invisibles,svg:eye open" & return & \
+         "standaloneSettings,Standalone,svg:cogs" & return & \
+         "buildStandalone,Build,svg:cube"
 end __toolbarItems
 
 /**
@@ -676,10 +718,20 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
       put the long id of button tName of group kToolbarGroup of pMenuBar into tButton
       put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
-      set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
+      if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
+         # An icon drawn by a widget: the button is only the label below it.
+         set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 17, tLeft + tWidth, pTop + kToolbarButtonHeight
+         set the rect of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to \
+               tLeft + tWidth div 2 - 12, pTop + 4, tLeft + tWidth div 2 + 12, pTop + 24
+      else
+         set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
+      end if
       add tWidth to tLeft
       if tName is "dockBrowse" then
          __placeSeparator pMenuBar, 2, tLeft, pTop
+         add kToolbarPadding to tLeft
+      else if tName is "paint" then
+         __placeSeparator pMenuBar, 3, tLeft, pTop
          add kToolbarPadding to tLeft
       end if
    end repeat
@@ -690,7 +742,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
    return max(tLeft + kToolbarPadding, item 3 of tScreen - item 1 of tScreen)
 end revIDEDockLayoutToolbar
 
-# Puts one of the two dividers at the left edge of a gap in the toolbar. It
+# Puts one of the dividers at the left edge of a gap in the toolbar. It
 # borrows the image the menubar uses for its own dividers, so it matches
 # them in light and dark mode.
 private command __placeSeparator pMenuBar, pIndex, pLeft, pTop
@@ -740,11 +792,21 @@ private command __buildToolbar pMenuBar
    repeat for each line tLine in __toolbarItems()
       put item 1 of tLine into tName
       put item 2 of tLine into tLabel
-      put __toolbarIconFile(tName, item 3 of tLine) into tIconFile
+      if item 3 of tLine begins with "svg:" then
+         put empty into tIconFile
+      else
+         put __toolbarIconFile(tName, item 3 of tLine) into tIconFile
+      end if
 
       create button tName in group kToolbarGroup
       set the label of it to tLabel
       set the toolTip of it to __toolbarToolTip(tName)
+      if item 3 of tLine begins with "svg:" then
+         # No image for this one: draw the icon with an SVG icon widget.
+         create widget (tName & "_icon") as "com.livecode.widget.svgpath" in group kToolbarGroup
+         set the iconPresetName of widget (tName & "_icon") of group kToolbarGroup to char 5 to -1 of item 3 of tLine
+         set the toolTip of widget (tName & "_icon") of group kToolbarGroup to __toolbarToolTip(tName)
+      end if
       if tIconFile is not empty then
          create image tName in group "dockIcons" of group kToolbarGroup
          put the long id of it into tImage
@@ -761,6 +823,7 @@ private command __buildToolbar pMenuBar
 
    create image "dockDivide1" in group kToolbarGroup
    create image "dockDivide2" in group kToolbarGroup
+   create image "dockDivide3" in group kToolbarGroup
    
    set the script of group kToolbarGroup to __toolbarScript()
    send "dockSubscribe" to group kToolbarGroup
@@ -781,12 +844,16 @@ private function __toolbarToolTip pName
          return "Add a menu, scrollbar, image, player or data grid"
       case "widgets"
          return "Add a widget"
-      case "shapes"
-         return "Add a graphic"
-      case "draw"
-         return "Draw a graphic"
+      case "vectors"
+         return "Add or draw a graphic"
       case "paint"
          return "Paint on an image"
+      case "invisibles"
+         return "Show Invisible Objects"
+      case "standaloneSettings"
+         return "Standalone Application Settings"
+      case "buildStandalone"
+         return "Save As Standalone Application"
    end switch
    return empty
 end __toolbarToolTip
@@ -809,10 +876,20 @@ end __toolbarIconFile
 
 private function __toolbarScript
    return "on mouseUp" & return & \
-         "   if word 1 of the target is" && quote & "button" & quote && "then" & return & \
-         "      revIDEDockToolbarClicked the short name of the target, the long id of the target" & return & \
+         "   local tName" & return & \
+         "   put the short name of the target into tName" & return & \
+         "   if word 1 of the target is" && quote & "widget" & quote && "and tName ends with" && quote & "_icon" & quote && "then" & return & \
+         "      delete char -5 to -1 of tName" & return & \
+         "   else if word 1 of the target is not" && quote & "button" & quote && "then" & return & \
+         "      exit mouseUp" & return & \
+         "   end if" & return & \
+         "   if there is a button tName of me then" & return & \
+         "      revIDEDockToolbarClicked tName, the long id of button tName of me" & return & \
          "   end if" & return & \
          "end mouseUp" & return & return & \
+         "on ideToggleChanged" & return & \
+         "   revIDEDockToolbarRefresh" & return & \
+         "end ideToggleChanged" & return & return & \
          "on ideToolChanged" & return & \
          "   revIDEDockToolChanged" & return & \
          "end ideToolChanged" & return & return & \
@@ -830,6 +907,7 @@ private function __toolbarScript
          "   revIDESubscribe" && quote & "ideNewStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideOpenStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideResumeStack" & quote & return & \
+         "   revIDESubscribe" && quote & "ideToggleChanged:showInvisibles" & quote & return & \
          "end dockSubscribe" & return
 end __toolbarScript
 
@@ -846,12 +924,41 @@ command revIDEDockToolbarClicked pName, pButton
          __closePopover
          revIDESetTool "browse tool"
          break
+      case "invisibles"
+         __closePopover
+         revIDEToggle "Show Invisible Objects"
+         break
+      case "standaloneSettings"
+         __closePopover
+         if __userStack() is empty then
+            beep
+         else
+            revIDEStandaloneSettingsForStack __userStack()
+         end if
+         break
+      case "buildStandalone"
+         __closePopover
+         if __userStack() is empty then
+            beep
+         else
+            revIDESaveAsStandalone __userStack()
+         end if
+         break
       default
          __togglePopover pName, pButton
          break
    end switch
    revIDEDockToolbarRefresh
 end revIDEDockToolbarClicked
+
+# The long id of the stack being worked on, or empty if the front stack is
+# one of the IDE's own.
+private function __userStack
+   local tStack
+   put the short name of the topStack into tStack
+   if tStack is empty or revIDEStackNameIsIDEStack(tStack) then return empty
+   return the long id of stack tStack
+end __userStack
 
 /**
 Shows which of the Edit and Run tools is chosen.
@@ -883,11 +990,32 @@ private command __refreshToolbar pMenuBar
       __tintForDarkMode the long id of button tName of group kToolbarGroup of pMenuBar
    end repeat
    
-   # The Draw group's icon is one of the black drawing-tool icons too.
-   if there is a button "draw" of group kToolbarGroup of pMenuBar then
-      __tintForDarkMode the long id of button "draw" of group kToolbarGroup of pMenuBar
-   end if
+   
+   # Icons drawn by widgets take the toolbar's icon colour. Invisibles is a
+   # switch: while invisible objects are showing, its icon is in the
+   # edition colour and its label is bold.
+   local tColor
+   repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
+      if there is not a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then next repeat
+      put __toolbarIconColor() into tColor
+      if tName is "invisibles" then
+         if the showInvisibles then
+            put revIDEColor("edition_color") into tColor
+            set the textStyle of button tName of group kToolbarGroup of pMenuBar to "bold"
+         else
+            set the textStyle of button tName of group kToolbarGroup of pMenuBar to empty
+         end if
+      end if
+      set the foregroundColor of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to tColor
+   end repeat
 end __refreshToolbar
+
+private function __toolbarIconColor
+   if the systemAppearance is "dark" then
+      return "215,215,215"
+   end if
+   return "60,60,60"
+end __toolbarIconColor
 
 # The pointer, browse and drawing tools have small black icons, which cannot
 # be seen on a dark background. In dark mode they are drawn in the light icon
@@ -930,14 +1058,29 @@ private function __groupItems pGroup
       case "widgets"
          put revIDEWidgets() into tItemsA
          break
-      case "shapes"
+      case "vectors"
+         # Ready-made shapes first, then the tools for drawing a graphic
+         # by hand on a row of their own. Colours and line size for a
+         # graphic are set in the inspector.
          put revIDEGraphics() into tItemsA
-         break
-      case "draw"
-         put revIDEGraphicTools() into tItemsA
+         put revIDEGraphicTools() into tAllA
+         repeat for each key tKey in tAllA
+            put tAllA[tKey] into tItemsA[tKey]
+            add 100 to tItemsA[tKey]["order"]
+            put true into tItemsA[tKey]["dockNewRow"]
+         end repeat
          break
       case "paint"
+         # Only the tools that paint freehand. Painting shapes and curves
+         # onto an image is left to the Vectors group's graphics.
          put revIDEPaintTools() into tItemsA
+         delete variable tItemsA["com.livecode.tool.Polygon"]
+         repeat for each key tKey in tItemsA
+            if tItemsA[tKey]["tool"] is "curve tool" then
+               delete variable tItemsA[tKey]
+            end if
+         end repeat
+         __addPaintSettings tItemsA
          break
    end switch
 
@@ -946,13 +1089,30 @@ private function __groupItems pGroup
    put the keys of tItemsA into tKeys
    repeat for each line tKey in tKeys
       if tItemsA[tKey]["userVisible"] is false \
-            or tItemsA[tKey]["status"] is "error" \
-            or tItemsA[tKey]["type"] is "option" then
+            or tItemsA[tKey]["status"] is "error" then
          delete variable tItemsA[tKey]
       end if
    end repeat
    return tItemsA
 end __groupItems
+
+# The settings that go with the paint tools, after the tools themselves and
+# on a row of their own: the two colours and the brush shape, using the Tools
+# palette's own dialogs. Paint has no object for the inspector to show, so
+# these can only be set here.
+private command __addPaintSettings @xItemsA
+   local tOptionsA, tKey
+   put revIDEPaintToolControllers() into tOptionsA
+   repeat for each key tKey in tOptionsA
+      if tOptionsA[tKey]["tool"] is not among the items of \
+            "paint fill color tool,paint line color tool,paint brush pattern tool" then
+         next repeat
+      end if
+      put tOptionsA[tKey] into xItemsA[tKey]
+      add 100 to xItemsA[tKey]["order"]
+      put true into xItemsA[tKey]["dockSetting"]
+   end repeat
+end __addPaintSettings
 
 private function __classicGroup pType
    switch pType
@@ -987,6 +1147,18 @@ end __iconFile
 private function __itemTitle pTypeID, pItemA
    local tTitle
    put pItemA["title"] into tTitle
+   if tTitle is empty and pItemA["dockSetting"] is true then
+      # "Set graphic fill color" -> "Fill Color"
+      local tWord
+      put pItemA["tooltip"] into tTitle
+      repeat for each item tWord in "Set ,number of ,graphic ,paint "
+         replace tWord with empty in tTitle
+      end repeat
+      repeat with tWord = 1 to the number of words of tTitle
+         put toUpper(char 1 of word tWord of tTitle) into char 1 of word tWord of tTitle
+      end repeat
+      return tTitle
+   end if
    if tTitle is empty then
       put pItemA["tooltip"] into tTitle
       set the itemDelimiter to " - "
@@ -1105,19 +1277,31 @@ private command __fillPopover pGroup
 
    local tCount, tKey, tCell, tLeft, tTop, tTitle, tIcon, tToolType
    put 0 into tCount
+   local tSettingsStarted
+   put false into tSettingsStarted
    repeat for each line tKey in tOrder
+      # The settings for a group of tools start on a row of their own.
+      if (tItemsA[tKey]["dockSetting"] is true or tItemsA[tKey]["dockNewRow"] is true) and not tSettingsStarted then
+         put true into tSettingsStarted
+         put ((tCount + kPopoverColumns - 1) div kPopoverColumns) * kPopoverColumns into tCount
+      end if
       put kPopoverMargin + (tCount mod kPopoverColumns) * kPopoverCellWidth into tLeft
       put kPopoverTopMargin + (tCount div kPopoverColumns) * kPopoverCellHeight into tTop
       add 1 to tCount
 
       put __itemTitle(tKey, tItemsA[tKey]) into tTitle
+      if tTitle ends with "Graphic" and the length of tTitle > 7 then
+         # "RectangleGraphic", "Curve Graphic": they are all graphics here.
+         delete char -7 to -1 of tTitle
+         if the last char of tTitle is space then delete the last char of tTitle
+      end if
       create group ("cell" && tCount) in group "items"
       put the long id of it into tCell
       set the margins of tCell to 0
 
       # What to do when the cell is clicked
       put tItemsA[tKey]["type"] into tToolType
-      if tToolType is not among the items of "tool,paint tool,graphic tool" then
+      if tToolType is not among the items of "tool,paint tool,graphic tool,option" then
          put "create" into tToolType
       end if
       set the cDockKind of tCell to tToolType
@@ -1140,6 +1324,11 @@ private command __fillPopover pGroup
          set the loc of tIcon to tLeft + kPopoverCellWidth div 2, tTop + 18
          if tToolType is "graphic tool" then
             __tintForDarkMode tIcon
+         end if
+         if sOptionColorsA[pGroup][tItemsA[tKey]["tool"]] is not empty then
+            # A colour setting shows the colour chosen, as in the Tools palette.
+            set the colorOverlay["color"] of tIcon to sOptionColorsA[pGroup][tItemsA[tKey]["tool"]]
+            set the colorOverlay["blendMode"] of tIcon to "multiply"
          end if
       end if
       set the toolTip of tIcon to tItemsA[tKey]["tooltip"]
@@ -1243,6 +1432,9 @@ command revIDEDockToolPicked pCell
       case "tool"
          revIDESetTool tToolName
          break
+      case "option"
+         __runToolOption tToolName, pCell
+         break
       case "graphic tool"
          # The Tools palette holds the line and fill settings for drawing.
          dispatch "revToolsConfigureTemplateGraphic" to stack tTools with tStyle, tName
@@ -1251,6 +1443,11 @@ command revIDEDockToolPicked pCell
       case "paint tool"
          dispatch "revToolsConfigurePaint" to stack tTools
          revIDESetTool tToolName
+         # Painting needs colours. The Tools palette clears them when
+         # none has been chosen in it, so fall back to black: a brush
+         # that paints white on a new image looks as if it does nothing.
+         if the penColor is empty then set the penColor to "0,0,0"
+         if the brushColor is empty then set the brushColor to "0,0,0"
          # The tool only works once its cursor has been set like this.
          switch tToolName
             case "spray tool"
@@ -1276,6 +1473,57 @@ command revIDEDockToolPicked pCell
    end if
    revIDEDockToolbarRefresh
 end revIDEDockToolPicked
+
+# Runs one of the Tools palette's paint settings (a colour or the brush
+# shape) for a cell in the popover.
+#
+# The Tools palette keeps these settings in its own script and offers them
+# through revToolsOptionClicked, which reads the setting's name from the
+# object the message was sent to. So the palette stack itself is given the
+# name for the moment, and the message is sent to it. That works with the
+# palette closed.
+private command __runToolOption pToolName, pCell
+   local tTools, tOldDefault, tIcon, tGroup
+   put revIDEPaletteToStackName("tools") into tTools
+   if there is an image "icon" of pCell then
+      put the long id of image "icon" of pCell into tIcon
+   else
+      put pCell into tIcon
+   end if
+   
+   put the defaultStack into tOldDefault
+   set the defaultStack to tTools
+   set the cToolName of stack tTools to pToolName
+   dispatch "revToolsOptionClicked" to stack tTools with 1, tIcon
+   set the cToolName of stack tTools to empty
+   set the defaultStack to tOldDefault
+   __refreshPaintTool
+   
+   # Remember a colour so that the popover can show it next time.
+   if pToolName ends with "color tool" and the colorOverlay["color"] of tIcon is not empty then
+      put the cDockGroup of stack kPopoverStack into tGroup
+      put the colorOverlay["color"] of tIcon into sOptionColorsA[tGroup][pToolName]
+   end if
+end __runToolOption
+
+
+# The brush, spray can and eraser paint with a shape that the engine builds
+# when the shape is set, in the colour current at that moment. A colour
+# chosen afterwards is not picked up until the shape is set again, so set it
+# to itself. (This is why choosing a brush pattern made a new colour appear.)
+private command __refreshPaintTool
+   switch the tool
+      case "brush tool"
+         set the brush to the brush
+         break
+      case "spray tool"
+         set the spray to the spray
+         break
+      case "eraser tool"
+         set the eraser to the eraser
+         break
+   end switch
+end __refreshPaintTool
 
 # Adds a new object of the given type to the middle of the stack being
 # edited and selects it, as a double-click in the Tools palette does.

@@ -148,9 +148,31 @@ end openStack
 // only path that produces a reliably dark body is to set the stack, the
 // objectList group, and the internal dvBackground graphic directly.
 command hxtApplyAppearance
-   local tRowColor, tTextColor
+   local tRowColor, tTextColor, tAlternateColor
    put revIDEColor("dataView_rowColor") into tRowColor
+   put revIDEColor("dataView_rowAlternateColor") into tAlternateColor
    put revIDEColor("text_1") into tTextColor
+   
+   # Docked layout, light mode: the list is white where the toolbar and the
+   # inspector beside it are the window grey, so the panes do not read as
+   # one unit. Use the palette background for the rows, with a slightly
+   # darker shade for the alternate rows. Dark mode already matches.
+   if revIDEDockIsOn() and the systemAppearance is not "dark" then
+      put revIDEColor("palette_background") into tRowColor
+      if char 1 of tRowColor is "#" and the length of tRowColor is 7 then
+         # The system window colour comes as #rrggbb
+         put baseConvert(char 2 to 3 of tRowColor, 16, 10) & comma & \
+               baseConvert(char 4 to 5 of tRowColor, 16, 10) & comma & \
+               baseConvert(char 6 to 7 of tRowColor, 16, 10) into tRowColor
+      end if
+      put tRowColor into tAlternateColor
+      if the number of items of tRowColor is 3 then
+         local tChannel
+         repeat with tChannel = 1 to 3
+            put max(0, item tChannel of tRowColor - 9) into item tChannel of tAlternateColor
+         end repeat
+      end if
+   end if
 
    set the backgroundColor of me to tRowColor
    //set the foregroundColor of me to tTextColor  // HXT
@@ -162,7 +184,7 @@ command hxtApplyAppearance
       end try
       // Re-apply the row color viewProps too in case any code path reads them
       set the viewProp["row color"] of group "objectList" of me to tRowColor
-      set the viewProp["alternate row color"] of group "objectList" of me to revIDEColor("dataView_rowAlternateColor")
+      set the viewProp["alternate row color"] of group "objectList" of me to tAlternateColor
       set the viewProp["hilite color"] of group "objectList" of me to revIDEColor("dataView_HiliteColor")
    end if
 end hxtApplyAppearance
@@ -2589,19 +2611,23 @@ end revUpdatePalette
 on updateSelection pRows
    lock screen
    lock messages
-   set the style of the templateGraphic to "rectangle"
-   set the opaque of the templateGraphic to false
-   set the dashes of the templateGraphic to 4
-   set the foreColor of the templateGraphic to "black"
-   
+   # The selection outlines are set up one by one, leaving the template
+   # graphic alone. Setting them up through the template and then resetting
+   # it wiped out the style, colours and line size of the drawing tool the
+   # user had just chosen, so the next graphic drawn was a plain rectangle.
    local tNumSelected
    put the number of items in pRows into tNumSelected
    repeat with tCount = 1 to tNumSelected
       if there is not a graphic ("selection" && tCount) of group "selections" of me then
-         create invisible graphic ("selection" && tCount) in group "selections" of me 
+         create invisible graphic ("selection" && tCount) in group "selections" of me
+         set the style of it to "rectangle"
+         set the opaque of it to false
+         set the lineSize of it to 1
+         set the dashes of it to 4
+         set the foreColor of it to "black"
+         set the colorOverlay of it to empty
       end if
    end repeat
-   reset the templateGraphic
    unlock messages
    
    put 1 into tCount
