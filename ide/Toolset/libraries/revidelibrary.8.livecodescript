@@ -2281,57 +2281,6 @@ end revIDEAPI
 function revIDELocalisedString
 end revIDELocalisedString
 
-/*
-Sets a preference.
-
-pPreferenceName (String): The name of the preference to set
-pValue (Any): The value to set the preference to
-tags: preferences
-Example: set revIDEGetPreference("text size") to 12
-Returns (Any): The value of the preference
-
-
-on revIDESetPreference pPreferenceName, pValue
-   if the pPreferenceName of stack "revpreferences" is not pValue then
-      set the pPreferenceName of stack "revpreferences" to pValue
-      revInternal__SavePreferences
-      ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
-   end if
-end revIDESetPreference
-
-command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
-   local tProps
-   put the customproperties[pSetName] of stack "revpreferences" into tProps
-   put pValue into tProps[pPreferenceName]
-   set the customproperties[pSetName] of stack "revpreferences" to tProps
-   revInternal__SavePreferences
-   local tParams
-   put pSetName into tParams[1]
-   put pPreferenceName into tParams[2]
-   put pValue into tParams[3]
-   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
-end revIDESetPreferenceOfSet
-
-command revIDEDeletePreferenceSet pSetName
-   local tSets, tLineOffset
-   put the custompropertysets of stack "revpreferences" into tSets
-   put lineOffset(pSetName, tSets) into tLineOffset
-   if tLineOffset is not 0 then
-      delete line tLineOffset of tSets
-      set the customPropertySets of stack "revpreferences" to tSets
-      revInternal__SavePreferences
-   end if
-end revIDEDeletePreferenceSet
-
-
-Gets a preference.
-
-pPreferenceName (String): The name of the preference
-tags: preferences
-Example: set the textsize of field 1 to revIDEGetPreference("text size")
-Returns (Any): The value of the preference
-*/
-
 /**
 Applies the IDE's Appearance preference to the engine
 
@@ -2354,48 +2303,12 @@ command revIDEApplyAppearancePreference
    end try
 end revIDEApplyAppearancePreference
 
--- moved to the home stack
-/*
-function revIDEGetPreference pPreferenceName
-   local tValue
-   
-   __DevPreference pPreferenceName, tValue
-   
-   if tValue is empty and there is a stack "revPreferences" then
-      put the pPreferenceName of stack "revPreferences" into tValue
-   end if
-   
-   if pPreferenceName is "cScriptEditor,editor,font" and \
-         tValue is empty and \
-         "Source Code Pro" is among the lines of the fontNames then
-      return "Source Code Pro"
-   end if
-   
-   return tValue
-end revIDEGetPreference
-*/
 
 function revIDEGetPreferenceOfSet pSetName, pPreferenceName
    local tProps
    put the customproperties[pSetName] of stack "revpreferences" into tProps
    return tProps[pPreferenceName]
 end revIDEGetPreferenceOfSet
-
-/*
-command __DevPreference pPreferenceName, @rValue
-   if not revEnvironmentIsInstalled() then
-      switch pPreferenceName
-         case "cScriptEditor,editor,commentchar"
-            put "--" into rValue
-            break
-         case "cScriptEditor,editor,tabdepth"
-            put 3 into rValue
-            break
-      end switch
-
-   end if
-end __DevPreference
-*/
 
 function revIDEPreferences
    return the customproperties of stack "revpreferences"
@@ -3389,10 +3302,10 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
       if pObjectTypeID begins with "com.livecode.interface.classic.DataGrid" then
          -- data grid library expects a rect rather than a loc
          local tCreateRect
-         put round(the cTabButtonWidth of stack "revPreferences" / 2), round(the cTabButtonHeight of stack "revPreferences" / 2) into tCreateRect
-         put item 1 of tCreateRect + the cTabButtonWidth of stack "revPreferences" into item 3 of tCreateRect
-         put item 2 of tCreateRect + the cTabButtonHeight of stack "revPreferences" into item 4 of tCreateRect
-         
+         put round(revIDEGetPreference ("cTabButtonWidth") / 2), round(revIDEGetPreference ("cTabButtonHeight") / 2) into tCreateRect
+         put item 1 of tCreateRect + revIDEGetPreference ("cTabButtonWidth") into item 3 of tCreateRect
+         put item 2 of tCreateRect + revIDEGetPreference ("cTabButtonHeight") into item 4 of tCreateRect
+        
          local lDataGrid
          put true into lDataGrid -- select data grid at end not single control
          
@@ -7868,7 +7781,7 @@ on revIDESaveStack pStackID
    
    local tOldStackFileType
    put the stackFileType into tOldStackFileType
-   if the cPreserveStackCreator of stack "revPreferences" is true then
+	if revIDEGetPreference ("cPreserveStackCreator") is true then
       local tOldFolder
       put the folder into tOldFolder
       
@@ -13831,7 +13744,7 @@ function revIDERGBToNamedColor pColor
 end revIDERGBToNamedColor
 
 on ideCorePropertyInspectorRefreshPropertyLabels
-   revIDESetPreference "idePropertyInspector_labels", the cLanguageNames of cd 1 of stack "revPreferences"
+   revIDESetPreference "idePropertyInspector_labels", revIDEGetPreference ("cLanguageNames")
 end ideCorePropertyInspectorRefreshPropertyLabels
 
 ##################################################

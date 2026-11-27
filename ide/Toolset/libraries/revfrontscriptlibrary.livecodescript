@@ -384,7 +384,8 @@ on closeStack
    if not gREVShutDown then
       if there is a gREVTargetStack and not (the destroyStack of gREVTargetStack) and the short name of gREVTargetStack is among the lines of revFilterstacksList(the short name of gREVtargetStack) then
          local tStackslist
-         if the cASKDestroy of stack "revPreferences" is among the items of "ask,remove" then
+         if revIDEGetPreference ("cASKDestroy") is among the items of "ask,remove" then
+revIDESetPreference
             put the mainStack of gREVTargetStack & cr & the substacks of stack (the mainStack of gREVTargetStack) into tStackslist
 
             local tAllClosed
@@ -415,9 +416,9 @@ on closeStack
                put the effective fileName of gREVTargetStack into tFileName
 
                # TH - 7689 improved wording of warning message
-               if tFileName is empty and the cASKDestroy of stack "revPreferences" is "ask" then
+				if tFileName is empty and revIDEGetPreference ("cASKDestroy") is "ask" then
                   answer question "You have closed the last stack in this file.  Since it has not yet been saved if you proceed you will be unable to recover it.  Do you want to remove all stacks in this file from memory?  (You can turn this warning off in Preferences under the Edit menu.)" with "No" or "Yes"
-               else if the cASKDestroy of stack "revPreferences" is "ask" then
+					else if revIDEGetPreference ("cASKDestroy") is "ask" then
                   answer question "You have closed the last stack in file" && tFilename & ".  Do you want to remove all stacks in this file from memory?  (You can turn this warning off in Preferences under the Edit menu.)" with "No" or "Yes"
                end if
 
@@ -670,13 +671,13 @@ local lSeenErrors, lEmptyFile
 
 on revVerboseDebug pWhat
    global gREVVerboseDebug
-   set the cVerboseDebug of stack "revPreferences" to pWhat
+	revIDESetPreference "cVerboseDebug", pWhat
 
    -- setting this 'cause its going to crash, so save now
    -- MM-2011-03-13: [[ Bug 10073]] Make sure the stack file version is maintained at 2.7 for backwards compatability reasons
   revInternal__SavePreferences
 
-   set the cVerboseDebug of stack "revPreferences" to pWhat
+	revIDESetPreference "cVerboseDebug", pWhat
    set the messageMessages to pWhat
    put pWhat into gREVVerboseDebug
    if pWhat then
