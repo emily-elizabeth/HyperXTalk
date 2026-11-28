@@ -4601,6 +4601,10 @@ If the palette is being opened for the first time, it is placed in a predetermin
 on revIDEPositionPalette pStackName
    if there is not a stack pStackName then exit revIDEPositionPalette
    
+   # Docked layout: a pane is placed by the docked layout, not put back at
+   # the position it had when it was a floating palette.
+   if revIDEDockIsOn() and revIDEDockManages(pStackName) then exit revIDEPositionPalette
+   
    local tRect
    put revIDEGetPaletteRectPreference(pStackName) into tRect
    
@@ -4774,6 +4778,9 @@ command revIDEOpenPalette pPaletteName
    if there is not a stack tStackName then return __revIDEError("No such palette:" && pPaletteName)
    
    hide stack tStackName
+   # Docked layout: put a pane where it belongs before it is shown, or it
+   # appears at its floating position for a moment and then jumps.
+   revIDEDockPlaceBeforeShowing tStackName
    switch pPaletteName
       case "message box"
          -- The message box needs to be brought to the front as it takes keyboard focus

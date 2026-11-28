@@ -24,7 +24,10 @@ if the engine later lets a stack be attached to another stack's window.
 
 constant kDockPreference = "ideDockedLayout"
 constant kDockPanesPreference = "ideDockPanesHidden"
-constant kDockRightWidth = 300
+# Wide enough for the Project Browser's footer of 16 action icons at the
+# default bar size. Narrower than that, the browser widens itself and the
+# layout narrows it again, which shows as a flicker.
+constant kDockRightWidth = 348
 constant kDockGap = 1
 constant kDockDividerHeight = 6
 constant kDockDividerStack = "revIDEDockDivider"
@@ -58,6 +61,7 @@ local sHiddenForRun
 local sDividerFraction
 local sOptionColorsA
 local sPopoverBuiltA
+local sAboutToShow
 
 on extensionInitialize
    if the target is me then
@@ -203,6 +207,35 @@ command revIDEDockLayout pWhen
 
    put false into sLayingOut
 end revIDEDockLayout
+
+/**
+Returns true if the named stack is one the docked layout places as a pane.
+*/
+function revIDEDockManages pStackName
+   if pStackName begins with kInspectorPrefix then return true
+   return pStackName is revIDEPaletteToStackName("project browser") \
+         or pStackName is revIDEPaletteToStackName("message box")
+end revIDEDockManages
+
+/**
+Called just before a pane is opened or shown. Lays the panes out as if it
+were on screen already, so that it first appears in its place, without a
+title bar, instead of at its floating position and then jumping.
+*/
+command revIDEDockPlaceBeforeShowing pStackName
+   if not revIDEDockIsOn() then exit revIDEDockPlaceBeforeShowing
+   if not revIDEDockManages(pStackName) then exit revIDEDockPlaceBeforeShowing
+   if there is not a stack pStackName then exit revIDEDockPlaceBeforeShowing
+   if sLayingOut is true then exit revIDEDockPlaceBeforeShowing
+   
+   local tError
+   put pStackName into sAboutToShow
+   try
+      revIDEDockLayout
+   catch tError
+   end try
+   put empty into sAboutToShow
+end revIDEDockPlaceBeforeShowing
 
 /**
 Sets the windowBoundingRect to the space left between the panes.
@@ -397,6 +430,11 @@ private command __layout
    put max(kDockRightWidth, sColumnWidth) into sColumnWidth
    if tHasInspector then
       put max(sColumnWidth, the minWidth of stack tInspector) into sColumnWidth
+   end if
+   if tHasBrowser then
+      # The browser's own minimum follows its header and footer, which
+      # grow with the bar size preference.
+      put max(sColumnWidth, the minWidth of stack tBrowser) into sColumnWidth
    end if
    
    local tColumnLeft
@@ -653,6 +691,7 @@ end __fitUserStacks
 
 private function __isShowing pStack
    if there is not a stack pStack then return false
+   if pStack is sAboutToShow then return true
    return the mode of stack pStack is not 0 and the visible of stack pStack
 end __isShowing
 
@@ -678,6 +717,8 @@ private function __inspectorStack
          return tStack
       end if
    end repeat
+   # None showing yet, but one may be just about to be.
+   if sAboutToShow begins with kInspectorPrefix then return sAboutToShow
    return empty
 end __inspectorStack
 
@@ -714,7 +755,7 @@ private function __toolbarItems
          "invisibles,Invisibles,svg:eye open" & return & \
          "standaloneSettings,Standalone,svg:cogs" & return & \
          "buildStandalone,Build,svg:cube" & return & \
-         "panels,Panels,svg:columns"
+         "panels,Panels,menubar:Inspector"
 end __toolbarItems
 
 /**
@@ -792,11 +833,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
       put the long id of button "panels" of group kToolbarGroup of pMenuBar into tButton
       put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
       put max(tLeft + kToolbarPadding, tBarWidth - tWidth - kToolbarPadding) into tLeft
-      set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 17, tLeft + tWidth, pTop + kToolbarButtonHeight
-      if there is a widget "panels_icon" of group kToolbarGroup of pMenuBar then
-         set the rect of widget "panels_icon" of group kToolbarGroup of pMenuBar to \
-               tLeft + tWidth div 2 - 12, pTop + 4, tLeft + tWidth div 2 + 12, pTop + 24
-      end if
+      set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
       add tWidth to tLeft
    end if
    __refreshToolbar pMenuBar
@@ -854,7 +891,9 @@ private command __buildToolbar pMenuBar
    repeat for each line tLine in __toolbarItems()
       put item 1 of tLine into tName
       put item 2 of tLine into tLabel
-      if item 3 of tLine begins with "svg:" then
+      if item 3 of tLine begins with "svg:" or item 3 of tLine begins with "menubar:" then
+         # Drawn by a widget, or borrowed from one of the menubar's own
+         # buttons in __refreshToolbar.
          put empty into tIconFile
       else
          put __toolbarIconFile(tName, item 3 of tLine) into tIconFile
@@ -1081,13 +1120,36 @@ private command __refreshToolbar pMenuBar
    # switch: while invisible objects are showing, its icon is in the
    # edition colour and its label is bold.
    local tColor
-   repeat for each item tName in "invisibles,standaloneSettings,buildStandalone,panels"
+   # The Panels button takes over the icon of the menubar's Inspector
+   # button, which is hidden while docked, in its light or dark version.
+   # It is dimmed while the panes are switched off.
+   if there is a button "panels" of group kToolbarGroup of pMenuBar then
+      local tIconName
+      put "Inspector" into tIconName
+      if the systemAppearance is "dark" then put "Inspector-DM" into tIconName
+      if there is an image tIconName of group "icons" of pMenuBar then
+         set the icon of button "panels" of group kToolbarGroup of pMenuBar to the id of image tIconName of group "icons" of pMenuBar
+      end if
+      if revIDEGetPreference(kDockPanesPreference) is true then
+         set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 55
+      else
+         set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 0
+      end if
+      
+      # The panes only show when there is a stack to work on and the tool
+      # is not the browse tool. At other times the button would change
+      # nothing on screen, so it is disabled, not left looking clickable.
+      if __hasUserStack() and the tool is not "browse tool" then
+         enable button "panels" of group kToolbarGroup of pMenuBar
+      else
+         disable button "panels" of group kToolbarGroup of pMenuBar
+         set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 70
+      end if
+   end if
+   
+   repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
       if there is not a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then next repeat
       put __toolbarIconColor() into tColor
-      if tName is "panels" and revIDEGetPreference(kDockPanesPreference) is true then
-         # Dimmed while the panes are switched off.
-         put "150,150,150" into tColor
-      end if
       if tName is "invisibles" then
          if the showInvisibles then
             put revIDEColor("edition_color") into tColor

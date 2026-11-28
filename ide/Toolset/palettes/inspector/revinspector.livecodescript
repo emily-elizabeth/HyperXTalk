@@ -95,6 +95,9 @@ on ideInspectObjects pObjects
    if the mode of stack tTargetInspector is 0 then
       inspectorPositionPalette tIndex, tSelectedObjects
    end if
+   # Docked layout: put the inspector in its pane before it is shown, or
+   # a new one appears mid-screen for a moment and then jumps.
+   revIDEDockPlaceBeforeShowing tTargetInspector
    palette stack tTargetInspector
    unlock messages
    set the cSelectedObjects of stack tTargetInspector to tSelectedObjects

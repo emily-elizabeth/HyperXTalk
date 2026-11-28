@@ -671,6 +671,14 @@ on layoutMenu
    local tLastWasDivide
    put false into tLastWasDivide
    repeat for each item tItem in revMenubarItems()
+      if tItem is "Inspector" and revIDEDockIsOn() then
+         # Docked layout: the inspector is always there with the Project
+         # Browser, so this button has nothing to do. The Panels button at
+         # the right-hand end of the toolbar takes its place and its icon.
+         hide button "Inspector" of group "toolbar" of me
+         hide button "Inspector-DM" of group "toolbar" of me
+         next repeat
+      end if
       if tItem is "Divide" then
          local tName
          put tItem & tDividerCount into tName
