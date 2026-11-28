@@ -17,6 +17,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #ifndef	__MC_VARIABLE__
 #define	__MC_VARIABLE__
 
+#include <mutex>
+
 #ifndef __MC_EXPRESSION__
 #include "express.h"
 #endif
@@ -57,6 +59,11 @@ protected:
 	// If set, this means that the variable has been parsed as an 'unquoted-
 	// literal'. Such variables get cleared when referenced as an l-value.
 	bool is_uql = false;
+
+	// Protects all accesses to the 'value' field from concurrent threads.
+	// Recursive to allow public methods that call each other (e.g. give_value
+	// calling setvalueref) to re-acquire without deadlock.
+	mutable std::recursive_mutex m_value_mutex;
 
 	// The correct way to create variables is with the static 'create' methods
 	// which can catch a failure.
