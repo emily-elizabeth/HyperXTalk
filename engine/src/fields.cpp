@@ -416,6 +416,18 @@ void MCField::setparagraphs(MCParagraph *newpgptr, uint4 parid, findex_t p_start
 	MCParagraph *pgptr = fptr->getparagraphs();
     MCParagraph *t_old_pgptr;
 
+	// Lock m_paragraphs_mutex for the entire period where `paragraphs`,
+	// `curparagraph`, `firstparagraph`, and `lastparagraph` are in an
+	// inconsistent state (old list being freed, new list being wired up
+	// and opened).  drawrect() and exportastext() also acquire this mutex,
+	// so they never dereference partially-freed paragraph objects.
+	// layer_redrawall() is called outside the lock (see below) because it
+	// only queues a UI invalidation and must not be called while holding
+	// a lock that the main-thread draw path also acquires.
+	bool t_should_redraw = false;
+	{
+	std::lock_guard<std::recursive_mutex> t_lock(m_paragraphs_mutex);
+
 	if (opened && fptr == fdata)
 		closeparagraphs(pgptr);
 	if (pgptr == paragraphs)
@@ -531,14 +543,19 @@ void MCField::setparagraphs(MCParagraph *newpgptr, uint4 parid, findex_t p_start
     {
 		openparagraphs();
 		do_recompute(true);
-
-		// MW-2011-08-18: [[ Layers ]] Invalidate the whole object.
-		layer_redrawall();
+		t_should_redraw = true;
 	}
 	else
     {
         paragraphs = t_old_pgptr;
     }
+	} // end lock scope (m_paragraphs_mutex released here)
+
+	// MW-2011-08-18: [[ Layers ]] Invalidate the whole object.
+	// Called outside the mutex because it only queues a UI repaint and
+	// must not be called while holding a lock that drawrect() also holds.
+	if (t_should_redraw)
+		layer_redrawall();
 }
 
 Exec_stat MCField::settext(uint4 parid, MCStringRef p_text, Boolean formatted)

@@ -1111,6 +1111,12 @@ void MCField::drawrect(MCDC *dc, const MCRectangle &dirty)
 		else
 			setforeground(dc, DI_FORE, False);
 
+		// Lock m_paragraphs_mutex so we don't read a paragraph list that
+		// a worker thread is simultaneously freeing in setparagraphs().
+		// The lock is held for the entire paragraph-traversal section of
+		// this function (through the end of the draw loop below).
+		std::lock_guard<std::recursive_mutex> t_para_lock(m_paragraphs_mutex);
+
 		// Compute the find range.
 		MCParagraph *foundpgptr = NULL;
 		findex_t fstart = 0;
