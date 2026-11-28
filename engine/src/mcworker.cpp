@@ -123,7 +123,7 @@ void MCWorkerParamsFree(MCWorkerParam *p_params, uint32_t p_count)
 MCWorkerMessage *MCWorkerMessageNew(MCNameRef      p_message,
                                     MCWorkerParam *p_params,
                                     uint32_t       p_count,
-                                    MCStack       *p_caller)
+                                    MCStackHandle  p_caller)
 {
     MCWorkerMessage *t_msg = new (nothrow) MCWorkerMessage;
     if (t_msg == nullptr)
@@ -166,20 +166,10 @@ static void MCWorkerDeliverCallbackNow(MCWorkerCallback *t_cb)
     // therefore can't be found by findstackname().
     MCStack *t_target_stack = MCdispatcher->findstackname(t_cb->target_name);
 
-    if (t_target_stack == nullptr && t_cb->target_stack_ptr != nullptr)
-    {
-        // Verify that target_stack_ptr is still alive by scanning the stack
-        // list.  foreachstack() covers top-level stacks and their sub-stacks.
-        struct StackFindCtx { MCStack *needle; bool found; };
-        StackFindCtx t_find = { t_cb->target_stack_ptr, false };
-        MCdispatcher->foreachstack([](MCStack *p_stack, void *p_ctx) -> bool {
-            StackFindCtx *t_ctx = static_cast<StackFindCtx *>(p_ctx);
-            if (p_stack == t_ctx->needle) { t_ctx->found = true; return false; }
-            return true; // keep searching
-        }, &t_find);
-        if (t_find.found)
-            t_target_stack = t_cb->target_stack_ptr;
-    }
+    // Fallback: the MCStackHandle invalidates itself if the stack is deleted,
+    // so IsValid() replaces the old O(n) foreachstack() liveness scan.
+    if (t_target_stack == nullptr && t_cb->target_stack_ptr.IsValid())
+        t_target_stack = t_cb->target_stack_ptr.operator->();
 
     if (t_target_stack == nullptr)
     {
@@ -713,7 +703,7 @@ void MCWorkerExecDispatch(MCExecContext &ctxt,
         return; // ctxt already has the error
 
     // Capture the calling stack so the worker can dispatch back to us.
-    MCStack *t_caller = MCdefaultstackptr;
+    MCStackHandle t_caller = MCdefaultstackptr;
 
     MCWorkerMessage *t_msg = MCWorkerMessageNew(p_message, t_params, t_count,
                                                  t_caller);
@@ -735,7 +725,7 @@ void MCWorkerExecDispatchToCaller(MCExecContext &ctxt,
 {
     // Must be executing inside a worker handler.
     MCWorker *t_worker = tls_current_worker;
-    if (t_worker == nullptr || t_worker->GetCurrentCaller() == nullptr)
+    if (t_worker == nullptr || !t_worker->GetCurrentCaller())
     {
         ctxt.UserThrow(MCSTR("dispatch to caller: not currently executing inside a worker"));
         return;
@@ -755,10 +745,10 @@ void MCWorkerExecDispatchToCaller(MCExecContext &ctxt,
         return;
     }
     // Capture the caller stack for use at delivery time (on the main thread).
-    // We store both the name (for the fast findstackname() path) and the raw
-    // pointer (as a fallback for unnamed stacks such as the home stack, whose
-    // name is empty and therefore can't be found by findstackname()).
-    MCStack *t_caller_stack = t_worker->GetCurrentCaller();
+    // Store the name (fast-path findstackname()) and an MCStackHandle (safe
+    // fallback for unnamed stacks).  The handle invalidates itself if the stack
+    // is deleted before delivery, so no liveness scan is needed at delivery.
+    MCStackHandle t_caller_stack = t_worker->GetCurrentCaller();
     t_cb->target_name      = MCValueRetain(t_caller_stack->getname());
     t_cb->target_stack_ptr = t_caller_stack;
     t_cb->message     = MCValueRetain(p_message);

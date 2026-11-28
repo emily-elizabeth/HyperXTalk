@@ -13,7 +13,9 @@ Software Foundation.  */
 #include <condition_variable>
 #include <thread>
 
-class MCStack;
+// MCStackHandle requires the full MCStack definition
+#include "stack.h"
+
 class MCExecContext;
 class MCParameter;
 
@@ -48,14 +50,14 @@ struct MCWorkerMessage
     MCNameRef        message;
     MCWorkerParam   *params;       // owned; param_count entries
     uint32_t         param_count;
-    MCStack         *caller_stack; // raw pointer — valid at dispatch time
+    MCStackHandle    caller_stack; // safe handle — invalidated if the stack is deleted
     MCWorkerMessage *next;
 };
 
 MCWorkerMessage *MCWorkerMessageNew(MCNameRef       p_message,
                                     MCWorkerParam  *p_params,
                                     uint32_t        p_count,
-                                    MCStack        *p_caller);
+                                    MCStackHandle   p_caller);
 void             MCWorkerMessageFree(MCWorkerMessage *p_msg);
 
 // ---------------------------------------------------------------------------
@@ -66,10 +68,9 @@ struct MCWorkerCallback
 {
     MCNameRef       target_name;      // retained name of the calling stack;
                                       // used for the fast-path findstackname() lookup
-    MCStack        *target_stack_ptr; // raw pointer to the calling stack — used as
-                                      // a fallback when target_name is empty (unnamed
-                                      // stacks such as the home stack).  Verified to
-                                      // still be live via foreachstack() before use.
+    MCStackHandle   target_stack_ptr; // safe handle — IsValid() replaces the old
+                                      // foreachstack() liveness scan; invalidated if
+                                      // the calling stack is deleted before delivery.
     MCNameRef       message;
     MCWorkerParam  *params;
     uint32_t        param_count;
@@ -116,8 +117,8 @@ public:
 
     // The caller stack for the message currently being handled.  Set by the
     // worker thread itself before each dispatch; nil between messages.
-    MCStack    *GetCurrentCaller() const          { return m_current_caller; }
-    void        SetCurrentCaller(MCStack *p_stack){ m_current_caller = p_stack; }
+    MCStackHandle GetCurrentCaller() const              { return m_current_caller; }
+    void          SetCurrentCaller(MCStackHandle p_stack) { m_current_caller = p_stack; }
 
     // Post a pre-marshalled message.  Takes ownership of p_msg.
     // Safe to call from the main thread only.
@@ -136,7 +137,7 @@ public:
 private:
     MCStringRef  m_name;
     MCStack     *m_stack;           // not owned — managed by MCdispatcher
-    MCStack     *m_current_caller;  // set transiently during handler execution
+    MCStackHandle m_current_caller; // safe handle, set transiently during handler execution
 
     // Background thread
     std::thread              m_thread;
