@@ -57,6 +57,7 @@ local sPopoverClosedAt
 local sHiddenForRun
 local sDividerFraction
 local sOptionColorsA
+local sPopoverBuiltA
 
 on extensionInitialize
    if the target is me then
@@ -965,6 +966,14 @@ private function __toolbarScript
          "on ideResumeStack" & return & \
          "   revIDEDockStackChanged" & return & \
          "end ideResumeStack" & return & return & \
+         "on ideExtensionsChanged" & return & \
+         "   revIDEDockPopoverInvalidate" && quote & "widgets" & quote & return & \
+         "end ideExtensionsChanged" & return & return & \
+         "on idePreferenceOfSetChanged pSet, pPreference" & return & \
+         "   if pPreference is" && quote & "uservisible" & quote && "then" & return & \
+         "      revIDEDockPopoverInvalidate" && quote & "widgets" & quote & return & \
+         "   end if" & return & \
+         "end idePreferenceOfSetChanged" & return & return & \
          "on ideStackDeleted" & return & \
          "   revIDEDockStackChanged" & return & \
          "end ideStackDeleted" & return & return & \
@@ -976,6 +985,8 @@ private function __toolbarScript
          "   revIDESubscribe" && quote & "ideNewStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideOpenStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideResumeStack" & quote & return & \
+         "   revIDESubscribe" && quote & "ideExtensionsChanged" & quote & return & \
+         "   revIDESubscribe" && quote & "idePreferenceOfSetChanged" & quote & return & \
          "   revIDESubscribe" && quote & "ideStackDeleted" & quote & return & \
          "   revIDESubscribe" && quote & "ideDestroyStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideToggleChanged:showInvisibles" & quote & return & \
@@ -1299,10 +1310,30 @@ private command __togglePopover pGroup, pAnchor
    popover stack kPopoverStack anchored to pAnchor edge "bottom"
 end __togglePopover
 
-# Rebuilds the popover's contents for a group of tools. The result is the
-# number of tools shown.
+# Gets the popover ready to show a group of tools. The result is the number
+# of tools in it.
+#
+# The popover stack has one card, with a scrolling group of cells for each
+# group of tools ("items_buttons", "items_widgets" and so on). A group's
+# cells are built the first time it is asked for and kept; after that,
+# showing it is only a matter of making its group the visible one. They are
+# built again when what they show may have changed: see __popoverSignature
+# and revIDEDockPopoverInvalidate.
+#
+# (Groups on one card, not a card each: a closed stack's card can only be
+# changed by going to it, which opens the stack as an ordinary window.)
 private command __fillPopover pGroup
-   local tOldDefault, tItemsA, tOrder
+   local tOldDefault, tItemsA, tOrder, tItems
+   put "items_" & pGroup into tItems
+   
+   if sPopoverBuiltA[pGroup]["signature"] is __popoverSignature() \
+         and there is a stack kPopoverStack then
+      if there is a group tItems of stack kPopoverStack then
+         __showPopoverGroup pGroup
+         return sPopoverBuiltA[pGroup]["count"]
+      end if
+   end if
+   
    put __groupItems(pGroup) into tItemsA
    put __orderedKeys(pGroup, tItemsA) into tOrder
    if tOrder is empty then return 0
@@ -1317,28 +1348,31 @@ private command __fillPopover pGroup
       reset the templateStack
       set the mainStack of stack kPopoverStack to the short name of me
       set the script of stack kPopoverStack to __popoverStackScript()
-      # Created invisible so it does not flash up as a window; it has to
-      # be visible to show as a popover.
+      # Creating a stack opens it as an ordinary window, which is why it
+      # is created invisible. It has to be visible to show as a popover,
+      # but making it visible while it is still open puts that ordinary
+      # window on screen for a moment: the first popover of a session
+      # appeared, vanished and appeared again. So close it first.
+      close stack kPopoverStack
       set the visible of stack kPopoverStack to true
    end if
    set the defaultStack to kPopoverStack
-   set the cDockGroup of stack kPopoverStack to pGroup
 
-   if there is a group "items" then
-      delete group "items"
+   if there is a group tItems then
+      delete group tItems
    end if
    reset the templateGroup
    reset the templateField
    reset the templateImage
-   create group "items"
-   set the showBorder of group "items" to false
+   create group tItems
+   set the showBorder of group tItems to false
    # A scrolling group starts its contents at its margins, wherever they
    # were placed, so the space round the cells has to be given as margins.
-   set the margins of group "items" to (kPopoverMargin + 2) & comma & kPopoverTopMargin & comma & 0 & comma & kPopoverMargin
+   set the margins of group tItems to (kPopoverMargin + 2) & comma & kPopoverTopMargin & comma & 0 & comma & kPopoverMargin
    # Fix the group in place before filling it. An unlocked group takes its
    # rect from its contents, and moving it afterwards drags them with it.
-   set the lockLoc of group "items" to true
-   set the rect of group "items" to 0, 0, kPopoverColumns * kPopoverCellWidth + kPopoverMargin * 2, kPopoverMaxHeight
+   set the lockLoc of group tItems to true
+   set the rect of group tItems to 0, 0, kPopoverColumns * kPopoverCellWidth + kPopoverMargin * 2, kPopoverMaxHeight
 
    set the traversalOn of the templateField to false
    set the threeD of the templateField to false
@@ -1374,7 +1408,7 @@ private command __fillPopover pGroup
          delete char -7 to -1 of tTitle
          if the last char of tTitle is space then delete the last char of tTitle
       end if
-      create group ("cell" && tCount) in group "items"
+      create group ("cell" && tCount) in group tItems
       put the long id of it into tCell
       set the margins of tCell to 0
 
@@ -1430,18 +1464,59 @@ private command __fillPopover pGroup
    if tContentHeight > tHeight then
       add 16 to tWidth
    end if
-   set the width of stack kPopoverStack to tWidth
-   set the height of stack kPopoverStack to tHeight
-   set the rect of group "items" to 0, 0, tWidth, tHeight
-   set the vScrollbar of group "items" to (tContentHeight > tHeight)
-   set the vScroll of group "items" to 0
-   set the script of group "items" to __popoverItemsScript()
+   set the rect of group tItems to 0, 0, tWidth, tHeight
+   set the vScrollbar of group tItems to (tContentHeight > tHeight)
+   set the vScroll of group tItems to 0
+   set the script of group tItems to __popoverItemsScript()
+   
+   put __popoverSignature() into sPopoverBuiltA[pGroup]["signature"]
+   put tCount into sPopoverBuiltA[pGroup]["count"]
+   put tWidth into sPopoverBuiltA[pGroup]["width"]
+   put tHeight into sPopoverBuiltA[pGroup]["height"]
+   __showPopoverGroup pGroup
 
    unlock messages
    unlock screen
    set the defaultStack to tOldDefault
    return tCount
 end __fillPopover
+
+# Makes one group of tools the one the popover shows, and sizes the popover
+# to it. Works on the closed stack, so nothing appears on screen.
+private command __showPopoverGroup pGroup
+   local tOther
+   lock screen
+   repeat for each key tOther in sPopoverBuiltA
+      if there is a group ("items_" & tOther) of stack kPopoverStack then
+         set the visible of group ("items_" & tOther) of stack kPopoverStack to (tOther is pGroup)
+      end if
+   end repeat
+   set the cDockGroup of stack kPopoverStack to pGroup
+   set the width of stack kPopoverStack to sPopoverBuiltA[pGroup]["width"]
+   set the height of stack kPopoverStack to sPopoverBuiltA[pGroup]["height"]
+   unlock screen
+end __showPopoverGroup
+
+# What a built group of tools depends on, apart from its list of tools: the
+# icons are tinted for light or dark mode.
+private function __popoverSignature
+   return the systemAppearance
+end __popoverSignature
+
+/**
+Marks a group of tools in the popover as out of date, so that it is built
+again the next time it is opened. With no parameter, all of them.
+
+Sent by the toolbar when extensions are installed, removed, or shown or
+hidden in the tools, so that the Widgets group always matches.
+*/
+command revIDEDockPopoverInvalidate pGroup
+   if pGroup is empty then
+      put empty into sPopoverBuiltA
+   else
+      delete variable sPopoverBuiltA[pGroup]
+   end if
+end revIDEDockPopoverInvalidate
 
 private function __popoverStackScript
    return "on closeStack" & return & \
