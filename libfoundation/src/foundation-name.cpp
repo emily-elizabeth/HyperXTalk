@@ -43,6 +43,7 @@ static std::recursive_mutex s_name_table_mutex;
 
 static void __MCNameGrowTable(void);
 static void __MCNameShrinkTable(void);
+static inline bool __MCNameTryRetain(__MCValue *p_value);
 
 ////////////////////////////////////////////////////////////////////////////////
 
