@@ -5535,16 +5535,18 @@ void MCObjectProxyBase::Clear()
 
 void MCObjectProxyBase::Retain()
 {
-    m_refcount += 1;
+    m_refcount.fetch_add(1, std::memory_order_relaxed);
 }
 
 void MCObjectProxyBase::Release()
 {
     // Sanity check to prevent over-releases (which implies a bug in the Handle
     // RAII class) as there shouldn't be another way to get a reference.
-    MCAssert(m_refcount > 0);
-    
-    if (--m_refcount <= 0)
+    // fetch_sub returns the value *before* the decrement; if it was 1, refcount
+    // has now hit 0 and we are the last owner -- safe to delete.
+    uint32_t t_prev = m_refcount.fetch_sub(1, std::memory_order_acq_rel);
+    MCAssert(t_prev > 0);
+    if (t_prev == 1)
     {
         delete this;
     }
