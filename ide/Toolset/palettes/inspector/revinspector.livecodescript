@@ -64,6 +64,15 @@ on ideInspectObjects pObjects
       put revIDESelectedObjects() into tSelectedObjects
    end if
    
+   # Docked layout: with nothing selected, show the stack being worked on
+   # rather than going blank. In particular, a stack whose style has just
+   # been set to modeless or palette is no longer the "top stack" as far as
+   # the IDE is concerned, and a blank inspector would leave no way to set
+   # it back.
+   if tSelectedObjects is empty and revIDEDockIsOn() then
+      put revIDEDockInspectTarget() into tSelectedObjects
+   end if
+   
    local tStackName, tIndex, tTargetInspector, tKeys
    put the keys of inspectorList() into tKeys
    sort tKeys ascending numeric
@@ -98,7 +107,13 @@ on ideInspectObjects pObjects
    # Docked layout: put the inspector in its pane before it is shown, or
    # a new one appears mid-screen for a moment and then jumps.
    revIDEDockPlaceBeforeShowing tTargetInspector
-   palette stack tTargetInspector
+   if revIDEDockIsOn() and revIDEDockManages(tTargetInspector) then
+      # Docked layout: every pane is a modeless stack, like the toolbar
+      # and the Project Browser. The dock library says why.
+      modeless stack tTargetInspector
+   else
+      palette stack tTargetInspector
+   end if
    unlock messages
    set the cSelectedObjects of stack tTargetInspector to tSelectedObjects
    # Docked layout: put the inspector in its pane, and again once it has

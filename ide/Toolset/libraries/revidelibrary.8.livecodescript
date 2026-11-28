@@ -4784,7 +4784,13 @@ command revIDEOpenPalette pPaletteName
    switch pPaletteName
       case "message box"
          -- The message box needs to be brought to the front as it takes keyboard focus
-         palette stack tStackName
+         if revIDEDockIsOn() then
+            # Docked layout: every pane is a modeless stack, like the
+            # toolbar and the Project Browser. The dock library says why.
+            modeless stack tStackName
+         else
+            palette stack tStackName
+         end if
          go stack tStackName
          break
       case "standalone settings"

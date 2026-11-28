@@ -29,6 +29,7 @@ constant kDockPanesPreference = "ideDockPanesHidden"
 # layout narrows it again, which shows as a flicker.
 constant kDockRightWidth = 348
 constant kDockGap = 1
+constant kDockStagingShift = 4000
 constant kDockDividerHeight = 6
 constant kDockDividerStack = "revIDEDockDivider"
 constant kDockDividerPreference = "ideDockDivider"
@@ -62,6 +63,8 @@ local sDividerFraction
 local sOptionColorsA
 local sPopoverBuiltA
 local sAboutToShow
+local sStagingPanes
+local sStylesA
 
 on extensionInitialize
    if the target is me then
@@ -76,6 +79,40 @@ on extensionFinalize
 end extensionFinalize
 
 ################################################################################
+# Locking messages without disturbing the caller
+################################################################################
+
+# "lock messages" is a single switch, not a count: an "unlock messages" here
+# would switch messages back on for whoever called us, even if they had
+# locked them. The inspector opens its window with messages locked and calls
+# into this library while it does; having them switched back on under it
+# made it fail. So this library locks and unlocks through these two, which
+# put the switch back the way they found it.
+local sLockDepth, sLockWasOn
+
+private command __lockMessages
+   if the lockMessages is false or sLockDepth is not a number then
+      # Nothing of ours is in force (or it was cut short by an error).
+      put 0 into sLockDepth
+   end if
+   if sLockDepth is 0 then
+      put the lockMessages into sLockWasOn
+   end if
+   add 1 to sLockDepth
+   lock messages
+end __lockMessages
+
+private command __unlockMessages
+   if sLockDepth is not a number or sLockDepth < 1 then
+      exit __unlockMessages
+   end if
+   subtract 1 from sLockDepth
+   if sLockDepth is 0 then
+      set the lockMessages to sLockWasOn
+   end if
+end __unlockMessages
+
+################################################################################
 # Escape returns to the pointer tool
 ################################################################################
 
@@ -86,6 +123,20 @@ end extensionFinalize
 on escapeKey
    if the tool is not "browse tool" and the tool is not "pointer tool" then
       revIDESetTool "pointer tool"
+   end if
+   
+   # A way out of a modal stack. Setting a stack's style to modal in the
+   # inspector makes its window modal there and then, and a modal window
+   # blocks everything else in the IDE, including the inspector it would
+   # have to be set back from. Escape puts the stack back in an ordinary
+   # window for editing. Its style stays modal, so it still opens as a
+   # modal dialog when it is used.
+   local tStackName
+   put revTargetStack(the long id of the target) into tStackName
+   if tStackName is not empty and there is a stack tStackName then
+      if the mode of stack tStackName is 5 and not revIDEStackNameIsIDEStack(tStackName) then
+         toplevel stack tStackName
+      end if
    end if
    pass escapeKey
 end escapeKey
@@ -151,6 +202,7 @@ command revIDEDockSet pOn
       repeat for each line tStack in __dockedStacks()
          if there is not a stack tStack then next repeat
          __restoreDecorations tStack
+         __restorePaneMode tStack
          if tStack begins with kInspectorPrefix then next repeat
          if the mode of stack tStack is not 0 then
             revIDEPositionPalette tStack
@@ -277,15 +329,32 @@ command revIDEDockEnsurePanes
          end if
       end repeat
       
-      if not __isShowing(revIDEPaletteToStackName("project browser")) then
-         revIDEOpenPalette "project browser"
-      end if
+      # Each pane takes a fraction of a second to open, so opened in
+      # place they arrive one after the other. To have them arrive as one,
+      # they are opened off screen (the layout shifts them while
+      # sStagingPanes is set) and then moved into place together, which
+      # is instant.
+      local tObjects, tNeedInspector, tNeedBrowser, tError
+      put empty into tObjects
+      put false into tNeedInspector
       if __inspectorStack() is empty then
-         local tObjects
          put __inspectTarget() into tObjects
-         if tObjects is not empty then
-            revIDEInspectObjects tObjects
-         end if
+         put tObjects is not empty into tNeedInspector
+      end if
+      put not __isShowing(revIDEPaletteToStackName("project browser")) into tNeedBrowser
+      
+      if tNeedInspector or tNeedBrowser then
+         put true into sStagingPanes
+         try
+            if tNeedInspector then
+               revIDEInspectObjects tObjects
+            end if
+            if tNeedBrowser then
+               revIDEOpenPalette "project browser"
+            end if
+         catch tError
+         end try
+         put false into sStagingPanes
       end if
    else
       repeat for each line tStack in __dockedStacks()
@@ -310,15 +379,24 @@ end __panesWanted
 
 # True if a stack of the user's is open in a window of its own.
 private function __hasUserStack
+   return __firstUserStack() is not empty
+end __hasUserStack
+
+# The name of the first of the user's stacks that is open and visible, in
+# front-to-back order, or empty. Any kind of window counts, not only an
+# editable one: a stack whose style has been set to modeless or palette in
+# the inspector is still the stack being worked on, and the panes have to
+# stay so that it can be set back.
+private function __firstUserStack
    local tStack
    repeat for each line tStack in the openStacks
       if revIDEStackNameIsIDEStack(tStack) then next repeat
-      if the mode of stack tStack is not 1 then next repeat
+      if the mode of stack tStack is 0 then next repeat
       if not the visible of stack tStack then next repeat
-      return true
+      return tStack
    end repeat
-   return false
-end __hasUserStack
+   return empty
+end __firstUserStack
 
 /**
 Sent by the toolbar's Panels button: hides the Project Browser and the
@@ -329,6 +407,14 @@ command revIDEDockTogglePanes
    revIDEDockEnsurePanes
 end revIDEDockTogglePanes
 
+/**
+Returns what the docked inspector should show when nothing is selected: the
+stack being worked on. Empty if the user has no stack open.
+*/
+function revIDEDockInspectTarget
+   return __inspectTarget()
+end revIDEDockInspectTarget
+
 # What the inspector should show when it is opened for the user: the
 # selection, or failing that the stack being edited.
 private function __inspectTarget
@@ -338,8 +424,11 @@ private function __inspectTarget
    
    local tStack
    put the short name of the topStack into tStack
-   if tStack is empty or revIDEStackNameIsIDEStack(tStack) then return empty
-   if the mode of stack tStack is not 1 then return empty
+   if tStack is empty or revIDEStackNameIsIDEStack(tStack) or the mode of stack tStack is not 1 then
+      # No editable stack in front: fall back to any stack of the user's.
+      put __firstUserStack() into tStack
+   end if
+   if tStack is empty then return empty
    return the long id of stack tStack
 end __inspectTarget
 
@@ -440,16 +529,41 @@ private command __layout
    local tColumnLeft
    put tRight - sColumnWidth into tColumnLeft
    
-   if tHasBrowser and tHasInspector then
+   # The two panes open one after the other, a fraction of a second apart.
+   # If each were laid out by what is on screen at that moment, the first
+   # to arrive would fill the whole column and then be cut back when the
+   # second appeared, which looks like a pane opening, closing and opening
+   # again. So when both are due, each takes its own share from the start.
+   local tBothDue
+   put (tHasBrowser and tHasInspector) into tBothDue
+   if not tBothDue and (tHasBrowser or tHasInspector) and __panesWanted() then
+      put (tHasInspector or __inspectTarget() is not empty) into tBothDue
+   end if
+   
+   if tBothDue then
       # The divider is where the user put it: the browser ends there and
       # the inspector has everything below, whether or not what it is
       # showing fills that.
       local tDividerTop
       put __dividerTop(tTop, tBottom) into tDividerTop
       
-      __dockPlace tBrowser, tColumnLeft, tTop, tRight, tDividerTop
-      __placeDivider tColumnLeft, tDividerTop, tRight, tDividerTop + kDockDividerHeight
-      __dockPlaceInspector tInspector, tColumnLeft, tDividerTop + kDockDividerHeight, tRight, tBottom
+      # While the panes are being opened they are kept off screen, to be
+      # brought on together: see revIDEDockEnsurePanes.
+      local tShift
+      put 0 into tShift
+      if sStagingPanes is true then put kDockStagingShift into tShift
+      
+      if tHasBrowser then
+         __dockPlace tBrowser, tColumnLeft + tShift, tTop, tRight + tShift, tDividerTop
+      end if
+      if tHasBrowser and tHasInspector and sStagingPanes is not true then
+         # Not while staging: the divider opens instantly, so it is left
+         # until the panes come on screen.
+         __placeDivider tColumnLeft, tDividerTop, tRight, tDividerTop + kDockDividerHeight
+      end if
+      if tHasInspector then
+         __dockPlaceInspector tInspector, tColumnLeft + tShift, tDividerTop + kDockDividerHeight, tRight + tShift, tBottom
+      end if
    else
       __closeDivider
       if tHasBrowser then
@@ -518,17 +632,17 @@ private command __dockPlaceInspector pInspector, pLeft, pTop, pRight, pBottom
    local tRect
    put pLeft, pTop, pRight, pBottom into tRect
    if the rect of stack pInspector is not tRect then
-      lock messages
+      __lockMessages
       set the maxHeight of stack pInspector to 65535
       set the rect of stack pInspector to tRect
-      unlock messages
+      __unlockMessages
    end if
 end __dockPlaceInspector
 
 private command __placeDivider pLeft, pTop, pRight, pBottom
    local tRect
    if there is not a stack kDockDividerStack then
-      lock messages
+      __lockMessages
       reset the templateStack
       create invisible stack kDockDividerStack
       reset the templateStack
@@ -541,7 +655,7 @@ private command __placeDivider pLeft, pTop, pRight, pBottom
       # window the pointer tool would swallow the clicks.
       close stack kDockDividerStack
       set the visible of stack kDockDividerStack to true
-      unlock messages
+      __unlockMessages
    end if
    set the backgroundColor of stack kDockDividerStack to __dividerColor()
    
@@ -549,13 +663,16 @@ private command __placeDivider pLeft, pTop, pRight, pBottom
    if the rect of stack kDockDividerStack is not tRect then
       set the rect of stack kDockDividerStack to tRect
    end if
-   if the mode of stack kDockDividerStack is not 4 then
-      lock messages
+   if the mode of stack kDockDividerStack is not 3 then
+      # Modeless, like the panes on either side of it. (It only must not
+      # be an ordinary toplevel window, where the pointer tool would
+      # swallow its clicks.)
+      __lockMessages
       if the mode of stack kDockDividerStack is not 0 then
          close stack kDockDividerStack
       end if
-      palette stack kDockDividerStack
-      unlock messages
+      modeless stack kDockDividerStack
+      __unlockMessages
    end if
    if not the visible of stack kDockDividerStack then
       show stack kDockDividerStack
@@ -564,9 +681,9 @@ end __placeDivider
 
 private command __closeDivider
    if there is a stack kDockDividerStack and the mode of stack kDockDividerStack is not 0 then
-      lock messages
+      __lockMessages
       close stack kDockDividerStack
-      unlock messages
+      __unlockMessages
    end if
 end __closeDivider
 
@@ -633,6 +750,33 @@ private command __dockPlace pStack, pLeft, pTop, pRight, pBottom
    if the decorations of stack pStack is not empty then
       set the decorations of stack pStack to empty
    end if
+   
+   # The Message Box's own style is made modeless too, not just the way
+   # it is opened. Otherwise the plain "go stack" the IDE uses to give it
+   # the keyboard opens it again in its own style, as a palette, and the
+   # layout then has to open it a third time as modeless: it flashed up
+   # three times whenever it was shown.
+   #
+   # Only the Message Box. Changing an inspector's style reopens it on the
+   # spot, and the inspector then never gets the open messages it relies
+   # on to attach its behaviour: it fails with "can't find handler".
+   if pStack is revIDEPaletteToStackName("message box") \
+         and the style of stack pStack is not "modeless" then
+      if sStylesA[pStack] is empty then
+         put the style of stack pStack into sStylesA[pStack]
+      end if
+      __lockMessages
+      set the style of stack pStack to "modeless"
+      __unlockMessages
+   end if
+   
+   # A pane that is already open as a palette (the layout was switched on
+   # with it showing) is reopened as a modeless stack: see __restorePaneMode.
+   if the mode of stack pStack is 4 then
+      __lockMessages
+      modeless stack pStack
+      __unlockMessages
+   end if
 
    local tRect
    put pLeft, pTop, pRight, pBottom into tRect
@@ -640,6 +784,39 @@ private command __dockPlace pStack, pLeft, pTop, pRight, pBottom
       set the rect of stack pStack to tRect
    end if
 end __dockPlace
+
+# Why the panes are modeless stacks and not palettes: macOS hides an
+# application's palettes when it is not the active one, and the engine puts
+# them back on activation, ahead of its ordinary windows. With the inspector
+# and Message Box as palettes beside a modeless toolbar and Project Browser,
+# switching back to the IDE showed the panes arriving at different moments.
+# All of one kind, they come and go together, and stay on screen while
+# another application is in front.
+#
+# The price is that the panes no longer float above the user's stacks, and
+# the IDE's "hide the palettes" features do not apply to them.
+#
+# Undocking puts the inspector and Message Box back as palettes.
+private command __restorePaneMode pStack
+   local tStyle
+   put sStylesA[pStack] into tStyle
+   delete variable sStylesA[pStack]
+   if pStack is revIDEPaletteToStackName("project browser") then exit __restorePaneMode
+   
+   __lockMessages
+   if pStack is revIDEPaletteToStackName("message box") then
+      # Its style was changed while docked. If that was not remembered
+      # (the IDE was started docked), it is a palette by nature.
+      if tStyle is empty then put "palette" into tStyle
+      if the style of stack pStack is not tStyle then
+         set the style of stack pStack to tStyle
+      end if
+   end if
+   if the mode of stack pStack is 3 then
+      palette stack pStack
+   end if
+   __unlockMessages
+end __restorePaneMode
 
 private command __restoreDecorations pStack
    local tDecorations
@@ -1402,8 +1579,7 @@ private command __fillPopover pGroup
 
    put the defaultStack into tOldDefault
    lock screen
-   lock messages
-
+   __lockMessages
    if there is not a stack kPopoverStack then
       reset the templateStack
       create invisible stack kPopoverStack
@@ -1537,7 +1713,7 @@ private command __fillPopover pGroup
    put tHeight into sPopoverBuiltA[pGroup]["height"]
    __showPopoverGroup pGroup
 
-   unlock messages
+   __unlockMessages
    unlock screen
    set the defaultStack to tOldDefault
    return tCount
