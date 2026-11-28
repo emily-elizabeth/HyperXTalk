@@ -2112,9 +2112,15 @@ Exec_stat MCObject::dispatch(Handler_type p_type, MCNameRef p_message, MCParamet
     MCtargetptr = MCObjectPartHandle(this);
 
 
-	// Dispatch the message
+	// Dispatch the message.
+	// Skip frontscripts when running on a worker thread: frontscripts are
+	// IDE-inserted main-thread scripts, and running them on the worker's
+	// thread would access global IDE state without protection.
 	Exec_stat t_stat;
-	t_stat = MCU_dofrontscripts(p_type, p_message, p_params);
+	if (MCWorkerGetCurrent() == nullptr)
+		t_stat = MCU_dofrontscripts(p_type, p_message, p_params);
+	else
+		t_stat = ES_NOT_HANDLED;
 	Boolean olddynamic = MCdynamicpath;
 	MCdynamicpath = MCdynamiccard.IsValid();
 	if (t_stat == ES_PASS || t_stat == ES_NOT_HANDLED)
@@ -2190,7 +2196,11 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
 
 		MCS_alarm(CHECK_INTERVAL);
 		MCdebugcontext = MAXUINT2;
-		stat = MCU_dofrontscripts(HT_MESSAGE, mess, paramptr);
+		// Skip frontscripts on worker threads (see MCObject::dispatch).
+		if (MCWorkerGetCurrent() == nullptr)
+			stat = MCU_dofrontscripts(HT_MESSAGE, mess, paramptr);
+		else
+			stat = ES_NOT_HANDLED;
 		
 		if (t_stack.IsValid())
 		{

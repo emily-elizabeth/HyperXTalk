@@ -267,11 +267,10 @@ bool MCProperListCopyAndRelease(MCProperListRef self, MCProperListRef& r_new_lis
 	if (!__MCProperListMakeIndirect(self))
 		return false;
 
-	// Reduce our reference count.
-	self -> references -= 1;
-
-	// Return a copy of the contents.
+	// Release our reference.  Use MCValueRelease (atomic fetch_sub) rather
+	// than a plain decrement: see foundation-array.cpp CopyAndRelease.
 	r_new_list = MCValueRetain(self -> contents);
+	MCValueRelease(self);
 	return true;
 }
 
@@ -317,7 +316,8 @@ bool MCProperListMutableCopyAndRelease(MCProperListRef self, MCProperListRef& r_
 	if (!MCProperListMutableCopy(self, r_new_list))
 		return false;
 
-	self -> references -= 1;
+	// Release our reference (see the CopyAndRelease comment above).
+	MCValueRelease(self);
 	return true;
 }
 
