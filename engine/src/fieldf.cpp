@@ -1012,6 +1012,12 @@ void MCField::drawSpellingErrors(MCDC *dc, const MCRectangle &dirty)
 
 void MCField::drawrect(MCDC *dc, const MCRectangle &dirty)
 {
+	// Guard against being called on a closed field (e.g. during window teardown
+	// when AppKit may still issue redraws after close()).  curparagraph is NULL
+	// on a closed field; the paragraph draw loop would dereference it immediately.
+	if (!opened)
+		return;
+
 	MCRectangle frect = getfrect();
 	MCRectangle trect = frect;
 	MCRectangle grect = frect;
