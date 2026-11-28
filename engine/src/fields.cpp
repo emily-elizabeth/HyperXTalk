@@ -413,7 +413,6 @@ void MCField::setparagraphs(MCParagraph *newpgptr, uint4 parid, findex_t p_start
         parid = getcard()->getid();
     
 	MCCdata *fptr = getcarddata(fdata, parid, True);
-	MCParagraph *pgptr = fptr->getparagraphs();
     MCParagraph *t_old_pgptr;
 
 	// Lock m_paragraphs_mutex for the entire period where `paragraphs`,
@@ -427,6 +426,12 @@ void MCField::setparagraphs(MCParagraph *newpgptr, uint4 parid, findex_t p_start
 	bool t_should_redraw = false;
 	{
 	std::lock_guard<std::recursive_mutex> t_lock(m_paragraphs_mutex);
+
+	// Read pgptr INSIDE the lock: if two workers write the same field
+	// concurrently, the first acquires the mutex and frees the old list;
+	// the second must re-read fptr after the lock so it sees the updated
+	// (not-yet-freed) list rather than a pointer it captured pre-lock.
+	MCParagraph *pgptr = fptr->getparagraphs();
 
 	if (opened && fptr == fdata)
 		closeparagraphs(pgptr);
