@@ -23,6 +23,7 @@ if the engine later lets a stack be attached to another stack's window.
 */
 
 constant kDockPreference = "ideDockedLayout"
+constant kDockPanesPreference = "ideDockPanesHidden"
 constant kDockRightWidth = 300
 constant kDockGap = 1
 constant kDockDividerHeight = 6
@@ -220,28 +221,79 @@ end revIDEDockSetBoundingRect
 ################################################################################
 
 /**
-Opens the Project Browser and the property inspector if they are not open
-already. While the docked layout is on the two are always there together in
-Edit mode; in Run mode (the browse tool) they are out of the way.
+Shows or hides the Project Browser and the property inspector to suit the
+moment. They are on screen together when there is a stack to work on, the
+tool is not the browse tool (Run mode) and the user has not hidden them with
+the toolbar's Panels button; otherwise both are out of the way and the stack
+has the whole screen.
 */
 command revIDEDockEnsurePanes
    if not revIDEDockIsOn() then exit revIDEDockEnsurePanes
-   if the tool is "browse tool" then exit revIDEDockEnsurePanes
-   if sHiddenForRun is not empty then exit revIDEDockEnsurePanes
    
-   if not __isShowing(revIDEPaletteToStackName("project browser")) then
-      revIDEOpenPalette "project browser"
-   end if
-   
-   if __inspectorStack() is empty then
-      local tObjects
-      put __inspectTarget() into tObjects
-      if tObjects is not empty then
-         revIDEInspectObjects tObjects
+   local tStack
+   if __panesWanted() then
+      __showPanesHiddenForRun
+      
+      # An inspector that is open but hidden would otherwise be reused
+      # as it is, and stay hidden.
+      repeat for each line tStack in the openStacks
+         if tStack begins with kInspectorPrefix and the mode of stack tStack is not 0 \
+               and not the visible of stack tStack then
+            show stack tStack
+         end if
+      end repeat
+      
+      if not __isShowing(revIDEPaletteToStackName("project browser")) then
+         revIDEOpenPalette "project browser"
       end if
+      if __inspectorStack() is empty then
+         local tObjects
+         put __inspectTarget() into tObjects
+         if tObjects is not empty then
+            revIDEInspectObjects tObjects
+         end if
+      end if
+   else
+      repeat for each line tStack in __dockedStacks()
+         if tStack is revIDEPaletteToStackName("message box") then next repeat
+         if __isShowing(tStack) then
+            hide stack tStack
+            put tStack & return after sHiddenForRun
+         end if
+      end repeat
    end if
+   
    revIDEDockLayout
+   revIDEDockToolbarRefresh
 end revIDEDockEnsurePanes
+
+# Whether the Project Browser and the inspector should be on screen.
+private function __panesWanted
+   if the tool is "browse tool" then return false
+   if revIDEGetPreference(kDockPanesPreference) is true then return false
+   return __hasUserStack()
+end __panesWanted
+
+# True if a stack of the user's is open in a window of its own.
+private function __hasUserStack
+   local tStack
+   repeat for each line tStack in the openStacks
+      if revIDEStackNameIsIDEStack(tStack) then next repeat
+      if the mode of stack tStack is not 1 then next repeat
+      if not the visible of stack tStack then next repeat
+      return true
+   end repeat
+   return false
+end __hasUserStack
+
+/**
+Sent by the toolbar's Panels button: hides the Project Browser and the
+inspector, or brings them back. The choice is remembered.
+*/
+command revIDEDockTogglePanes
+   revIDESetPreference kDockPanesPreference, (revIDEGetPreference(kDockPanesPreference) is not true)
+   revIDEDockEnsurePanes
+end revIDEDockTogglePanes
 
 # What the inspector should show when it is opened for the user: the
 # selection, or failing that the stack being edited.
@@ -260,7 +312,7 @@ end __inspectTarget
 /**
 Sent by the toolbar when the tool changes. Going to the browse tool hides
 the Project Browser and the inspector, leaving the stack room to run;
-any other tool brings them back.
+any other tool lets them back.
 */
 command revIDEDockToolChanged
    revIDEDockToolbarRefresh
@@ -277,20 +329,7 @@ command revIDEDockToolChanged
       end if
    end if
    
-   if the tool is "browse tool" then
-      local tStack
-      repeat for each line tStack in __dockedStacks()
-         if tStack is revIDEPaletteToStackName("message box") then next repeat
-         if __isShowing(tStack) then
-            hide stack tStack
-            put tStack & return after sHiddenForRun
-         end if
-      end repeat
-      revIDEDockLayout
-   else
-      __showPanesHiddenForRun
-      revIDEDockEnsurePanes
-   end if
+   revIDEDockEnsurePanes
 end revIDEDockToolChanged
 
 private command __showPanesHiddenForRun
@@ -305,12 +344,12 @@ private command __showPanesHiddenForRun
 end __showPanesHiddenForRun
 
 /**
-Sent by the toolbar when a stack is created, opened or brought forward, so
-that the inspector appears once there is something for it to show.
+Sent by the toolbar when a stack is created, opened, brought forward or
+goes away, since the panes come and go with the user's stacks.
 */
 command revIDEDockStackChanged
    if not revIDEDockIsOn() then exit revIDEDockStackChanged
-   if __inspectorStack() is empty or not __isShowing(revIDEPaletteToStackName("project browser")) then
+   if "revIDEDockEnsurePanes" is not in the pendingMessages then
       send "revIDEDockEnsurePanes" to me in 200 milliseconds
    end if
 end revIDEDockStackChanged
@@ -673,7 +712,8 @@ private function __toolbarItems
          "paint,Paint,com.livecode.tool.Pencil" & return & \
          "invisibles,Invisibles,svg:eye open" & return & \
          "standaloneSettings,Standalone,svg:cogs" & return & \
-         "buildStandalone,Build,svg:cube"
+         "buildStandalone,Build,svg:cube" & return & \
+         "panels,Panels,svg:columns"
 end __toolbarItems
 
 /**
@@ -718,6 +758,10 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
       put the long id of button tName of group kToolbarGroup of pMenuBar into tButton
       put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
+      if tName is "panels" then
+         # This one sits at the far right of the toolbar: see below.
+         next repeat
+      end if
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
          # An icon drawn by a widget: the button is only the label below it.
          set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 17, tLeft + tWidth, pTop + kToolbarButtonHeight
@@ -737,9 +781,26 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
    end repeat
    __refreshToolbar pMenuBar
 
-   local tScreen
+   local tScreen, tBarWidth
    put revIDEStackScreenRect(the short name of pMenuBar, true) into tScreen
-   return max(tLeft + kToolbarPadding, item 3 of tScreen - item 1 of tScreen)
+   put item 3 of tScreen - item 1 of tScreen into tBarWidth
+   
+   # The Panels button goes at the right-hand end, above the panes it
+   # shows and hides. On a screen too narrow for that it follows the rest.
+   if there is a button "panels" of group kToolbarGroup of pMenuBar then
+      put the long id of button "panels" of group kToolbarGroup of pMenuBar into tButton
+      put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
+      put max(tLeft + kToolbarPadding, tBarWidth - tWidth - kToolbarPadding) into tLeft
+      set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 17, tLeft + tWidth, pTop + kToolbarButtonHeight
+      if there is a widget "panels_icon" of group kToolbarGroup of pMenuBar then
+         set the rect of widget "panels_icon" of group kToolbarGroup of pMenuBar to \
+               tLeft + tWidth div 2 - 12, pTop + 4, tLeft + tWidth div 2 + 12, pTop + 24
+      end if
+      add tWidth to tLeft
+   end if
+   __refreshToolbar pMenuBar
+   
+   return max(tLeft + kToolbarPadding, tBarWidth)
 end revIDEDockLayoutToolbar
 
 # Puts one of the dividers at the left edge of a gap in the toolbar. It
@@ -854,6 +915,8 @@ private function __toolbarToolTip pName
          return "Standalone Application Settings"
       case "buildStandalone"
          return "Save As Standalone Application"
+      case "panels"
+         return "Show or hide the Project Browser and the inspector"
    end switch
    return empty
 end __toolbarToolTip
@@ -902,11 +965,19 @@ private function __toolbarScript
          "on ideResumeStack" & return & \
          "   revIDEDockStackChanged" & return & \
          "end ideResumeStack" & return & return & \
+         "on ideStackDeleted" & return & \
+         "   revIDEDockStackChanged" & return & \
+         "end ideStackDeleted" & return & return & \
+         "on ideDestroyStack" & return & \
+         "   revIDEDockStackChanged" & return & \
+         "end ideDestroyStack" & return & return & \
          "on dockSubscribe" & return & \
          "   revIDESubscribe" && quote & "ideToolChanged" & quote & return & \
          "   revIDESubscribe" && quote & "ideNewStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideOpenStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideResumeStack" & quote & return & \
+         "   revIDESubscribe" && quote & "ideStackDeleted" & quote & return & \
+         "   revIDESubscribe" && quote & "ideDestroyStack" & quote & return & \
          "   revIDESubscribe" && quote & "ideToggleChanged:showInvisibles" & quote & return & \
          "end dockSubscribe" & return
 end __toolbarScript
@@ -943,6 +1014,10 @@ command revIDEDockToolbarClicked pName, pButton
          else
             revIDESaveAsStandalone __userStack()
          end if
+         break
+      case "panels"
+         __closePopover
+         revIDEDockTogglePanes
          break
       default
          __togglePopover pName, pButton
@@ -995,9 +1070,13 @@ private command __refreshToolbar pMenuBar
    # switch: while invisible objects are showing, its icon is in the
    # edition colour and its label is bold.
    local tColor
-   repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
+   repeat for each item tName in "invisibles,standaloneSettings,buildStandalone,panels"
       if there is not a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then next repeat
       put __toolbarIconColor() into tColor
+      if tName is "panels" and revIDEGetPreference(kDockPanesPreference) is true then
+         # Dimmed while the panes are switched off.
+         put "150,150,150" into tColor
+      end if
       if tName is "invisibles" then
          if the showInvisibles then
             put revIDEColor("edition_color") into tColor
