@@ -23,6 +23,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "foundation-private.h"
 
+#include <mutex>
+
 ////////////////////////////////////////////////////////////////////////////////
 
 static bool __MCValueInter(__MCValue *value, bool release, MCValueRef& r_unique_value);
@@ -756,6 +758,12 @@ const uindex_t __kMCValueHashTableCapacities[] = {
 static uindex_t s_unique_value_count = 0;
 static uint8_t s_unique_value_capacity_idx = 0;
 static __MCUniqueValueBucket *s_unique_values = nil;
+// Protects all accesses to s_unique_values, s_unique_value_count, and
+// s_unique_value_capacity_idx.  std::recursive_mutex is used because
+// __MCValueInter can release values (via __MCValueImmutableCopy) that
+// are themselves interred, which calls __MCValueUninter re-entrantly
+// on the same thread.
+static std::recursive_mutex s_unique_values_mutex;
 
 static uindex_t __MCValueFindUniqueValueBucket(__MCValue *p_value, hash_t p_hash)
 {
@@ -981,6 +989,8 @@ static bool __MCValueRehashUniqueValues(index_t p_new_item_count)
 
 static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique_self)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+
 	// Compute the hash code for the value.
 	hash_t t_hash;
 	t_hash = MCValueHash(self);
@@ -1037,6 +1047,8 @@ static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique
 
 static void __MCValueUninter(__MCValue *self)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+
 	// Compute the hash code for the value.
 	hash_t t_hash;
 	t_hash = MCValueHash(self);
