@@ -1321,6 +1321,28 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
 
    local tLeft, tLine, tName, tButton, tWidth
    set the lockLoc of group kToolbarGroup of pMenuBar to false
+   
+   # On a narrow screen (1280 points across, say) the toolbar does not
+   # have room for everything. The buttons at the end, which have menu
+   # items too, are left out one at a time until the rest fit: Build
+   # first, then Standalone, then Invisibles.
+   local tScreenRect, tAvailable, tNeeded, tLeftOut, tOptional
+   put revIDEStackScreenRect(the short name of pMenuBar, true) into tScreenRect
+   put item 3 of tScreenRect - item 1 of tScreenRect into tAvailable
+   put pLeft + kToolbarPadding * 4 into tNeeded
+   repeat for each line tLine in __toolbarItems()
+      put item 1 of tLine into tName
+      if tName is "panels" then next repeat
+      if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
+      add max(the formattedWidth of button tName of group kToolbarGroup of pMenuBar, kToolbarMinButtonWidth) to tNeeded
+   end repeat
+   repeat for each item tOptional in "buildStandalone,standaloneSettings,invisibles"
+      if tNeeded <= tAvailable then exit repeat
+      if there is not a button tOptional of group kToolbarGroup of pMenuBar then next repeat
+      subtract max(the formattedWidth of button tOptional of group kToolbarGroup of pMenuBar, kToolbarMinButtonWidth) from tNeeded
+      put tOptional & comma after tLeftOut
+   end repeat
+   
    put pLeft into tLeft
    __placeSeparator pMenuBar, 1, tLeft, pTop
    add kToolbarPadding to tLeft
@@ -1332,6 +1354,17 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       if tName is "panels" then
          # This one has a place of its own: see below.
          next repeat
+      end if
+      if tName is among the items of tLeftOut then
+         hide tButton
+         if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
+            hide widget (tName & "_icon") of group kToolbarGroup of pMenuBar
+         end if
+         next repeat
+      end if
+      show tButton
+      if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
+         show widget (tName & "_icon") of group kToolbarGroup of pMenuBar
       end if
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
          # An icon drawn by a widget: the button is only the label below it.
@@ -1346,8 +1379,15 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
          __placeSeparator pMenuBar, 2, tLeft, pTop
          add kToolbarPadding to tLeft
       else if tName is "paint" then
-         __placeSeparator pMenuBar, 3, tLeft, pTop
-         add kToolbarPadding to tLeft
+         if the number of items of tLeftOut is 3 then
+            # Nothing follows, so no divider either.
+            if there is an image "dockDivide3" of group kToolbarGroup of pMenuBar then
+               hide image "dockDivide3" of group kToolbarGroup of pMenuBar
+            end if
+         else
+            __placeSeparator pMenuBar, 3, tLeft, pTop
+            add kToolbarPadding to tLeft
+         end if
       end if
    end repeat
    __refreshToolbar pMenuBar
