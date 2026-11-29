@@ -249,6 +249,8 @@ on generateFrame
       exit generateFrame
    end if
    
+   __syncDockDetachItem
+   
    if sShowPreferenceAction is not false then
       # Add the preference of header size
       addFrameItem "revPaletteFrameSize", "header", "preference", "Header // Footer Size", "enum","small,medium,large,largest", "revIDEFrameSizeChanged", the long id of me
@@ -816,6 +818,44 @@ getProp footerHeight
    
    return tHeight
 end footerHeight
+
+# Docked layout: a pane (the Project Browser, an inspector, the Message Box)
+# has a button in its header to detach it from the layout, or to dock it
+# again. It is there only while the docked layout is on.
+private command __syncDockDetachItem
+   local tName, tCan, tDetached, tIndex
+   put the short name of me into tName
+   try
+      put revIDEDockCanDetach(tName) into tCan
+      put revIDEDockIsDetached(tName) into tDetached
+   catch tError
+      # The dock library is not loaded (yet).
+      put false into tCan
+   end try
+   
+   if tCan is not true then
+      if __itemExists("revDockDetach") then
+         put __frameItemNameToIndex("revDockDetach") into tIndex
+         put true into sData[tIndex]["hidden"]
+      end if
+      exit __syncDockDetachItem
+   end if
+   
+   if not __itemExists("revDockDetach") then
+      addFrameItem "revDockDetach", "header", "action", "Detach", "external link", "", \
+            "revIDEDockToggleDetached", the long id of stack "revIDEDockLibrary", tName
+   end if
+   put __frameItemNameToIndex("revDockDetach") into tIndex
+   put false into sData[tIndex]["hidden"]
+   put tName into sData[tIndex]["parameter"]
+   if tDetached then
+      put "Dock with the other panels" into sData[tIndex]["label"]
+      put "columns" into sData[tIndex]["icon"]
+   else
+      put "Detach from the panels" into sData[tIndex]["label"]
+      put "external link" into sData[tIndex]["icon"]
+   end if
+end __syncDockDetachItem
 
 # How many rows of footer actions the palette has: none, one, or two if it
 # also has items in the "footer2" location.

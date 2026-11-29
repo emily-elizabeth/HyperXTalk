@@ -24,6 +24,7 @@ if the engine later lets a stack be attached to another stack's window.
 
 constant kDockPreference = "ideDockedLayout"
 constant kDockPanesPreference = "ideDockPanesHidden"
+constant kDockDetachedPreference = "ideDockDetached"
 # The least the column is given. The inspector and the Project Browser
 # each say how narrow they can go (see __layout) and the column widens to
 # suit; the browser leaves its align icons out of its footer while docked
@@ -191,6 +192,7 @@ command revIDEDockSet pOn
       revIDEDockLayout
       __fitUserStacks
       __recolourBrowser
+      __refreshPaneFrames
    else
       __closePopover
       __showPanesHiddenForRun
@@ -213,8 +215,20 @@ command revIDEDockSet pOn
       end if
       ideSetWindowBoundingRect
       __recolourBrowser
+      __refreshPaneFrames
    end if
 end revIDEDockSet
+
+# The panes' headers have a detach button only while the layout is on, so
+# they are drawn again when it is switched.
+private command __refreshPaneFrames
+   local tStack
+   repeat for each line tStack in __dockedStacks()
+      if there is a stack tStack and the mode of stack tStack is not 0 then
+         dispatch "generateFrame" to stack tStack
+      end if
+   end repeat
+end __refreshPaneFrames
 
 # The Project Browser's list colours depend on whether it is docked, so
 # have it apply them again and redraw when the layout is switched.
@@ -264,10 +278,124 @@ end revIDEDockLayout
 Returns true if the named stack is one the docked layout places as a pane.
 */
 function revIDEDockManages pStackName
-   if pStackName begins with kInspectorPrefix then return true
-   return pStackName is revIDEPaletteToStackName("project browser") \
-         or pStackName is revIDEPaletteToStackName("message box")
+   if __paneKey(pStackName) is empty then return false
+   return not revIDEDockIsDetached(pStackName)
 end revIDEDockManages
+
+################################################################################
+# Detaching a pane
+################################################################################
+
+# A pane can be detached from the layout: it gets its title bar back and
+# floats like an ordinary palette, where the user puts it, while the rest
+# stay docked. Which panes are detached is remembered in a preference, as a
+# list of "project browser", "inspector" and "message box".
+
+# The kind of pane a stack is, or empty if it is not one the layout places.
+private function __paneKey pStackName
+   if pStackName begins with kInspectorPrefix then return "inspector"
+   if pStackName is revIDEPaletteToStackName("project browser") then return "project browser"
+   if pStackName is revIDEPaletteToStackName("message box") then return "message box"
+   return empty
+end __paneKey
+
+/**
+Returns true if the named stack is a pane the user can detach or dock:
+the docked layout is on and the stack is one of its panes.
+*/
+function revIDEDockCanDetach pStackName
+   return revIDEDockIsOn() and __paneKey(pStackName) is not empty
+end revIDEDockCanDetach
+
+/**
+Returns true if the named stack is a pane the user has detached.
+*/
+function revIDEDockIsDetached pStackName
+   local tKey
+   put __paneKey(pStackName) into tKey
+   if tKey is empty then return false
+   return tKey is among the items of revIDEGetPreference(kDockDetachedPreference)
+end revIDEDockIsDetached
+
+/**
+Detaches a docked pane, or docks a detached one. Sent by the button in the
+pane's header.
+*/
+command revIDEDockToggleDetached pStackName
+   if not revIDEDockCanDetach(pStackName) then exit revIDEDockToggleDetached
+   revIDEDockSetDetached pStackName, not revIDEDockIsDetached(pStackName)
+end revIDEDockToggleDetached
+
+/**
+Detaches a pane from the layout or puts it back.
+
+pStackName: the pane's stack (any inspector stands for the inspector).
+pDetached (boolean): true to float it, false to dock it.
+*/
+command revIDEDockSetDetached pStackName, pDetached
+   local tKey, tList, tNew, tItem
+   put __paneKey(pStackName) into tKey
+   if tKey is empty then exit revIDEDockSetDetached
+   if (pDetached is true) is revIDEDockIsDetached(pStackName) then exit revIDEDockSetDetached
+   
+   put revIDEGetPreference(kDockDetachedPreference) into tList
+   repeat for each item tItem in tList
+      if tItem is tKey or tItem is empty then next repeat
+      if tNew is empty then
+         put tItem into tNew
+      else
+         put comma & tItem after tNew
+      end if
+   end repeat
+   
+   local tOpen, tOldRect
+   put (there is a stack pStackName and the mode of stack pStackName is not 0) into tOpen
+   
+   if pDetached is true then
+      if tNew is empty then
+         put tKey into tNew
+      else
+         put comma & tKey after tNew
+      end if
+      if tOpen then put the rect of stack pStackName into tOldRect
+      revIDESetPreference kDockDetachedPreference, tNew
+      if tOpen then
+         __restoreDecorations pStackName
+         __restorePaneMode pStackName
+         set the rect of stack pStackName to __floatingRect(tKey, tOldRect)
+      end if
+   else
+      revIDESetPreference kDockDetachedPreference, tNew
+   end if
+   
+   if tOpen then
+      # The button in the header says what it will do next.
+      dispatch "generateFrame" to stack pStackName
+   end if
+   __relayoutMenubar
+   revIDEDockEnsurePanes
+end revIDEDockSetDetached
+
+# Where a pane goes when it is detached: just clear of where it was, so that
+# it is plainly the same window come loose.
+private function __floatingRect pKey, pOldRect
+   local tLeft, tTop, tWidth, tHeight, tScreen
+   put item 3 of pOldRect - item 1 of pOldRect into tWidth
+   put item 4 of pOldRect - item 2 of pOldRect into tHeight
+   put revIDEStackScreenRect(revIDEPaletteToStackName("menubar"), true) into tScreen
+   if pKey is "message box" then
+      put min(tWidth, 700) into tWidth
+      put item 1 of pOldRect + 60 into tLeft
+      put item 2 of pOldRect - 60 into tTop
+   else
+      put min(tHeight, 520) into tHeight
+      put item 1 of pOldRect - tWidth - 40 into tLeft
+      put item 2 of pOldRect + 60 into tTop
+   end if
+   put max(tLeft, item 1 of tScreen + 20) into tLeft
+   put max(tTop, item 2 of tScreen + 60) into tTop
+   return tLeft, tTop, tLeft + tWidth, tTop + tHeight
+end __floatingRect
 
 /**
 Called just before a pane is opened or shown. Lays the panes out as if it
@@ -337,11 +465,15 @@ command revIDEDockEnsurePanes
       local tObjects, tNeedInspector, tNeedBrowser, tError
       put empty into tObjects
       put false into tNeedInspector
-      if __inspectorStack() is empty then
+      if __inspectorStack() is empty and not revIDEDockIsDetached(kInspectorPrefix) then
          put __inspectTarget() into tObjects
          put tObjects is not empty into tNeedInspector
       end if
       put not __isShowing(revIDEPaletteToStackName("project browser")) into tNeedBrowser
+      # A detached pane is the user's to open and close.
+      if revIDEDockIsDetached(revIDEPaletteToStackName("project browser")) then
+         put false into tNeedBrowser
+      end if
       
       if tNeedInspector or tNeedBrowser then
          put true into sStagingPanes
@@ -359,6 +491,7 @@ command revIDEDockEnsurePanes
    else
       repeat for each line tStack in __dockedStacks()
          if tStack is revIDEPaletteToStackName("message box") then next repeat
+         if revIDEDockIsDetached(tStack) then next repeat
          if __isShowing(tStack) then
             hide stack tStack
             put tStack & return after sHiddenForRun
@@ -524,8 +657,12 @@ private command __layout
 
    # Right: the Project Browser above the property inspector, with a
    # divider between them that can be dragged.
-   local tHasBrowser, tHasInspector
-   put __isShowing(tBrowser) into tHasBrowser
+   local tHasBrowser, tHasInspector, tBrowserDocked, tInspectorDocked
+   put not revIDEDockIsDetached(tBrowser) into tBrowserDocked
+   put not revIDEDockIsDetached(kInspectorPrefix) into tInspectorDocked
+   # A detached pane has no place in the column.
+   if not tInspectorDocked then put empty into tInspector
+   put (tBrowserDocked and __isShowing(tBrowser)) into tHasBrowser
    put tInspector is not empty into tHasInspector
    
    # One width for the whole column. The inspector says how narrow it can
@@ -561,6 +698,7 @@ private command __layout
    if not tBothDue and (tHasBrowser or tHasInspector) and __panesWanted() then
       put (tHasInspector or __inspectTarget() is not empty) into tBothDue
    end if
+   if not (tBrowserDocked and tInspectorDocked) then put false into tBothDue
    
    if tBothDue then
       # The divider is where the user put it: the browser ends there and
@@ -617,7 +755,7 @@ private command __layout
    # Bottom, left of the column: the Message Box, at the height it has.
    local tWellBottom
    put tBottom into tWellBottom
-   if __isShowing(tMessageBox) then
+   if __isShowing(tMessageBox) and not revIDEDockIsDetached(tMessageBox) then
       local tBoxHeight
       put min(the height of stack tMessageBox, round((tBottom - tTop) * 0.35)) into tBoxHeight
       __dockPlace tMessageBox, tLeft, tBottom - tBoxHeight, tWellRight, tBottom

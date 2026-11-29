@@ -4741,7 +4741,7 @@ end __isRect
 
 on revIDESetPaletteRectPreference pStackName
    # Docked layout: the pane rects are not the floating positions.
-   if revIDEDockIsOn() then
+   if revIDEDockIsOn() and not revIDEDockIsDetached(pStackName) then
       exit revIDESetPaletteRectPreference
    end if
    
@@ -4828,7 +4828,7 @@ command revIDEOpenPalette pPaletteName
       case "plugin preferences"
       case "about"
          // HXT      case "resource center"
-         if pPaletteName is "project browser" and revIDEDockIsOn() then
+         if pPaletteName is "project browser" and revIDEDockIsOn() and revIDEDockManages(tStackName) then
             # Docked layout: every pane is a palette, the Project Browser
             # included. The dock library says why.
             palette stack tStackName
