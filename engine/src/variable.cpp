@@ -1056,6 +1056,12 @@ bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
 
 void MCVariable::synchronize(MCExecContext& ctxt, bool p_notify)
 {
+    // Nearly every variable is neither an environment variable nor the
+    // message box, and is not being watched by the debugger, so there is
+    // nothing to bring up to date.
+    if (!is_env && !is_msg && !(p_notify && MCnwatchedvars != 0))
+        return;
+    
     MCExecValue t_value;
     MCAutoStringRef t_stringref_value;
 	if (is_env)
@@ -1303,8 +1309,45 @@ MCContainer *MCVarref::fetchcontainer(MCExecContext& ctxt)
     return nil;
 }
 
+MCVariable *MCVarref::fetchwholevar(MCExecContext& ctxt)
+{
+    if (dimensions != 0 || isparam)
+        return nullptr;
+    
+    // A deferred variable is computed by MCDeferredVarref::evalcontainer, so
+    // it has to go the long way round until that has happened.
+    if (ref != nullptr && ref->isdeferred())
+        return nullptr;
+    
+    return fetchvar(ctxt);
+}
+
 void MCVarref::eval_ctxt(MCExecContext &ctxt, MCExecValue &r_value)
 {
+    // The common cases - a whole variable, or a whole parameter - can be read
+    // directly rather than through a temporary container.
+    if (dimensions == 0)
+    {
+        if (isparam)
+        {
+            if (fetchcontainer(ctxt)->eval_ctxt(ctxt, r_value))
+                return;
+            
+            ctxt . Throw();
+            return;
+        }
+        
+        MCVariable *t_var = fetchwholevar(ctxt);
+        if (t_var != nullptr)
+        {
+            if (t_var->eval_ctxt(ctxt, MCSpan<MCNameRef>(), r_value))
+                return;
+            
+            ctxt . Throw();
+            return;
+        }
+    }
+    
     MCContainer t_container;
     if (evalcontainer(ctxt, t_container)
             && t_container.eval_ctxt(ctxt, r_value))
@@ -1325,6 +1368,17 @@ MCVarref *MCVarref::getrootvarref(void)
 
 bool MCVarref::set(MCExecContext& ctxt, MCValueRef p_value, MCVariableSettingStyle p_setting)
 {
+    // As for eval_ctxt, a whole variable or parameter is written directly.
+    if (dimensions == 0)
+    {
+        if (isparam)
+            return fetchcontainer(ctxt)->set(ctxt, p_value, p_setting);
+        
+        MCVariable *t_var = fetchwholevar(ctxt);
+        if (t_var != nullptr)
+            return t_var->set(ctxt, p_value, MCSpan<MCNameRef>(), p_setting);
+    }
+    
 	MCContainer t_container;
     if (!evalcontainer(ctxt, t_container))
 		return false;
@@ -1334,6 +1388,17 @@ bool MCVarref::set(MCExecContext& ctxt, MCValueRef p_value, MCVariableSettingSty
 
 bool MCVarref::give_value(MCExecContext& ctxt, MCExecValue p_value, MCVariableSettingStyle p_setting)
 {
+    // As for eval_ctxt, a whole variable or parameter is written directly.
+    if (dimensions == 0)
+    {
+        if (isparam)
+            return fetchcontainer(ctxt)->give_value(ctxt, p_value, p_setting);
+        
+        MCVariable *t_var = fetchwholevar(ctxt);
+        if (t_var != nullptr)
+            return t_var->give_value(ctxt, p_value, MCSpan<MCNameRef>(), p_setting);
+    }
+    
     MCContainer t_container;
     if (!evalcontainer(ctxt, t_container))
 		return false;

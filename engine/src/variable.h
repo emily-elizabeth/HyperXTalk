@@ -524,6 +524,12 @@ private:
     MCVariable *fetchvar(MCExecContext& ctxt);
     MCContainer *fetchcontainer(MCExecContext& ctxt);
     
+    // If this varref stands for the whole of an ordinary variable - it has no
+    // array keys, is not a parameter and is not a deferred variable which has
+    // still to be computed - return that variable, so that it can be read or
+    // written without building a container. Otherwise return nil.
+    MCVariable *fetchwholevar(MCExecContext& ctxt);
+    
     bool resolve(MCExecContext& ctxt, MCContainer& r_container);
 
     MCSpan<MCNameRef> getpath(MCExecContext& ctxt);
