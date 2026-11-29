@@ -35,6 +35,13 @@ constant kDockStagingShift = 4000
 constant kDockDividerHeight = 6
 constant kDockDividerStack = "revIDEDockDivider"
 constant kDockDividerPreference = "ideDockDivider"
+# The dividers at the left of the column and above the Message Box.
+constant kDockColumnDividerStack = "revIDEDockDividerColumn"
+constant kDockColumnPreference = "ideDockColumnWidth"
+constant kDockMessageDividerStack = "revIDEDockDividerMessage"
+constant kDockMessagePreference = "ideDockMessageHeight"
+constant kDockMinMessageHeight = 80
+constant kDockMinWell = 300
 constant kDockMinPaneHeight = 140
 constant kDockTitleBarHeight = 30
 constant kInspectorPrefix = "revPropertyInspector"
@@ -62,6 +69,8 @@ local sColumnWidth
 local sPopoverClosedAt
 local sHiddenForRun
 local sDividerFraction
+local sColumnWanted
+local sMessageWanted
 local sOptionColorsA
 local sPopoverBuiltA
 local sAboutToShow
@@ -200,6 +209,8 @@ command revIDEDockSet pOn
       put empty into sWellRect
       put empty into sColumnWidth
       __closeDivider
+      __closeDivider kDockColumnDividerStack
+      __closeDivider kDockMessageDividerStack
       __relayoutMenubar
       repeat for each line tStack in __dockedStacks()
          if there is not a stack tStack then next repeat
@@ -665,10 +676,11 @@ private command __layout
    put (tBrowserDocked and __isShowing(tBrowser)) into tHasBrowser
    put tInspector is not empty into tHasInspector
    
-   # One width for the whole column. The inspector says how narrow it can
-   # go for what it is showing; the column never shrinks again once it
-   # has had to widen, so the middle does not keep shifting.
-   put max(kDockRightWidth, sColumnWidth) into sColumnWidth
+   # One width for the whole column: what the user has dragged it to (or
+   # the default), but never less than the panes need. The inspector says
+   # how narrow it can go for what it is showing; that need is never let
+   # shrink again once it has grown, so the middle does not keep shifting.
+   if sColumnWidth is empty then put 0 into sColumnWidth
    if tHasInspector and there is not a field "noObjects" of stack tInspector then
       # Not while the inspector is showing its "nothing selected" label,
       # as it does for a moment when first opened: that label asks for
@@ -685,8 +697,35 @@ private command __layout
       put max(sColumnWidth, the minWidth of stack tBrowser) into sColumnWidth
    end if
    
-   local tColumnLeft
-   put tRight - sColumnWidth into tColumnLeft
+   local tColumnLeft, tColumnWidth
+   put max(__columnWanted(), sColumnWidth) into tColumnWidth
+   put min(tColumnWidth, max(kDockRightWidth, tRight - tLeft - kDockMinWell)) into tColumnWidth
+   put tRight - tColumnWidth into tColumnLeft
+   
+   # The divider down the left of the column, which is dragged to change
+   # its width. As with the other divider, whatever grows is moved first:
+   # when the column narrows that is the space beside it, so the divider
+   # goes before the panes; when it widens, after them.
+   local tHasColumn, tColumnDividerLeft, tColumnDividerFirst
+   put ((tHasBrowser or tHasInspector) and sStagingPanes is not true) into tHasColumn
+   put tColumnLeft - kDockDividerHeight into tColumnDividerLeft
+   put false into tColumnDividerFirst
+   if tHasColumn then
+      if there is a stack kDockColumnDividerStack and the mode of stack kDockColumnDividerStack is not 0 \
+            and tColumnDividerLeft > the left of stack kDockColumnDividerStack then
+         put true into tColumnDividerFirst
+         __placeDivider tColumnDividerLeft, tTop, tColumnLeft, tBottom, kDockColumnDividerStack
+      end if
+   else
+      __closeDivider kDockColumnDividerStack
+   end if
+   
+   # The Message Box runs along the bottom as far as the column. If the
+   # column is about to widen, the box is drawn back first, so that the
+   # panes are never on top of it for a moment.
+   if tHasBrowser or tHasInspector then
+      __drawBackMessageBox tMessageBox, tColumnDividerLeft - kDockGap
+   end if
    
    # The two panes open one after the other, a fraction of a second apart.
    # If each were laid out by what is on screen at that moment, the first
@@ -746,20 +785,37 @@ private command __layout
       end if
    end if
    
+   if tHasColumn and not tColumnDividerFirst then
+      __placeDivider tColumnDividerLeft, tTop, tColumnLeft, tBottom, kDockColumnDividerStack
+   end if
+   
    local tWellRight
    put tRight into tWellRight
    if tHasBrowser or tHasInspector then
-      put tColumnLeft - kDockGap into tWellRight
+      put tColumnDividerLeft - kDockGap into tWellRight
    end if
 
-   # Bottom, left of the column: the Message Box, at the height it has.
+   # Bottom, left of the column: the Message Box, at the height the user
+   # has dragged it to (or the height it has), under a divider of its own.
    local tWellBottom
    put tBottom into tWellBottom
    if __isShowing(tMessageBox) and not revIDEDockIsDetached(tMessageBox) then
-      local tBoxHeight
-      put min(the height of stack tMessageBox, round((tBottom - tTop) * 0.35)) into tBoxHeight
-      __dockPlace tMessageBox, tLeft, tBottom - tBoxHeight, tWellRight, tBottom
-      put tBottom - tBoxHeight - kDockGap into tWellBottom
+      local tBoxHeight, tBoxTop, tBoxDividerTop
+      put __messageHeight(the height of stack tMessageBox, tBottom - tTop) into tBoxHeight
+      put tBottom - tBoxHeight into tBoxTop
+      put tBoxTop - kDockDividerHeight into tBoxDividerTop
+      if there is a stack kDockMessageDividerStack and the mode of stack kDockMessageDividerStack is not 0 \
+            and tBoxDividerTop > the top of stack kDockMessageDividerStack then
+         # Getting shorter: the divider first.
+         __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
+         __dockPlace tMessageBox, tLeft, tBoxTop, tWellRight, tBottom
+      else
+         __dockPlace tMessageBox, tLeft, tBoxTop, tWellRight, tBottom
+         __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
+      end if
+      put tBoxDividerTop - kDockGap into tWellBottom
+   else
+      __closeDivider kDockMessageDividerStack
    end if
 
    put tLeft, tTop, tWellRight, tWellBottom into sWellRect
@@ -769,6 +825,54 @@ end __layout
 ################################################################################
 # Divider between the Project Browser and the inspector
 ################################################################################
+
+private command __drawBackMessageBox pMessageBox, pRight
+   local tRect
+   if not __isShowing(pMessageBox) or revIDEDockIsDetached(pMessageBox) then
+      exit __drawBackMessageBox
+   end if
+   if the right of stack pMessageBox > pRight then
+      put the rect of stack pMessageBox into tRect
+      put pRight into item 3 of tRect
+      set the rect of stack pMessageBox to tRect
+   end if
+   if there is a stack kDockMessageDividerStack and the mode of stack kDockMessageDividerStack is not 0 \
+         and the right of stack kDockMessageDividerStack > pRight then
+      put the rect of stack kDockMessageDividerStack into tRect
+      put pRight into item 3 of tRect
+      set the rect of stack kDockMessageDividerStack to tRect
+   end if
+end __drawBackMessageBox
+
+# The width the user has given the column by dragging its divider, or the
+# default if they have not.
+private function __columnWanted
+   if sColumnWanted is empty then
+      put revIDEGetPreference(kDockColumnPreference) into sColumnWanted
+      if sColumnWanted is not a number or sColumnWanted < kDockRightWidth then
+         put kDockRightWidth into sColumnWanted
+      end if
+   end if
+   return sColumnWanted
+end __columnWanted
+
+# The height for the Message Box: what the user has dragged it to, or the
+# height it has, within what the screen allows.
+private function __messageHeight pCurrent, pAvailable
+   if sMessageWanted is empty then
+      put revIDEGetPreference(kDockMessagePreference) into sMessageWanted
+      if sMessageWanted is not a number then put 0 into sMessageWanted
+   end if
+   local tHeight
+   put pCurrent into tHeight
+   if sMessageWanted > 0 then
+      put sMessageWanted into tHeight
+      put min(tHeight, round(pAvailable * 0.7)) into tHeight
+   else
+      put min(tHeight, round(pAvailable * 0.35)) into tHeight
+   end if
+   return max(tHeight, kDockMinMessageHeight)
+end __messageHeight
 
 # Where the user has put the divider, as a fraction of the column's height.
 private function __dividerFraction
@@ -812,54 +916,56 @@ private command __dockPlaceInspector pInspector, pLeft, pTop, pRight, pBottom
    end if
 end __dockPlaceInspector
 
-private command __placeDivider pLeft, pTop, pRight, pBottom
+private command __placeDivider pLeft, pTop, pRight, pBottom, pStack
    local tRect
-   if there is not a stack kDockDividerStack then
+   if pStack is empty then put kDockDividerStack into pStack
+   if there is not a stack pStack then
       __lockMessages
       reset the templateStack
-      create invisible stack kDockDividerStack
+      create invisible stack pStack
       reset the templateStack
-      set the mainStack of stack kDockDividerStack to the short name of me
-      set the decorations of stack kDockDividerStack to empty
-      set the resizable of stack kDockDividerStack to false
-      set the script of stack kDockDividerStack to __dividerScript()
+      set the mainStack of stack pStack to the short name of me
+      set the decorations of stack pStack to empty
+      set the resizable of stack pStack to false
+      set the script of stack pStack to __dividerScript(pStack)
       # Creating a stack opens it as an ordinary (toplevel) window. Close
       # it so that it can be opened as a palette below: in a toplevel
       # window the pointer tool would swallow the clicks.
-      close stack kDockDividerStack
-      set the visible of stack kDockDividerStack to true
+      close stack pStack
+      set the visible of stack pStack to true
       __unlockMessages
    end if
    # Only when it has changed: setting a stack's colour is slow (about 50
    # milliseconds), and this runs for every step of a drag.
-   if the backgroundColor of stack kDockDividerStack is not __dividerColor() then
-      set the backgroundColor of stack kDockDividerStack to __dividerColor()
+   if the backgroundColor of stack pStack is not __dividerColor() then
+      set the backgroundColor of stack pStack to __dividerColor()
    end if
    
    put pLeft, pTop, pRight, pBottom into tRect
-   if the rect of stack kDockDividerStack is not tRect then
-      set the rect of stack kDockDividerStack to tRect
+   if the rect of stack pStack is not tRect then
+      set the rect of stack pStack to tRect
    end if
-   if the mode of stack kDockDividerStack is not 4 then
+   if the mode of stack pStack is not 4 then
       # A palette, like the panes on either side of it. (It must not be
       # an ordinary toplevel window, where the pointer tool would swallow
       # its clicks.)
       __lockMessages
-      if the mode of stack kDockDividerStack is not 0 then
-         close stack kDockDividerStack
+      if the mode of stack pStack is not 0 then
+         close stack pStack
       end if
-      palette stack kDockDividerStack
+      palette stack pStack
       __unlockMessages
    end if
-   if not the visible of stack kDockDividerStack then
-      show stack kDockDividerStack
+   if not the visible of stack pStack then
+      show stack pStack
    end if
 end __placeDivider
 
-private command __closeDivider
-   if there is a stack kDockDividerStack and the mode of stack kDockDividerStack is not 0 then
+private command __closeDivider pStack
+   if pStack is empty then put kDockDividerStack into pStack
+   if there is a stack pStack and the mode of stack pStack is not 0 then
       __lockMessages
-      close stack kDockDividerStack
+      close stack pStack
       __unlockMessages
    end if
 end __closeDivider
@@ -871,9 +977,13 @@ private function __dividerColor
    return "170,170,170"
 end __dividerColor
 
-private function __dividerScript
+private function __dividerScript pStack
+   local tWhich
+   put "panes" into tWhich
+   if pStack is kDockColumnDividerStack then put "column" into tWhich
+   if pStack is kDockMessageDividerStack then put "message" into tWhich
    return "on mouseDown" & return & \
-         "   revIDEDockDividerDrag" & return & \
+         "   revIDEDockDividerDrag" && quote & tWhich & quote & return & \
          "end mouseDown" & return & return & \
          "on mouseEnter" & return & \
          "   lock cursor" & return & \
@@ -889,7 +999,12 @@ Sent by the divider when it is pressed. Follows the mouse until the button
 is let go, moving the boundary between the Project Browser and the
 inspector, then remembers where it was left.
 */
-command revIDEDockDividerDrag
+command revIDEDockDividerDrag pWhich
+   if pWhich is "column" or pWhich is "message" then
+      __dragEdge pWhich
+      exit revIDEDockDividerDrag
+   end if
+   
    local tMenuBar, tScreen, tTop, tBottom, tY, tFraction
    put revIDEPaletteToStackName("menubar") into tMenuBar
    put revIDEStackScreenRect(tMenuBar, true) into tScreen
@@ -916,6 +1031,66 @@ command revIDEDockDividerDrag
    unlock cursor
    revIDESetPreference kDockDividerPreference, sDividerFraction
 end revIDEDockDividerDrag
+
+# Follows the mouse while the column's divider (pWhich is "column") or the
+# Message Box's (pWhich is "message") is dragged, then remembers the size.
+private command __dragEdge pWhich
+   local tScreen, tSize
+   put revIDEStackScreenRect(revIDEPaletteToStackName("menubar"), true) into tScreen
+   
+   # The panes are resized as the mouse moves. (Having only the divider
+   # follow the mouse, with the panes catching up when it paused, was
+   # tried: quicker, but the gap it left open looked worse.)
+   repeat while the mouse is down
+      if pWhich is "column" then
+         put item 3 of tScreen - item 1 of the screenMouseLoc - (kDockDividerHeight div 2) into tSize
+      else
+         put item 4 of tScreen - item 2 of the screenMouseLoc - (kDockDividerHeight div 2) into tSize
+      end if
+      revIDEDockSetSize pWhich, tSize, false
+      wait 1 milliseconds with messages
+   end repeat
+   
+   unlock cursor
+   if pWhich is "column" then
+      revIDESetPreference kDockColumnPreference, sColumnWanted
+   else
+      revIDESetPreference kDockMessagePreference, sMessageWanted
+   end if
+end __dragEdge
+
+/**
+Sets the width of the column of panes or the height of the Message Box,
+as dragging their dividers does.
+
+pWhich: "column" or "message".
+pSize: the width or height in pixels. The layout keeps it within what the
+panes need and the screen allows.
+pRemember (optional): false to leave the preference as it is.
+*/
+command revIDEDockSetSize pWhich, pSize, pRemember
+   if pSize is not a number then exit revIDEDockSetSize
+   put round(pSize) into pSize
+   if pWhich is "column" then
+      put max(kDockRightWidth, pSize) into pSize
+      if pSize is not sColumnWanted then
+         put pSize into sColumnWanted
+         revIDEDockLayout
+      end if
+      if pRemember is not false then
+         revIDESetPreference kDockColumnPreference, sColumnWanted
+      end if
+   else if pWhich is "message" then
+      put max(kDockMinMessageHeight, pSize) into pSize
+      if pSize is not sMessageWanted then
+         put pSize into sMessageWanted
+         revIDEDockLayout
+      end if
+      if pRemember is not false then
+         revIDESetPreference kDockMessagePreference, sMessageWanted
+      end if
+   end if
+end revIDEDockSetSize
 
 # Moves the divider to a fraction of the column's height (for scripts and
 # tests; dragging does the same).
