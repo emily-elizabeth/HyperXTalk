@@ -2100,11 +2100,12 @@ private function __ideStackFileIsPartOfIDE pStackName
    return false
 end __ideStackFileIsPartOfIDE
 
-private function __ideRemoveIDEStackNamesFromList pStackNames
+private function __ideRemoveIDEStackNamesFromList pStackNames, pByNameOnly
    local tFiltered
    repeat for each line tName in pStackNames
       if revIDEStackNameIsIDEStack(tName) then next repeat
-      if __ideStackFileIsPartOfIDE(tName) then next repeat
+      if __ideStackIsAutoCompletePopup(tName) then next repeat
+      if pByNameOnly is not true and __ideStackFileIsPartOfIDE(tName) then next repeat
       if tFiltered is empty then
          put tName into tFiltered
       else
@@ -2114,7 +2115,10 @@ private function __ideRemoveIDEStackNamesFromList pStackNames
    return tFiltered
 end __ideRemoveIDEStackNamesFromList
 
-private function __ideFilterStackNameListWithPreference pStackNames
+# pByNameOnly: true to leave out only the stacks whose names mark them as
+# the IDE's, as this always did. Otherwise stacks are also left out by where
+# their file is: see __ideStackFileIsPartOfIDE.
+private function __ideFilterStackNameListWithPreference pStackNames, pByNameOnly
    # Are IDE stacks required
    local tShowIDEStacks
    put revIDEGetPreference("cShowRevolutionStacks") into tShowIDEStacks
@@ -2123,8 +2127,28 @@ private function __ideFilterStackNameListWithPreference pStackNames
       return pStackNames
    end if
    
-   return __ideRemoveIDEStackNamesFromList(pStackNames)
+   return __ideRemoveIDEStackNamesFromList(pStackNames, pByNameOnly)
 end __ideFilterStackNameListWithPreference
+
+/**
+Returns true if the named stack belongs to the IDE or to something installed
+alongside it (an extension, library or plugin), as opposed to being a stack
+the user is working on.
+*/
+function revIDEStackIsPartOfIDE pStackName
+   if __ideStackIsAutoCompletePopup(pStackName) then return true
+   return revIDEStackNameIsIDEStack(pStackName) or __ideStackFileIsPartOfIDE(pStackName)
+end revIDEStackIsPartOfIDE
+
+# The Script Editor's autocomplete popups are made at run time, so they have
+# no file to go by, and their names do not mark them as the IDE's. They are
+# recognised here by name, for the lists only. They must NOT be made IDE
+# stacks in the full sense (the _ideoverride property): the Script Editor
+# hides the IDE's palettes while it is in front, and the popup would then be
+# hidden the moment it appeared.
+private function __ideStackIsAutoCompletePopup pStackName
+   return pStackName begins with "ideAutoCompletePopup"
+end __ideStackIsAutoCompletePopup
 
 private function __ideRemoveIDEObjectIDsFromList pObjectList
    local tFiltered
@@ -2268,7 +2292,9 @@ returns (array): A numerically keyed (for ordering) array with property:value pa
 function revIDEStacksInUse
    # Get the list of frontscripts
    local tStacksInUse
-   put __ideFilterStackNameListWithPreference(the stacksInUse) into tStacksInUse
+   # By name only: the user's own libraries live in the libraries and
+   # extensions folders, and this section is where they are asked for.
+   put __ideFilterStackNameListWithPreference(the stacksInUse, true) into tStacksInUse
    
    # Create the list of properties to retrieve
    local tProperties
@@ -4784,13 +4810,7 @@ command revIDEOpenPalette pPaletteName
    switch pPaletteName
       case "message box"
          -- The message box needs to be brought to the front as it takes keyboard focus
-         if revIDEDockIsOn() then
-            # Docked layout: every pane is a modeless stack, like the
-            # toolbar and the Project Browser. The dock library says why.
-            modeless stack tStackName
-         else
-            palette stack tStackName
-         end if
+         palette stack tStackName
          go stack tStackName
          break
       case "standalone settings"
@@ -4808,7 +4828,13 @@ command revIDEOpenPalette pPaletteName
       case "plugin preferences"
       case "about"
          // HXT      case "resource center"
-         modeless stack tStackName
+         if pPaletteName is "project browser" and revIDEDockIsOn() then
+            # Docked layout: every pane is a palette, the Project Browser
+            # included. The dock library says why.
+            palette stack tStackName
+         else
+            modeless stack tStackName
+         end if
          break
       case "dictionary"
       case "guide"

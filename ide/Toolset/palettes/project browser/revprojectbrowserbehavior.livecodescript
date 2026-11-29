@@ -57,20 +57,29 @@ on preOpenStack
    # Navigation
    
    # Footer Actions
-   addFrameItem "alignLeft","footer", "action", "Align left", "object align left", "","alignControls", the long id of me, "left"
-   addFrameItem "alignTop","footer", "action", "Align top", "object align top", "","alignControls", the long id of me, "top"
-   addFrameItem "alignRight","footer", "action", "Align right", "object align right", "","alignControls", the long id of me, "right"
-   addFrameItem "alignBottom","footer", "action", "Align bottom", "object align bottom", "","alignControls", the long id of me, "bottom"
+   # The eleven align and distribute icons set how narrow the browser can
+   # be (over 400 pixels with all sixteen in one row at the medium bar
+   # size). In the docked layout the browser shares a narrow column with
+   # the inspector, so there they go in a second row of their own, above
+   # the others.
+   local tAlignRow
+   put "footer" into tAlignRow
+   if revIDEDockIsOn() then put "footer2" into tAlignRow
    
-   addFrameItem "centerX","footer", "action", "Center horizontally", "object align horizontal center", "","centerControls", the long id of me, "horizontal"
-   addFrameItem "centerY","footer", "action", "Center vertically", "object align vertical center", "","centerControls", the long id of me, "vertical"
+   addFrameItem "alignLeft",tAlignRow, "action", "Align left", "object align left", "","alignControls", the long id of me, "left"
+   addFrameItem "alignTop",tAlignRow, "action", "Align top", "object align top", "","alignControls", the long id of me, "top"
+   addFrameItem "alignRight",tAlignRow, "action", "Align right", "object align right", "","alignControls", the long id of me, "right"
+   addFrameItem "alignBottom",tAlignRow, "action", "Align bottom", "object align bottom", "","alignControls", the long id of me, "bottom"
    
-   addFrameItem "equalizeWidth","footer", "action", "Equalize width", "object justify horizontal", "","equalizeControls", the long id of me, "width"
-   addFrameItem "equalizeHeight","footer", "action", "Equalize height", "object justify vertical", "","equalizeControls", the long id of me, "height"
-   addFrameItem "equalizeRect","footer", "action", "Equalize rect", "object justify both", "","equalizeControls", the long id of me, "rect"
+   addFrameItem "centerX",tAlignRow, "action", "Center horizontally", "object align horizontal center", "","centerControls", the long id of me, "horizontal"
+   addFrameItem "centerY",tAlignRow, "action", "Center vertically", "object align vertical center", "","centerControls", the long id of me, "vertical"
    
-   addFrameItem "distributeVertically","footer", "action", "Layout vertically", "resize vertical", "","distributeControls", the long id of me, "vertical"
-   addFrameItem "distributeHorizontally","footer", "action", "Layout horizontally", "resize horizontal", "","distributeControls", the long id of me, "horizontal"
+   addFrameItem "equalizeWidth",tAlignRow, "action", "Equalize width", "object justify horizontal", "","equalizeControls", the long id of me, "width"
+   addFrameItem "equalizeHeight",tAlignRow, "action", "Equalize height", "object justify vertical", "","equalizeControls", the long id of me, "height"
+   addFrameItem "equalizeRect",tAlignRow, "action", "Equalize rect", "object justify both", "","equalizeControls", the long id of me, "rect"
+   
+   addFrameItem "distributeVertically",tAlignRow, "action", "Layout vertically", "resize vertical", "","distributeControls", the long id of me, "vertical"
+   addFrameItem "distributeHorizontally",tAlignRow, "action", "Layout horizontally", "resize horizontal", "","distributeControls", the long id of me, "horizontal"
    
    addFrameItem "newControl","footer", "action", "New control", "file alt", "","newControls", the long id of me
    addFrameItem "groupControl","footer", "action", "Group controls", "folder open alt", "","groupControls", the long id of me
@@ -283,6 +292,18 @@ on ideNewControl pTarget
       exit ideNewControl
    end if
    
+   # A control on a stack that is not listed (the Script Editor's
+   # autocomplete popups are built as the user types, for one) has no place
+   # in the list: trying to open out its card would fail.
+   local tOwnerStack
+   put revIDEStackOfObject(pTarget) into tOwnerStack
+   if tOwnerStack is empty or not exists(tOwnerStack) then
+      exit ideNewControl
+   end if
+   if getRow(the long id of tOwnerStack) is empty then
+      exit ideNewControl
+   end if
+   
    # Open out the card (and any groups) the new control is in, so that it
    # is listed straight away. Opening a collapsed card lists everything on
    # it, the new control included, so only add the control by hand if that
@@ -357,8 +378,36 @@ on ideDestroyStack pTarget
 end ideDestroyStack
 
 on ideResumeStack pTarget
+   refreshScriptSectionsIfChanged
    ideSelectedObjectChanged
 end ideResumeStack
+
+local sScriptSectionsSignature
+
+# What the Front Scripts, Back Scripts and Stacks in use sections are built
+# from. Nothing tells the IDE when a script is inserted into the front or
+# back, or a stack is put in use, so the sections went on showing what was
+# there when the list was last built.
+private function scriptSectionsSignature
+   return the frontScripts & return & "--" & return & the backScripts & return & "--" & return & the stacksInUse
+end scriptSectionsSignature
+
+# Rebuilds the list if any of those has changed and its section is showing.
+# Called when one of the user's stacks comes to the front, which is where
+# they land after running whatever made the change.
+command refreshScriptSectionsIfChanged
+   local tSections, tSignature
+   put revIDEGetPreference("pb_sections") into tSections
+   if "Front Scripts" is not among the items of tSections \
+         and "Back Scripts" is not among the items of tSections \
+         and "Stacks in use" is not among the items of tSections then
+      exit refreshScriptSectionsIfChanged
+   end if
+   
+   put scriptSectionsSignature() into tSignature
+   if tSignature is sScriptSectionsSignature then exit refreshScriptSectionsIfChanged
+   buildProjectView true
+end refreshScriptSectionsIfChanged
 
 on ideNameChanged pOldName, pNewName, pTarget
    # if the target is a stack, we need to deal with the name change
@@ -603,6 +652,7 @@ command buildProjectView pRememberExpansion
       put revIDEStacksInUse() into tLibraryStacks
    end if
    
+   put scriptSectionsSignature() into sScriptSectionsSignature
    put itemise(tStacks,tFrontScripts,tBackScripts,tLibraryStacks) into sDisplayArray
    put topLevelRows(sDisplayArray["objects"]) into tVisibleRows
    put tVisibleRows into sDisplayArray["visible object keys"]
@@ -647,6 +697,12 @@ private command discloseNewStacks pOldStacksA
       if sDisplayArray["objects"][tKey]["type"] is not "stack" then next repeat
       put sDisplayArray["objects"][tKey]["long id"] into tStack
       if tStack is empty or pOldStacksA[tStack] then next repeat
+      # Only the user's own stacks. With "Show IDE Stacks In Lists" on
+      # there are hundreds of the IDE's, and opening every one of them
+      # out took half a minute.
+      if exists(tStack) then
+         if revIDEStackIsPartOfIDE(the short name of tStack) then next repeat
+      end if
       put tStack & return after tStacks
    end repeat
    
@@ -807,10 +863,13 @@ command showObjects pObject
       ## Expand if necessary
       put sDisplayArray["visible object keys"] into tVisibleRows
       put getRow(tObject) into tRow
+      # An owner that is not listed cannot be opened out.
+      if tRow is empty then next repeat
       if sDisplayArray["objects"][tRow]["expanded"] is not true then
+         put itemOffset(tRow, tVisibleRows) into tVisibleRowNumber
+         if tVisibleRowNumber is 0 then next repeat
          put false into  sDisplayArray["objects"][tRow]["expanded"] 
          addChildren tObject, tRow
-         put itemOffset(tRow, tVisibleRows) into tVisibleRowNumber
          dispatch "TreeToggleRow" to group "objectList" with sDisplayArray, tVisibleRowNumber, 0, true 
       end if
    end repeat

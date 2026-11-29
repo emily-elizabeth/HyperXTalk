@@ -107,13 +107,7 @@ on ideInspectObjects pObjects
    # Docked layout: put the inspector in its pane before it is shown, or
    # a new one appears mid-screen for a moment and then jumps.
    revIDEDockPlaceBeforeShowing tTargetInspector
-   if revIDEDockIsOn() and revIDEDockManages(tTargetInspector) then
-      # Docked layout: every pane is a modeless stack, like the toolbar
-      # and the Project Browser. The dock library says why.
-      modeless stack tTargetInspector
-   else
-      palette stack tTargetInspector
-   end if
+   palette stack tTargetInspector
    unlock messages
    set the cSelectedObjects of stack tTargetInspector to tSelectedObjects
    # Docked layout: put the inspector in its pane, and again once it has

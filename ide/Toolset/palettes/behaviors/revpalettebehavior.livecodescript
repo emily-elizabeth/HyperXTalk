@@ -278,6 +278,7 @@ on generateFrame
    local tHeaderActionDataA, tHeaderActionCount
    local tHeaderNavDataA, tHeaderNavCount
    local tFooterActionDataA, tFooterActionCount, tHeaderPreferenceCount
+   local tFooter2ActionDataA, tFooter2ActionCount
    put false into tPreferences
    put false into tNavigation
    put false into tHeaderAction
@@ -323,6 +324,11 @@ on generateFrame
             else if tNavItem["location"] is "footer" then
                add 1 to tFooterActionCount
                put tDataA into tFooterActionDataA[tFooterActionCount]
+            else if tNavItem["location"] is "footer2" then
+               # A second row of footer actions, above the first: for a
+               # palette too narrow to take them all in one row.
+               add 1 to tFooter2ActionCount
+               put tDataA into tFooter2ActionDataA[tFooter2ActionCount]
             end if
             break
       end switch
@@ -371,6 +377,22 @@ on generateFrame
    else
       if there is a widget "footer_background" of group "background" of me then 
          delete widget "footer_background" of group "background" of me 
+      end if
+   end if
+   
+   if tFooter2ActionCount is not 0 then
+      if there is not a widget "footer2_background" of group "background" of me then 
+         create widget "footer2_background" as "com.livecode.widget.paletteActions" in group "background" of me
+      end if
+      set the isHeader of widget "footer2_background" of group "background" of me to false
+      set the actionData of widget "footer2_background" of group "background" of me to tFooter2ActionDataA
+      set the navData of widget "footer2_background" of group "background" of me to empty
+      set the hiliteColor of widget "footer2_background" of group "background" of me to hxtNavHoverColor()
+      set the borderColor of widget "footer2_background" of group "background" of me to "178,178,178"
+      set the backgroundColor of widget "footer2_background" of group "background" of me to revIDEColor("palette_background")
+   else
+      if there is a widget "footer2_background" of group "background" of me then 
+         delete widget "footer2_background" of group "background" of me 
       end if
    end if
    
@@ -489,7 +511,21 @@ on layoutFrame pForceRecalculate
       end if
       if there is a widget "footer_background" of group "background" of me then 
          set the height of widget "footer_background" of group "background" of me to BAR_HEIGHT
+         # The widget works out its minimum width from its height, but
+         # not until it is next drawn, so straight after a change of
+         # height it still reports the width for the old one. Giving it
+         # its actions again makes it work the width out now.
+         set the actionData of widget "footer_background" of group "background" of me to the actionData of widget "footer_background" of group "background" of me
          put the minWidth of widget "footer_background" of group "background" of me into tFooterWidth 
+      end if
+      if there is a widget "footer2_background" of group "background" of me then 
+         set the height of widget "footer2_background" of group "background" of me to BAR_HEIGHT
+         # The widget works out its minimum width from its height, but
+         # not until it is next drawn, so straight after a change of
+         # height it still reports the width for the old one. Giving it
+         # its actions again makes it work the width out now.
+         set the actionData of widget "footer2_background" of group "background" of me to the actionData of widget "footer2_background" of group "background" of me
+         put max(tFooterWidth, the minWidth of widget "footer2_background" of group "background" of me) into tFooterWidth 
       end if
       
       local tMinWidth
@@ -511,6 +547,14 @@ on layoutFrame pForceRecalculate
    if there is a widget "footer_background" of group "background" of me then
       set the width of widget "footer_background" of group "background" of me to the width of me
       set the bottomleft of widget "footer_background" of group "background" of me to 0,the height of me
+   end if
+   if there is a widget "footer2_background" of group "background" of me then
+      set the width of widget "footer2_background" of group "background" of me to the width of me
+      if there is a widget "footer_background" of group "background" of me then
+         set the bottomleft of widget "footer2_background" of group "background" of me to 0,the top of widget "footer_background" of group "background" of me
+      else
+         set the bottomleft of widget "footer2_background" of group "background" of me to 0,the height of me
+      end if
    end if
    unlock messages
    if pForceRecalculate then
@@ -637,6 +681,10 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
          set the backgroundColor of widget "footer_background" of group "background" of me to tBgColor
          set the hiliteColor of widget "footer_background" of group "background" of me to hxtNavHoverColor()
       end if
+      if there is a widget "footer2_background" of group "background" of me then
+         set the backgroundColor of widget "footer2_background" of group "background" of me to tBgColor
+         set the hiliteColor of widget "footer2_background" of group "background" of me to hxtNavHoverColor()
+      end if
    end if
    
    pass systemAppearanceChanged
@@ -742,13 +790,7 @@ getProp contentRect
    
    put barHeight(revIDEGetPreference("revPaletteFrameSize")) into tBarSize
    
-   put the height of me into tBottom
-   repeat for each element tElement in sData
-      if tElement["location"] is "footer" then
-         put the height of me - tBarSize into tBottom
-         exit repeat
-      end if
-   end repeat
+   put the height of me - __footerRows() * tBarSize into tBottom
    unlock messages
    
    return 0,tBarSize,the width of me,tBottom
@@ -770,16 +812,23 @@ getProp footerHeight
    local tBarSize, tHeight
    put barHeight(revIDEGetPreference("revPaletteFrameSize")) into tBarSize
    
-   put 0 into tHeight
-   repeat for each element tElement in sData
-      if tElement["location"] is "footer" then
-         put tBarSize into tHeight
-         exit repeat
-      end if
-   end repeat
+   put __footerRows() * tBarSize into tHeight
    
    return tHeight
 end footerHeight
+
+# How many rows of footer actions the palette has: none, one, or two if it
+# also has items in the "footer2" location.
+private function __footerRows
+   local tFirst, tSecond
+   put 0 into tFirst
+   put 0 into tSecond
+   repeat for each element tElement in sData
+      if tElement["location"] is "footer" then put 1 into tFirst
+      if tElement["location"] is "footer2" then put 1 into tSecond
+   end repeat
+   return tFirst + tSecond
+end __footerRows
 
 -- HXT: the paletteActions widget paints a hovered tab label or action icon
 -- with its hiliteColor. The edition colour is a pale green that is almost

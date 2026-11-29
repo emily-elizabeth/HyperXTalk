@@ -2180,13 +2180,20 @@ on revSEDelayTogglePalettes pShow
       end repeat
       
       delete variable sHiddenPalettes
+      
+      # Docked layout: the panes are back, so lay them out again (the
+      # divider between them, and the area left for the user's stacks).
+      revIDEDockLayout
    else
       if the mode of stack "revErrorDisplay" is not 0 and revIDEGetPreference("cSEHideErrors") then
          hide stack "revErrorDisplay"
          put empty into sHiddenPalettes["revErrorDisplay"]
       end if
       
-      if the cSEHidePalettes of stack "revPreferences" then
+      # Docked layout: the panes fill the edges of the screen and would sit
+      # on top of the Script Editor, so they always make way for it, as if
+      # both of these preferences were ticked.
+      if the cSEHidePalettes of stack "revPreferences" or revIDEDockIsOn() then
          local tOpenStacks
          put the openStacks into tOpenStacks
          repeat for each line tStackName in tOpenStacks
@@ -2215,7 +2222,7 @@ on revSEDelayTogglePalettes pShow
          end repeat
       end if
       -- must be after the others
-      if the mode of stack "Message Box" is not 0 and revIDEGetPreference("cSEHideMessageBox") then
+      if the mode of stack "Message Box" is not 0 and (revIDEGetPreference("cSEHideMessageBox") or revIDEDockIsOn()) then
          hide stack "Message Box"
          put empty into sHiddenPalettes["Message Box"]
       end if
