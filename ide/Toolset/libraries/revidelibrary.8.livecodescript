@@ -2303,29 +2303,6 @@ command revIDEApplyAppearancePreference
    end try
 end revIDEApplyAppearancePreference
 
-
-function revIDEGetPreferenceOfSet pSetName, pPreferenceName
-   local tProps
-   put the customproperties[pSetName] of stack "revpreferences" into tProps
-   return tProps[pPreferenceName]
-end revIDEGetPreferenceOfSet
-
-function revIDEPreferences
-   return the customproperties of stack "revpreferences"
-end revIDEPreferences
-
-function revIDEPreferenceNames
-   local tPreferenceNames
-   repeat for each key tKey in (the customproperties of stack "revpreferences")
-      if tPreferenceNames is empty then
-         put tKey into tPreferenceNames
-      else
-         put return & tKey after tPreferenceNames
-      end if
-   end repeat
-   return tPreferenceNames
-end revIDEPreferenceNames
-
 /*
 The IDE has a repository of icon images which are used for ui elements in the IDE. The revIDEIconID function converts a "name-size" tag into a LiveCode ID suitable for direct use.
 

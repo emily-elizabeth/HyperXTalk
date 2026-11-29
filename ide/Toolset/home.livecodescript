@@ -2,8 +2,8 @@
 constant kImportantTextColor = "#569e54"
 
 on startup
-//     revSetTestEnvironment($TRAVIS is true)
-
+   //     revSetTestEnvironment($TRAVIS is true)
+   
    -- MW-2011-03-13: Make sure the externals are empty on startup
    set the externals of me to empty
    
@@ -333,7 +333,7 @@ private command revInternal__SetupPaths
          local tOldFolder
          put the folder into tOldFolder
          set the folder to "~"
-
+         
          // HTX
          --         put the folder & slash & ".hyperxtalk/hyperxtalk/enterprise/preferences" into sOldPreferencesPath
          --         if there is no folder sOldPreferencesPath then
@@ -381,13 +381,13 @@ private command revInternal__SetupPaths
          --         if there is no folder sOldPreferencesPath then
          --            put specialFolderPath(0x001a) & "/Runtime Revolution/Revolution Media/Preferences" into sOldPreferencesPath
          --         end if
-
+         
          put specialFolderPath(0x001a) & "/HyperXTalk/Preferences" into sPreferencesPath
          -- We put everything else in the 'Local' AppData folder.
          put specialFolderPath(0x001c) & "/HyperXTalk/Cache" into sCachePath
          put specialFolderPath(0x001c) & "/HyperXTalk/Crash Logs" into sCrashLogPath
          put specialFolderPath(0x001c) & "/HyperXTalk/Documentation Cache" into sUserDocsPath
-
+         
          -- MW-2013-06-13: Adjust the engine path for Windows
          put item 1 to -2 of tEnginePath into tEnginePath
          break
@@ -432,35 +432,35 @@ private command revInternal__SetupPaths
 end revInternal__SetupPaths
 
 command revInternal__SetupCustomizationPath
-  revInternal__Log "Enter", "Customization Path Setup"
-  
-  # If there is a customization path set in the preferences, and it exists, then use it, otherwise
-  # revert to old behavior.
-  local tUserCustomizationPath
-	put revIDEGetPreference ("cCustomizationPath") into tUserCustomizationPath
-  if tUserCustomizationPath is not empty then
-    put tUserCustomizationPath into sCustomizationPath
-  else
-    switch the platform
-    case "Linux"
-      local tOldFolder
-      put the folder into tOldFolder
-      set the folder to "~"
-      put the folder & slash & "hyperxtalk_customization" into sCustomizationPath
-      set the folder to tOldFolder
-      break
-    case "Win32"
-      put specialFolderPath(0x0005) & "/HyperXTalk" into sCustomizationPath
-      break
-    case "MacOS"
-      put specialFolderPath("docs") & "/HyperXTalk" into sCustomizationPath
-      break
-    end switch
-    
-    revInternal__Log "Message", "Customization Path = " & sCustomizationPath
-  end if
-  
-  revInternal__Log "Leave", "Customization Path Setup"
+   revInternal__Log "Enter", "Customization Path Setup"
+   
+   # If there is a customization path set in the preferences, and it exists, then use it, otherwise
+   # revert to old behavior.
+   local tUserCustomizationPath
+   put revIDEGetPreference ("cCustomizationPath") into tUserCustomizationPath
+   if tUserCustomizationPath is not empty then
+      put tUserCustomizationPath into sCustomizationPath
+   else
+      switch the platform
+         case "Linux"
+            local tOldFolder
+            put the folder into tOldFolder
+            set the folder to "~"
+            put the folder & slash & "hyperxtalk_customization" into sCustomizationPath
+            set the folder to tOldFolder
+            break
+         case "Win32"
+            put specialFolderPath(0x0005) & "/HyperXTalk" into sCustomizationPath
+            break
+         case "MacOS"
+            put specialFolderPath("docs") & "/HyperXTalk" into sCustomizationPath
+            break
+      end switch
+      
+      revInternal__Log "Message", "Customization Path = " & sCustomizationPath
+   end if
+   
+   revInternal__Log "Leave", "Customization Path Setup"
 end revInternal__SetupCustomizationPath
 
 function revInternal__StackFiles
@@ -474,7 +474,7 @@ function revInternal__StackFiles
    end repeat
    
    put return & revEnvironmentToolsetPath() & slash & "libraries" after tFolders
-
+   
    -- Bootstrap fix: in installed mode the dev-only repo scan (below) is skipped,
    -- so extension-utils.livecodescript never lands in the stackFiles list.
    -- revInternal__LoadLibrary relies on "there is a stack pFullPath" which only
@@ -490,7 +490,7 @@ function revInternal__StackFiles
          put return & tExtUtilsDir after tFolders
       end if
    end if
-
+   
    if not revEnvironmentIsInstalled() then
       put return & revEnvironmentRepositoryPath() & slash & "ide-support" after tFolders
       
@@ -529,7 +529,7 @@ function revInternal__StackFiles
    local tStackFiles, tStackName
    local tStackFilesA, tIDEVersion
    set the itemdel to "."
-
+   
    -- HyperXTalk: this fork ships its own versioned IDE files (revCore.8,
    -- revmessagebox.8, revscripteditor.8, revstandalonesettings.8 and
    -- revidelibrary.8) and doesn't track upstream LiveCode library
@@ -590,7 +590,8 @@ end revInternal__StackFiles
 private command revInternal__SetupPreferences
    revInternal__Log "Enter", "Preferences Setup"
    
-   local tLegacyPreferencesStackFile, tLegacyEnterprisePreferencesStackFile
+   local tLegacyPreferencesStackFile # "revpreferences.rev"
+   local tLegacyEnterprisePreferencesStackFile # "reventerprise.rev"
    put sOldPreferencesPath & "/revpreferences.rev" into tLegacyPreferencesStackFile
    put sPreferencesPath & "/reventerprise.rev" into tLegacyEnterprisePreferencesStackFile
    
@@ -599,40 +600,28 @@ private command revInternal__SetupPreferences
    
    local tPreferencesStackFile7TxT
    put PrefsTxtFile(sPreferencesPath) into tPreferencesStackFile7TxT
-
-   local tIndex, tStackFiles
-   -- First check to see if we have a preferences stack file in the new location that
-   -- will not load.
--- TODO : What?
-#   if there is a file tPreferencesStackFile7 and there is no stack tPreferencesStackFile7 then
-#      revInternal__Log "Message", "Existing Preferences 7 Stack Corrupted"
-      
-#      put 1 into tIndex
-#      repeat while there is a file (tPreferencesStackFile7 & ".corrupt." & tIndex)
-#         add 1 to tIndex
-#      end repeat
-      
-#      revInternal__Log "Message", "Moving Broken Stack to '" & tPreferencesStackFile7 & "'"
-      
-#      rename file tPreferencesStackFile7 to (tPreferencesStackFile7 & ".corrupt." & tIndex)
-#   end if
    
-   if there is no file tPreferencesStackFile7 then
-	   -- Next check to see that if there is a preferences file in the old location, if there
-	   -- there is no preferences stackfile in the new location.
-	   if there is a file tLegacyPreferencesStackFile then
-		  revInternal__Log "Message", "Found legacy preferences file, copying to new location."
-		  put url ("binfile:" & tLegacyPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
-	   
-	   -- Next check to see if there is a preferences file in the new location under the name 'reventerprise'.
-		else if there is a file tLegacyEnterprisePreferencesStackFile then
-		  revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
-		  -- MM-2012-05-03: Fixed typo - changed tLegacyPreferencesStackFile to tLegacyEnterprisePreferencesStackFile
-		  put url ("binfile:" & tLegacyEnterprisePreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
-		end if -- legacy preferences stack check
+   local tIndex, tStackFiles
+   
+   --if there is no file tPreferencesStackFile7 then
+   # check for the JSON preferences file
+   if there is no file tPreferencesStackFile7TxT then
+      -- Next check to see that if there is a preferences file in the old location, if there
+      -- there is no preferences stackfile in the new location.
+      if there is a file tLegacyPreferencesStackFile then # look for revpreferences.rev
+         revInternal__Log "Message", "Found legacy preferences file, copying to new location."
+         put url ("binfile:" & tLegacyPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
+         	   
+         -- Next check to see if there is a preferences file in the new location under the name 'reventerprise'.
+      else if there is a file tLegacyEnterprisePreferencesStackFile then # look for reventerprise.rev
+         revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
+         -- MM-2012-05-03: Fixed typo - changed tLegacyPreferencesStackFile to tLegacyEnterprisePreferencesStackFile
+         put url ("binfile:" & tLegacyEnterprisePreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
+      end if -- legacy preferences stack check
    end if -- hyperxtalk preferences stack check
-
-   if there is no file tPreferencesStackFile7 then
+   
+   --if there is no file tPreferencesStackFile7 then
+   if there is no file tPreferencesStackFile7TxT then
       revInternal__Log "Message", "No Existing Preferences Stack Found"
       revInternal__Log "Message", "Copying template preferences to '" & tPreferencesStackFile7 & "'"
       
@@ -643,10 +632,10 @@ private command revInternal__SetupPreferences
       set the filename of stack "revpreferences" to tPreferencesStackFile7
       revInternal__ResetPreferences -- does a SavePreferences at the end
       unlock messages
-	else
-		# found an existing hyperxtalk7.rev preferences file
-		send "__revInternal_LoadPreferences" to me in 100 milliseconds
-	end if
+   else
+      # found an existing hyperxtalk7.rev preferences file
+      send "__revInternal_LoadPreferences" to me in 100 milliseconds
+   end if
    
    -- ensure the script of stack preferences is empty
    -- as setprops could be dangerous
@@ -683,12 +672,12 @@ private command revInternal__SetupFolders
 end revInternal__SetupFolders
 
 private command revInternal__SetupSplash
-	palette stack "revSplash"
+   palette stack "revSplash"
 end revInternal__SetupSplash
 
 local sPreferenceArrayCache
 
-command revInternal__ResetPreferences
+private command revInternal__ResetPreferences
    -- clear the preferences stack
    revIDESetPreference "customKeys", empty
    revIDESetPreference "customPropertySets", empty
@@ -860,8 +849,8 @@ command revInternal__ResetPreferences
    put "true" into tPropsArray["cShowAudioclips"]
    put "filtering" into tPropsArray["revHelpListMethod"]
    set the customProperties[""] of stack "revPreferences" to tPropsArray
-
-	put tPropsArray into sPreferenceArrayCache
+   
+   put tPropsArray into sPreferenceArrayCache
    delete variable tPropsArray
    
    -- cABDoubleClick
@@ -871,7 +860,7 @@ command revInternal__ResetPreferences
    put "Play" into tPropsArray["audioclips"]
    put "Go" into tPropsArray["cards"]
    set the customProperties["cABDoubleClick"] of stack "revPreferences" to tPropsArray
-put tPropsArray into sPreferenceArrayCache["cABDoubleClick"]
+   put tPropsArray into sPreferenceArrayCache["cABDoubleClick"]
    delete variable tPropsArray
    
    -- cABCommandDoubleClick
@@ -881,7 +870,7 @@ put tPropsArray into sPreferenceArrayCache["cABDoubleClick"]
    put "Edit Script" into tPropsArray["audioclips"]
    put "Edit Script" into tPropsArray["cards"]
    set the customProperties["cABCommandDoubleClick"] of stack "revPreferences" to tPropsArray
-put tPropsArray into sPreferenceArrayCache["cABCommandDoubleClick"]
+   put tPropsArray into sPreferenceArrayCache["cABCommandDoubleClick"]
    delete variable tPropsArray
    
    -- cABOptionDoubleClick
@@ -891,7 +880,7 @@ put tPropsArray into sPreferenceArrayCache["cABCommandDoubleClick"]
    put "Property Inspector" into tPropsArray["audioclips"]
    put "Property Inspector" into tPropsArray["cards"]
    set the customProperties["cABOptionDoubleClick"] of stack "revPreferences" to tPropsArray
-put tPropsArray into sPreferenceArrayCache["cABOptionDoubleClick"]
+   put tPropsArray into sPreferenceArrayCache["cABOptionDoubleClick"]
    delete variable tPropsArray
    
    __revInternal_SavePreferences
@@ -903,13 +892,13 @@ end revInternal__ResetPreferences
 --
 local sSavePreferencesMessage
 
-function PrefsTxtFile pPath
-	return pPath & "/" & toLower(kProductName) & ".txt"
+private function PrefsTxtFile pPath
+   return pPath & "/" & toLower(kProductName) & ".txt"
 end PrefsTxtFile
 
 command revInternal__SavePreferences
    cancel sSavePreferencesMessage
-   send "__revInternal_SavePreferences" to me in 30 seconds
+   send "__revInternal_SavePreferences" to me in 20 seconds
    put the result into sSavePreferencesMessage
 end revInternal__SavePreferences
 
@@ -920,43 +909,54 @@ command __revInternal_SavePreferences
       save stack "revPreferences" with format "7.0"
       local tJSON
       put serialize (sPreferenceArrayCache) into tJSON
-
-		if tJSON is not empty then
-      -- write tJSON out to a text file
-		local tPreferencesStackFileTxt
-		put PrefsTxtFile(revEnvironmentUserPreferencesPath()) into tPreferencesStackFileTxt
-			put tJSON into url ("file:" & tPreferencesStackFileTxt)
-		end if
+      
+      if tJSON is not empty then
+         -- write tJSON out to a text file
+         local tPreferencesStackFileTxt
+         put PrefsTxtFile(revEnvironmentUserPreferencesPath()) into tPreferencesStackFileTxt
+         put tJSON into url ("file:" & tPreferencesStackFileTxt)
+      end if
    catch tError
-	throw tError
+      throw tError
    end try
    unlock messages
 end __revInternal_SavePreferences
 
 /*
-	Load the JSON preferences file
-	Convert it to an internal array
+Load the JSON preferences file
+Convert it to an internal array
 */
 command __revInternal_LoadPreferences
-	local tJSON
-	local tPreferencesStackFileTxt
-	try
-		put PrefsTxtFile(revEnvironmentUserPreferencesPath()) into tPreferencesStackFileTxt
-		if there is a file tPreferencesStackFileTxt then
-			put url ("binfile:" & tPreferencesStackFileTxt) into tJSON
-			put JSONImport(tJSON) into sPreferenceArrayCache
-		else
-			# no JSON text file, just load the default preferences
-			revInternal__ResetPreferences -- does a SavePreferences at the end
-		end if
-
-	catch e
-		# JSONImport failed, just load the default preferences
-		revInternal__ResetPreferences -- does a SavePreferences at the end
-	end try
+   local tJSON
+   local tPreferencesJSON
+   try
+      put PrefsTxtFile(revEnvironmentUserPreferencesPath()) into tPreferencesJSON
+      if there is a file tPreferencesJSON then
+         put url ("file:" & tPreferencesJSON) into tJSON
+         put JSONImport(tJSON) into sPreferenceArrayCache
+         
+         local tPreferencesStackFile7
+         put revEnvironmentUserPreferencesPath() & "/" & toLower(kProductName) & "7.rev" into tPreferencesStackFile7
+         if there is no file tPreferencesStackFile7 then
+            if there is not a stack "revpreferences" then
+               create invisible stack "revpreferences"
+--set the customproperties of stack "revpreferences" to sPreferenceArrayCache
+            end if
+            set the filename of stack "revpreferences" to tPreferencesStackFile7
+            revInternal__SavePreferences
+         end if
+      else
+         # no JSON text file, just create one and load the default preferences
+         revInternal__ResetPreferences -- does a SavePreferences at the end
+      end if
+   catch e
+answer e
+      # JSONImport failed, just load the default preferences
+      revInternal__ResetPreferences -- does a SavePreferences at the end
+   end try
 end __revInternal_LoadPreferences
 
-function serialize pArray
+private function serialize pArray
    # convert pArray to a JSON object
    local tJSON
    put JSONExport(pArray) into tJSON
@@ -964,29 +964,29 @@ function serialize pArray
 end serialize
 
 private command revInternal__EnsureFolder pFolder
-  revInternal__Log "Enter", "Ensuring Folder '" & pFolder & "'"
-  
-  local tPath
-  local tComponent
-  
-  set the itemDelimiter to "/"
-  put item 1 of pFolder & "/" into tPath
-  repeat for each item tComponent in item 2 to -1 of pFolder
-    put tComponent & "/" after tPath
-    if there is no folder (char 1 to -2 of tPath) then
-      create folder char 1 to -2 of tPath
-      if the result is empty then
-        revInternal__Log "Message", "Creation of folder '" & char 1 to -2 of tPath & "' succeeded"
-      else
-        revInternal__Log "Message", "Creation of folder '" & char 1 to -2 of tPath & "' failed"
+   revInternal__Log "Enter", "Ensuring Folder '" & pFolder & "'"
+   
+   local tPath
+   local tComponent
+   
+   set the itemDelimiter to "/"
+   put item 1 of pFolder & "/" into tPath
+   repeat for each item tComponent in item 2 to -1 of pFolder
+      put tComponent & "/" after tPath
+      if there is no folder (char 1 to -2 of tPath) then
+         create folder char 1 to -2 of tPath
+         if the result is empty then
+            revInternal__Log "Message", "Creation of folder '" & char 1 to -2 of tPath & "' succeeded"
+         else
+            revInternal__Log "Message", "Creation of folder '" & char 1 to -2 of tPath & "' failed"
+         end if
       end if
-    end if
-  end repeat
-  
-  revInternal__Log "Leave", "Ensuring Folder '" & pFolder & "'"
+   end repeat
+   
+   revInternal__Log "Leave", "Ensuring Folder '" & pFolder & "'"
 end revInternal__EnsureFolder
 
-function revInternal__CheckFileAssociations 
+private function revInternal__CheckFileAssociations 
    local tEnginePath
    set the itemDelimiter to ":"
    put item 2 to -1 of the address into tEnginePath
@@ -1023,6 +1023,7 @@ function revInternal__CheckFileAssociations
    return false 
 end revInternal__CheckFileAssociations
 
+// never called?
 command revInternal__InstallFileAssociations 
    local tEnginePath
    set the itemDelimiter to ":"
@@ -1073,9 +1074,9 @@ end revInternal__LogToFile
 
 private command revInternal__LogToVariable pType, pMessage  
    if pType is "Error" then 
-	   repeat for each line tLine in pMessage
-    	  put tLine & return after sLog["Error"]
-	   end repeat
+      repeat for each line tLine in pMessage
+         put tLine & return after sLog["Error"]
+      end repeat
    end if
    
    if pType is not "Message" then
@@ -1151,7 +1152,7 @@ end revInternal__Log
 -- Internal Initialisation Functions
 --
 
-command revInternal__InitialiseSystem
+private command revInternal__InitialiseSystem
    local tSuccess
    
    revInternal__Log "Enter", "System Initialisation"
@@ -1201,7 +1202,7 @@ command revInternal__InitialiseSystem
    return tSuccess
 end revInternal__InitialiseSystem
 
-command revInternal__InitialiseGlobals
+private command revInternal__InitialiseGlobals
    revInternal__Log "Enter", "Globals Initialisation"
    
    global gREVDevelopment
@@ -1236,7 +1237,7 @@ private function revInternal__FilterHandlerList pList
    return tNewList
 end revInternal__FilterHandlerList
 
-command revInternal__InitialiseLibraries
+private command revInternal__InitialiseLibraries
    revInternal__Log "Enter", "Libraries Initialisation"
    	    	 	
    try 	 	
@@ -1249,21 +1250,21 @@ command revInternal__InitialiseLibraries
    
    local tLoadList
    put "revCommonLibrary" into tLoadList
-   put return & "revIDEDocumentationLibrary" after tLoadList
-   put return & "revMetadataLibrary" after tLoadList   
-   put return & "revSBLibrary" after tLoadList
-   put return & "revIDELibrary" after tLoadList
-   put return & "revidemessagehandlerlibrary" after tLoadList
-   put return & "revBackScriptLibrary" after tLoadList 
+   put cr & "revIDEDocumentationLibrary" after tLoadList
+   put cr & "revMetadataLibrary" after tLoadList   
+   put cr & "revSBLibrary" after tLoadList
+   put cr & "revIDELibrary" after tLoadList
+   put cr & "revidemessagehandlerlibrary" after tLoadList
+   put cr & "revBackScriptLibrary" after tLoadList 
    // HXT put return & "revDeployLibrary" after tLoadList
-   put return & "revDebuggerLibrary" after tLoadList 
-   put return & "revLibUrl" after tLoadList 
-   put return & "revPrintLibrary" after tLoadList 
-   put return & "revAnimationLibrary" after tLoadList 
-   put return & "revGeometryLibrary" after tLoadList 
-   put return & "revXMLRPCLibrary" after tLoadList 
-   put return & "revProfilesLibrary" after tLoadList 
-   put return & "revTableLibrary" after tLoadList 
+   put cr & "revDebuggerLibrary" after tLoadList 
+   put cr & "revLibUrl" after tLoadList 
+   put cr & "revPrintLibrary" after tLoadList 
+   put cr & "revAnimationLibrary" after tLoadList 
+   put cr & "revGeometryLibrary" after tLoadList 
+   put cr & "revXMLRPCLibrary" after tLoadList 
+   put cr & "revProfilesLibrary" after tLoadList 
+   put cr & "revTableLibrary" after tLoadList 
    // HXT put return & "revhtml5urllibrary" after tLoadList
    
    
@@ -1271,11 +1272,10 @@ command revInternal__InitialiseLibraries
       put cr & "autocomplete-pro" after tLoadList
    end if
    
-   put return & "ideAutoCompleteLibrary" after tLoadList
+   put cr & "ideAutoCompleteLibrary" after tLoadList
    if revEnvironmentEditionProperty("autocomplete") then
       put cr & "autocomplete" after tLoadList
    end if
-   
    
    local tBackList
    put "revidedeveloperextensionlibrary" into tBackList
@@ -1286,7 +1286,7 @@ command revInternal__InitialiseLibraries
    put return & "revsaveasemscriptenstandalone" after tBackList
    put return & "revOnlineLibrary" after tBackList
    */
-   put return & "revCore" after tBackList
+   put cr & "revCore" after tBackList
    
    # AL-2015-09-02: [[ Bug 15841 ]] Temporarily add project browser library to prevent preference errors
    put return & "revIDEProjectBrowserLibrary" after tBackList
@@ -1516,7 +1516,7 @@ private command revInternal__SetupStackFiles
    revInternal__Log "Leave", "Stack Files Setup"
 end revInternal__SetupStackFiles
 
-command revInternal__InitialiseDefaults
+private command revInternal__InitialiseDefaults
    revInternal__Log "Enter", "Defaults Initialisation"
    
    set the _ideoverride of stack "home" to true
@@ -1557,7 +1557,7 @@ command revInternal__InitialiseDefaults
    return true
 end revInternal__InitialiseDefaults
 
-command revInternal__InitialiseOptions
+private command revInternal__InitialiseOptions
    revInternal__Log "Enter", "Options Initialisation"
    
    set the selectGroupedControls to revIDEGetPreference ("cSelectGrouped")
@@ -1632,7 +1632,7 @@ command revInternal__InitialiseOptions
    return true
 end revInternal__InitialiseOptions
 
-command revInternal__InitialiseUserLibraries
+private command revInternal__InitialiseUserLibraries
    local tEnvironmentIcons, tUserIcons, tList
    
    revInternal__Log "Enter", "User Libraries Initialisation"
@@ -1655,11 +1655,11 @@ command revInternal__InitialiseUserLibraries
    return true
 end revInternal__InitialiseUserLibraries
 
-command revInternal__InitialiseScriptEditor
+private command revInternal__InitialiseScriptEditor
    revInternal__Log "Enter", "Script Editor Initialisation"
    
    set the behavior of stack revScriptEditorMain() to the long id of stack revIDEScriptEditorBehavior("utilities")
-
+   
    # IM-2016-03-01: [[ Bug 16244 ]] IDE stacks should always hide invisible objects
    set the showInvisibles of stack revScriptEditorMain() to false
    set the _ideoverride of stack revScriptEditorMain() to true
@@ -1669,19 +1669,19 @@ command revInternal__InitialiseScriptEditor
    return true
 end revInternal__InitialiseScriptEditor
 
-command revInternal__InitialiseErrors
-  revInternal__Log "Enter", "Errors Initialisation"
-  
-  # IM-2016-03-01: [[ Bug 16244 ]] IDE stacks should always hide invisible objects
-  set the showInvisibles of stack "revErrorDisplay" to false
-  set the _ideoverride of stack "revErrorDisplay" to true
+private command revInternal__InitialiseErrors
+   revInternal__Log "Enter", "Errors Initialisation"
    
-  revInternal__Log "Leave", "Errors Initialisation"
-  
-  return true
+   # IM-2016-03-01: [[ Bug 16244 ]] IDE stacks should always hide invisible objects
+   set the showInvisibles of stack "revErrorDisplay" to false
+   set the _ideoverride of stack "revErrorDisplay" to true
+   
+   revInternal__Log "Leave", "Errors Initialisation"
+   
+   return true
 end revInternal__InitialiseErrors
 
-command revInternal__InitialiseTools
+private command revInternal__InitialiseTools
    revInternal__Log "Enter", "Tools Initialisation"
    
    local tToolsStackName
@@ -1706,7 +1706,7 @@ command revInternal__InitialiseTools
    return true
 end revInternal__InitialiseTools
 
-command revInternal__InitialiseIcons
+private command revInternal__InitialiseIcons
    revInternal__Log "Enter", "Icons Initialisation"
    
    lock screen
@@ -1723,7 +1723,7 @@ command revInternal__InitialiseIcons
    return true
 end revInternal__InitialiseIcons
 
-command revInternal__InitialiseMenus
+private command revInternal__InitialiseMenus
    revInternal__Log "Enter", "Menus Initialisation"
    
    revInternal__Log "message", "Trying to get the platform"
@@ -1749,9 +1749,9 @@ command revInternal__InitialiseMenus
    local tWindowRect
    put line (the screen of stack tMenuBar) of the working screenRects into tWindowRect
    if tWindowRect is not empty then
-	   if tToolsRight < 100 then put tToolsRight + 5 into item 1 of tWindowRect
-	   put the bottom of stack tMenuBar + 5 into item 2 of tWindowRect
-	   set the windowBoundingRect to tWindowRect
+      if tToolsRight < 100 then put tToolsRight + 5 into item 1 of tWindowRect
+      put the bottom of stack tMenuBar + 5 into item 2 of tWindowRect
+      set the windowBoundingRect to tWindowRect
    end if
    
    # IM-2016-03-01: [[ Bug 16244 ]] IDE stacks should always hide invisible objects
@@ -1767,7 +1767,7 @@ command revInternal__InitialiseMenus
    return true
 end revInternal__InitialiseMenus
 
-command revInternal__InitialiseProjectBrowser
+private command revInternal__InitialiseProjectBrowser
    revInternal__Log "Enter", "Project Browser Initialisation"
    
    if revIDEGetPreference ("cAppOverview") and there is a stack "revApplicationOverview" then
@@ -1787,7 +1787,7 @@ command revInternal__InitialiseProjectBrowser
    return true
 end revInternal__InitialiseProjectBrowser
 
-command revInternal__InitialiseMessageBox
+private command revInternal__InitialiseMessageBox
    revInternal__Log "Enter", "Message Box Initialisation"
    
    if the platform is among the items of "MacOS,Win32" then
@@ -1802,7 +1802,7 @@ command revInternal__InitialiseMessageBox
    return true
 end revInternal__InitialiseMessageBox
 
-command revInternal__InitialisePlugIns
+private command revInternal__InitialisePlugIns
    revInternal__Log "Enter", "Plug-Ins Initialisation"
    
    revIDEUpdatePlugins
@@ -1820,7 +1820,7 @@ command revInternal__InitialisePlugIns
    return true
 end revInternal__InitialisePlugIns
 
-command revInternal__InitialiseFinalSteps
+private command revInternal__InitialiseFinalSteps
    revInternal__Log "Enter", "Final Initialisation"
    
    --the following *MUST* be the last item to avoid excess sending to overview as environment loads
@@ -1872,14 +1872,14 @@ command revInternal__InitialiseFinalSteps
    return true
 end revInternal__InitialiseFinalSteps
 
-command revInternal__BuildDictionary
+private command revInternal__BuildDictionary
    revInternal__Log "Enter", "Building Dictionary"
    revIDEGenerateDistributedDocs
    revInternal__Log "Leave", "Building Dictionary"
    return true
 end revInternal__BuildDictionary
 
-command revInternal__CleanDocsCache
+private command revInternal__CleanDocsCache
    revInternal__Log "Enter", "Cleaning Docs Cache"
    # Clean up old non-versioned docs
    local tOldDocsFolder
@@ -1902,50 +1902,50 @@ command revInternal__CleanDocsCache
 end revInternal__CleanDocsCache
 
 command revInternal__ConstrainStack pStack
-  local tStackTitleBarRect
-  local tTitleBarHeight, tBorderWidth, tTitleBarBuffer
-  local tScreenNo, tWorkingScreenRect
-  if the decorations of stack pStack is empty then
-    put 0 into tTitleBarHeight
-    put 0 into tBorderWidth
-  else
-    -- We assume this is about 30 pixels
-    put 30 into tTitleBarHeight
-    if the platform is "macos" then
+   local tStackTitleBarRect
+   local tTitleBarHeight, tBorderWidth, tTitleBarBuffer
+   local tScreenNo, tWorkingScreenRect
+   if the decorations of stack pStack is empty then
+      put 0 into tTitleBarHeight
       put 0 into tBorderWidth
-    else
-      put 5 into tBorderWidth
-    end if
-  end if
-  
-  put 30 into tTitleBarBuffer
+   else
+      -- We assume this is about 30 pixels
+      put 30 into tTitleBarHeight
+      if the platform is "macos" then
+         put 0 into tBorderWidth
+      else
+         put 5 into tBorderWidth
+      end if
+   end if
    
-  put the rect of stack pStack into tStackTitleBarRect
-  subtract tTitleBarHeight from item 2 of tStackTitleBarRect -- the "real" stack rect
-  put item 2 of tStackTitleBarRect + tTitleBarHeight into item 4 of tStackTitleBarRect
+   put 30 into tTitleBarBuffer
    
-  -- We calculate the intersection with its current screen..
-  put the screen of stack pStack into tScreenNo
-  put line tScreenNo of the working screenRects into tWorkingScreenRect
+   put the rect of stack pStack into tStackTitleBarRect
+   subtract tTitleBarHeight from item 2 of tStackTitleBarRect -- the "real" stack rect
+   put item 2 of tStackTitleBarRect + tTitleBarHeight into item 4 of tStackTitleBarRect
    
-  -- Simply check top, bottom, left and right
-  #top
-  if item 4 of tStackTitleBarRect < item 2 of tWorkingScreenRect + tTitleBarHeight then
-    -- move the stack down, into view
-    set the top of stack pStack to item 2 of tWorkingScreenRect + tTitleBarHeight
-  end if
-  #bottom
-  if item 2 of tStackTitleBarRect > item 4 of tWorkingScreenRect then
-    set the bottom of stack pStack to item 4 of tWorkingScreenRect
-  end if
-  #left
-  if item 3 of tStackTitleBarRect < item 1 of tWorkingScreenRect + tTitleBarBuffer then -- allow a tiny "buffer"
-    set the left of stack pStack to item 1 of tWorkingScreenRect + tBorderWidth -- allowing for a window border
-  end if
-  #right
-  if item 1 of tStackTitleBarRect > item 3 of tWorkingScreenRect - tTitleBarBuffer then
-    set the right of stack pStack to item 3 of tWorkingScreenRect - tBorderWidth -- allowing for a window border
-  end if
+   -- We calculate the intersection with its current screen..
+   put the screen of stack pStack into tScreenNo
+   put line tScreenNo of the working screenRects into tWorkingScreenRect
+   
+   -- Simply check top, bottom, left and right
+   #top
+   if item 4 of tStackTitleBarRect < item 2 of tWorkingScreenRect + tTitleBarHeight then
+      -- move the stack down, into view
+      set the top of stack pStack to item 2 of tWorkingScreenRect + tTitleBarHeight
+   end if
+   #bottom
+   if item 2 of tStackTitleBarRect > item 4 of tWorkingScreenRect then
+      set the bottom of stack pStack to item 4 of tWorkingScreenRect
+   end if
+   #left
+   if item 3 of tStackTitleBarRect < item 1 of tWorkingScreenRect + tTitleBarBuffer then -- allow a tiny "buffer"
+      set the left of stack pStack to item 1 of tWorkingScreenRect + tBorderWidth -- allowing for a window border
+   end if
+   #right
+   if item 1 of tStackTitleBarRect > item 3 of tWorkingScreenRect - tTitleBarBuffer then
+      set the right of stack pStack to item 3 of tWorkingScreenRect - tBorderWidth -- allowing for a window border
+   end if
    
 end revInternal__ConstrainStack
 
@@ -1987,23 +1987,23 @@ function revEnvironmentToolsPath
 end revEnvironmentToolsPath
 
 function revEnvironmentResourcesPath pType
-  local tFolder
-  
-  put hookToolsPath("resources", sToolsPath & "/Resources") into tFolder
-  
-  if pType is not empty then
-    put slash & pType after tFolder
-  end if
-  
-  return tFolder
+   local tFolder
+   
+   put hookToolsPath("resources", sToolsPath & "/Resources") into tFolder
+   
+   if pType is not empty then
+      put slash & pType after tFolder
+   end if
+   
+   return tFolder
 end revEnvironmentResourcesPath
 
 function revEnvironmentDocumentationPath
-  return hookToolsPath("documentation", sToolsPath & "/Documentation")
+   return hookToolsPath("documentation", sToolsPath & "/Documentation")
 end revEnvironmentDocumentationPath
 
 function revEnvironmentToolsetPath
-  return hookToolsPath("toolset", sToolsPath & "/Toolset")
+   return hookToolsPath("toolset", sToolsPath & "/Toolset")
 end revEnvironmentToolsetPath
 
 
@@ -2195,7 +2195,7 @@ function revEnvironmentDevelopmentPluginsPath
 end revEnvironmentDevelopmentPluginsPath
 
 function revEnvironmentExternalsPath
-  return hookToolsPath("externals", sToolsPath & "/Externals")
+   return hookToolsPath("externals", sToolsPath & "/Externals")
 end revEnvironmentExternalsPath
 
 function revEnvironmentExtensionsPath
@@ -2211,11 +2211,11 @@ function revEnvironmentExtensionsPaths
 end revEnvironmentExtensionsPaths
 
 function revEnvironmentRuntimePath
-  return hookToolsPath("runtime", sToolsPath & "/Runtime")
+   return hookToolsPath("runtime", sToolsPath & "/Runtime")
 end revEnvironmentRuntimePath
 
 function revEnvironmentUserRuntimePath
-  return sCustomizationPath & "/Runtime"
+   return sCustomizationPath & "/Runtime"
 end revEnvironmentUserRuntimePath
 
 function revEnvironmentExtPath
@@ -2224,7 +2224,7 @@ end revEnvironmentExtPath
 
 //EJB for Testing System
 function revOverrideRuntimePath
-  return sOverrideRuntimePath
+   return sOverrideRuntimePath
 end revOverrideRuntimePath
 
 command revSetOverrideRuntimePath pPath
@@ -2242,38 +2242,38 @@ end revTestEnvironment
 //
 
 function revEnvironmentCustomizationPath
-  return sCustomizationPath
+   return sCustomizationPath
 end revEnvironmentCustomizationPath
 
 function revEnvironmentUserResourcesPath pType, pCreate
-  local tFolder
-  
-  put sCustomizationPath & "/Resources" into tFolder
-  if pType is not empty then
-    put "/" & pType after tFolder
-  end if
-  
-  if pCreate then
-    revInternal__EnsureFolder tFolder
-  end if
-  
-  if there is no folder tFolder then
-    return empty
-  end if
-  
-  return tFolder
+   local tFolder
+   
+   put sCustomizationPath & "/Resources" into tFolder
+   if pType is not empty then
+      put "/" & pType after tFolder
+   end if
+   
+   if pCreate then
+      revInternal__EnsureFolder tFolder
+   end if
+   
+   if there is no folder tFolder then
+      return empty
+   end if
+   
+   return tFolder
 end revEnvironmentUserResourcesPath
 
 function revEnvironmentUserToolsetPath
-  return sCustomizationPath & "/Toolset"
+   return sCustomizationPath & "/Toolset"
 end revEnvironmentUserToolsetPath
 
 function revEnvironmentUserPluginsPath
-  return sCustomizationPath & "/Plugins"
+   return sCustomizationPath & "/Plugins"
 end revEnvironmentUserPluginsPath
 
 function revEnvironmentUserExternalsPath
-  return sCustomizationPath & "/Externals"
+   return sCustomizationPath & "/Externals"
 end revEnvironmentUserExternalsPath
 
 -- An external may live in a folder of its own, like an extension, with its
@@ -2318,15 +2318,15 @@ function revEnvironmentUserLibraries
 end revEnvironmentUserLibraries
 
 function revEnvironmentUserExtensionsPath
-  return sCustomizationPath & "/Extensions"
+   return sCustomizationPath & "/Extensions"
 end revEnvironmentUserExtensionsPath
 
 function revEnvironmentUserPreferencesPath
-  return sPreferencesPath
+   return sPreferencesPath
 end revEnvironmentUserPreferencesPath
 
 function revEnvironmentUserCachePath
-  return sCachePath
+   return sCachePath
 end revEnvironmentUserCachePath
 
 function revEnvironmentUserDocsPath
@@ -2334,15 +2334,15 @@ function revEnvironmentUserDocsPath
 end revEnvironmentUserDocsPath
 
 function revEnvironmentIsUpdateable
-  return true
+   return true
 end revEnvironmentIsUpdateable
 
 function revEnvironmentIsMultiVersion
-  return false
+   return false
 end revEnvironmentIsMultiVersion
 
 function revEnvironmentIsPortable
-  return false
+   return false
 end revEnvironmentIsPortable
 
 -- MW-2013-06-13: [[ CloneAndRun ]] Returns true if this is an installed IDE (as opposed
@@ -2510,13 +2510,12 @@ tags: preferences
 Example: revIDESetPreference "text size", 12
 */
 command revIDESetPreference pPreferenceName, pValue
-	if sPreferenceArrayCache[pPreferenceName] is not pValue then
-   --if the pPreferenceName of stack "revpreferences" is not pValue then
-      set the pPreferenceName of stack "revpreferences" to pValue
+   if sPreferenceArrayCache[pPreferenceName] is not pValue then
+      --set the pPreferenceName of stack "revpreferences" to pValue
       put pValue into sPreferenceArrayCache[pPreferenceName]
       revInternal__SavePreferences
       ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
-	end if
+   end if
 end revIDESetPreference
 
 /*
@@ -2545,31 +2544,29 @@ function revIDEGetPreference pPreferenceName
 end revIDEGetPreference
 
 /*
-	Return a custompropertyset array
+Return a custompropertyset array
 */
-function hxtIDEGetPropertySet pSetName, pPreferenceName
-   local tPropsArray
-   put the customproperties[pSetName] of stack "revpreferences" into tPropsArray
-   return tPropsArray
+function hxtIDEGetPropertySet pSetName
+   local tCustomPropertySet
+   put sPreferenceArrayCache[pSetName] into tCustomPropertySet
+   return tCustomPropertySet
 end hxtIDEGetPropertySet
 
 /* this is only called from revextensionlibrary.livecodescript
- to check the uservisible and loadOnStartup boolean values */
+to check the uservisible and loadOnStartup boolean values */
 function revIDEGetPreferenceOfSet pSetName, pPreferenceName
-   local tProps
-   --put the customproperties[pSetName] of stack "revpreferences" into tProps
-   put hxtIDEGetPropertySet(pSetName) into tProps
-   return tProps[pPreferenceName]
+   local tCustomPropertySet
+   put hxtIDEGetPropertySet(pSetName) into tCustomPropertySet
+   return tCustomPropertySet[pPreferenceName]
 end revIDEGetPreferenceOfSet
 
 /* this is only called from revextensionlibrary.livecodescript
- to set the uservisible and loadOnStartup boolean values */
+to set the uservisible and loadOnStartup boolean values */
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
-   local tSets
-   put the customproperties[pSetName] of stack "revpreferences" into tSets
-   --put hxtIDEGetPropertySet(pSetName) into tSets
-   put pValue into tSets[pPreferenceName]
-   set the customproperties[pSetName] of stack "revpreferences" to tSets
+   local tArray
+   put sPreferenceArrayCache[pSetName] into tArray
+   put pValue into tArray[pPreferenceName]
+   put tArray into sPreferenceArrayCache[pSetName]
    revInternal__SavePreferences
    
    local tParams
@@ -2581,15 +2578,8 @@ end revIDESetPreferenceOfSet
 
 /* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
 command revIDEDeletePreferenceSet pSetName
-   local tSets, tLineOffset
-   put the custompropertysets of stack "revpreferences" into tSets
-   --put revIDEGetPreferenceOfSet(pSetName) into tSets
-   put lineOffset(pSetName, tSets) into tLineOffset
-   if tLineOffset is not 0 then
-      delete line tLineOffset of tSets
-      set the customPropertySets of stack "revpreferences" to tSets
-      revInternal__SavePreferences
-   end if
+   delete variable sPreferenceArrayCache[pSetName]
+   revInternal__SavePreferences
 end revIDEDeletePreferenceSet
 
 private function __DevPreference pPreferenceName
@@ -2612,6 +2602,24 @@ private function __DevPreference pPreferenceName
    end if
    return tValue
 end __DevPreference
+
+function revIDEPreferenceNames
+   local tArrayKeys
+   put the keys of sPreferenceArrayCache into tArrayKeys
+   return tArrayKeys
+end revIDEPreferenceNames
+
+--function revIDEPreferenceNames
+--   local tPreferenceNames
+--   repeat for each key tKey in (the customproperties of stack "revpreferences")
+--      if tPreferenceNames is empty then
+--         put tKey into tPreferenceNames
+--      else
+--         put cr & tKey after tPreferenceNames
+--      end if
+--   end repeat
+--   return tPreferenceNames
+--end revIDEPreferenceNames
 
 --------------------------------------------------------------------------------
 -- Global Environment Functions - General Support
