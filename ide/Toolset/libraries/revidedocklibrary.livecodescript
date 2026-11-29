@@ -1276,7 +1276,7 @@ private function __toolbarItems
          "buttons,Buttons,com.livecode.interface.classic.Button" & return & \
          "fields,Fields,com.livecode.interface.classic.Field" & return & \
          "controls,Controls,com.livecode.interface.classic.Slider" & return & \
-         "widgets,Widgets," & return & \
+         "widgets,Widgets,svg:puzzle piece" & return & \
          "vectors,Vectors,com.livecode.interface.classic.RectangleGraphic" & return & \
          "paint,Paint,com.livecode.tool.Pencil" & return & \
          "invisibles,Invisibles,svg:eye open" & return & \
@@ -1368,7 +1368,9 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       end if
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
          # An icon drawn by a widget: the button is only the label below it.
-         set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 17, tLeft + tWidth, pTop + kToolbarButtonHeight
+         # (One pixel up, which puts the label level with those of the
+         # buttons that have an image for an icon.)
+         set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 18, tLeft + tWidth, pTop + kToolbarButtonHeight - 1
          set the rect of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to \
                tLeft + tWidth div 2 - 12, pTop + 4, tLeft + tWidth div 2 + 12, pTop + 24
       else
