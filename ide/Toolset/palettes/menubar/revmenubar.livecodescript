@@ -670,11 +670,23 @@ on layoutMenu
    local tLastDivide, tLastDivideLight
    local tLastWasDivide
    put false into tLastWasDivide
-   repeat for each item tItem in revMenubarItems()
+   # Docked layout: the dock library's Inspectors button (which shows and
+   # hides the Project Browser and the inspector) comes first, then the
+   # Message Box button, so that the two that show and hide things are
+   # together, then Code.
+   local tItems, tPanelsLeft
+   put revMenubarItems() into tItems
+   if revIDEDockIsOn() then
+      put "Inspector,Message Box,Code," & item 4 to -1 of tItems into tItems
+      put tLeft into tPanelsLeft
+      add revIDEDockPanelsButtonWidth(the long id of me) to tLeft
+   end if
+   
+   repeat for each item tItem in tItems
       if tItem is "Inspector" and revIDEDockIsOn() and not revIDEDockIsDetached("revPropertyInspector") then
          # Docked layout: the inspector is always there with the Project
-         # Browser, so this button has nothing to do. The Panels button at
-         # the right-hand end of the toolbar takes its place and its icon.
+         # Browser, so this button has nothing to do. The Inspectors
+         # button takes its place and its icon.
          hide button "Inspector" of group "toolbar" of me
          hide button "Inspector-DM" of group "toolbar" of me
          next repeat
@@ -724,7 +736,7 @@ on layoutMenu
    
    # Docked layout: the tool buttons go after the toolbar\'s own, and the
    # toolbar then runs the width of the screen.
-   revIDEDockLayoutToolbar the long id of me, tLeft, tTop
+   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft
    set the width of me to the result
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me

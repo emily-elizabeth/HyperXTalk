@@ -449,7 +449,7 @@ end revIDEDockSetBoundingRect
 Shows or hides the Project Browser and the property inspector to suit the
 moment. They are on screen together when there is a stack to work on, the
 tool is not the browse tool (Run mode) and the user has not hidden them with
-the toolbar's Panels button; otherwise both are out of the way and the stack
+the toolbar's Inspectors button; otherwise both are out of the way and the stack
 has the whole screen.
 */
 command revIDEDockEnsurePanes
@@ -555,7 +555,7 @@ private function __firstUserStack
 end __firstUserStack
 
 /**
-Sent by the toolbar's Panels button: hides the Project Browser and the
+Sent by the toolbar's Inspectors button: hides the Project Browser and the
 inspector, or brings them back. The choice is remembered.
 */
 command revIDEDockTogglePanes
@@ -1282,7 +1282,7 @@ private function __toolbarItems
          "invisibles,Invisibles,svg:eye open" & return & \
          "standaloneSettings,Standalone,svg:cogs" & return & \
          "buildStandalone,Build,svg:cube" & return & \
-         "panels,Panels,menubar:Inspector"
+         "panels,Inspectors,menubar:Inspector"
 end __toolbarItems
 
 /**
@@ -1295,8 +1295,10 @@ should have.
 pMenuBar: the long id of the menubar stack
 pLeft: where the menubar's own buttons end
 pTop: the top of the toolbar's buttons
+pPanelsLeft: where the menubar has left room for the Inspectors button,
+at the start of the toolbar
 */
-command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
+command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
    # The menubar stack can be locked against changes (cantModify), which
    # stops controls being created in it or deleted from it.
    local tCantModify
@@ -1328,7 +1330,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
       put the long id of button tName of group kToolbarGroup of pMenuBar into tButton
       put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
       if tName is "panels" then
-         # This one sits at the far right of the toolbar: see below.
+         # This one has a place of its own: see below.
          next repeat
       end if
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
@@ -1354,19 +1356,41 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop
    put revIDEStackScreenRect(the short name of pMenuBar, true) into tScreen
    put item 3 of tScreen - item 1 of tScreen into tBarWidth
    
-   # The Panels button goes at the right-hand end, above the panes it
-   # shows and hides. On a screen too narrow for that it follows the rest.
+   # The Inspectors button (which shows and hides the Project Browser and
+   # the inspector) goes first in the toolbar, where the menubar has left
+   # room for it, next to the Message Box button: the two that show and
+   # hide things together.
    if there is a button "panels" of group kToolbarGroup of pMenuBar then
       put the long id of button "panels" of group kToolbarGroup of pMenuBar into tButton
-      put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
-      put max(tLeft + kToolbarPadding, tBarWidth - tWidth - kToolbarPadding) into tLeft
-      set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
-      add tWidth to tLeft
+      put revIDEDockPanelsButtonWidth(pMenuBar) into tWidth
+      if pPanelsLeft is a number then
+         set the rect of tButton to pPanelsLeft, pTop, pPanelsLeft + tWidth, pTop + kToolbarButtonHeight
+      else
+         add kToolbarPadding to tLeft
+         set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
+         add tWidth to tLeft
+      end if
    end if
    __refreshToolbar pMenuBar
    
    return max(tLeft + kToolbarPadding, tBarWidth)
 end revIDEDockLayoutToolbar
+
+/**
+Returns the width the Inspectors button needs, for the menubar to leave
+room for it. Builds the toolbar's buttons if they are not there yet.
+*/
+function revIDEDockPanelsButtonWidth pMenuBar
+   local tCantModify
+   if there is not a group kToolbarGroup of pMenuBar then
+      put the cantModify of pMenuBar into tCantModify
+      set the cantModify of pMenuBar to false
+      __buildToolbar pMenuBar
+      set the cantModify of pMenuBar to tCantModify
+   end if
+   if there is not a button "panels" of group kToolbarGroup of pMenuBar then return 0
+   return max(the formattedWidth of button "panels" of group kToolbarGroup of pMenuBar, kToolbarMinButtonWidth)
+end revIDEDockPanelsButtonWidth
 
 # Puts one of the dividers at the left edge of a gap in the toolbar. It
 # borrows the image the menubar uses for its own dividers, so it matches
@@ -1647,7 +1671,7 @@ private command __refreshToolbar pMenuBar
    # switch: while invisible objects are showing, its icon is in the
    # edition colour and its label is bold.
    local tColor
-   # The Panels button takes over the icon of the menubar's Inspector
+   # The Inspectors button takes over the icon of the menubar's Inspector
    # button, which is hidden while docked, in its light or dark version.
    # It is dimmed while the panes are switched off.
    if there is a button "panels" of group kToolbarGroup of pMenuBar then
