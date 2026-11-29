@@ -107,7 +107,17 @@ on ideMsgChanged pTarget, pHandler, pLine, pMsg
    lock screen
    
    if the mode of me is 0 then
-      go stack (the short name of me)
+      if revIDEDockIsOn() then
+         # Docked layout: put the Message Box in its pane before it is
+         # on screen. Otherwise it first appears where it last was, which
+         # is too narrow if the panes beside it have since been hidden
+         # (in Run mode, for one).
+         revIDEDockPlaceBeforeShowing the short name of me
+         palette stack (the short name of me)
+         revIDEDockLayout
+      else
+         go stack (the short name of me)
+      end if
    end if
    
    local tField
