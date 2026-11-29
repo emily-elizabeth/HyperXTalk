@@ -8,7 +8,11 @@
 #           Defaults to build-linux-<arch>/hyperxtalk/out/Release.
 # DEST_DIR  where the finished .deb is written.  Defaults to OUT_DIR/..
 #
-# Builds for the architecture of the machine it runs on (dpkg --print-architecture).
+# Builds for the architecture of the machine it runs on (dpkg --print-architecture):
+#   arm64 -> hyperxtalk_<version>_arm64.deb, standalone engine in Runtime/Linux/arm64
+#   amd64 -> hyperxtalk_<version>_amd64.deb, standalone engine in Runtime/Linux/x86-64
+# Run it on the distribution you are packaging for: dependency package names
+# (from dpkg-shlibdeps) differ between Ubuntu, Debian and Raspberry Pi OS.
 # Requires: dpkg-deb, dpkg-shlibdeps (package dpkg-dev), python3-pil or ImageMagick.
 #
 # Unlike the AppImage (build-appimage.sh, used for x86_64 releases), the .deb
