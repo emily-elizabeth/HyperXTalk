@@ -42,6 +42,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "exec.h"
 #include "util.h"
+#include "mcworker.h"
 
 #include "express.h"
 #include "variable.h"
@@ -1117,7 +1118,12 @@ Exec_stat _MCEngineExecDoDispatch(MCExecContext &ctxt, int p_handler_type, MCNam
 	}
 
 	// Dispatch the message
-	t_stat = MCU_dofrontscripts((Handler_type)p_handler_type, p_message, p_parameters);
+	// Worker threads must not run frontscripts — those are main-thread UI
+	// glue (IDE libraries, debugger hooks, etc.) and are not safe to execute
+	// on a worker. The MCObject::handle path already has a guard for the
+	// object hierarchy; this guard covers the frontscript chain.
+	if (MCWorkerGetCurrent() == nullptr)
+		t_stat = MCU_dofrontscripts((Handler_type)p_handler_type, p_message, p_parameters);
 	Boolean olddynamic = MCdynamicpath;
 	MCdynamicpath = MCdynamiccard.IsValid();
 	if (t_stat == ES_PASS || t_stat == ES_NOT_HANDLED)
