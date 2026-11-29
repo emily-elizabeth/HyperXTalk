@@ -715,6 +715,15 @@ private command __layout
             and tColumnDividerLeft > the left of stack kDockColumnDividerStack then
          put true into tColumnDividerFirst
          __placeDivider tColumnDividerLeft, tTop, tColumnLeft, tBottom, kDockColumnDividerStack
+      else if there is a stack kDockColumnDividerStack and the mode of stack kDockColumnDividerStack is not 0 \
+            and tColumnDividerLeft < the left of stack kDockColumnDividerStack then
+         # Widening. The divider must lead, or it is seen trailing
+         # inside the panes; but moved on its own it would leave the
+         # desktop showing between it and them. So it is stretched from
+         # where it is going back to where it was, covering the ground
+         # the panes are about to take, and narrowed again once they
+         # have (below).
+         __placeDivider tColumnDividerLeft, tTop, the right of stack kDockColumnDividerStack, tBottom, kDockColumnDividerStack
       end if
    else
       __closeDivider kDockColumnDividerStack
@@ -810,6 +819,12 @@ private command __layout
          __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
          __dockPlace tMessageBox, tLeft, tBoxTop, tWellRight, tBottom
       else
+         if there is a stack kDockMessageDividerStack and the mode of stack kDockMessageDividerStack is not 0 \
+               and tBoxDividerTop < the top of stack kDockMessageDividerStack then
+            # Getting taller: the divider leads, stretched back to where
+            # it was, as the column's does.
+            __placeDivider tLeft, tBoxDividerTop, tWellRight, the bottom of stack kDockMessageDividerStack, kDockMessageDividerStack
+         end if
          __dockPlace tMessageBox, tLeft, tBoxTop, tWellRight, tBottom
          __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
       end if
