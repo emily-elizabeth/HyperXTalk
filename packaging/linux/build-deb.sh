@@ -344,9 +344,10 @@ fi
 
 # dlopen()ed at runtime, so dpkg-shlibdeps can't see them:
 #   - WebKitGTK for the browser widget (libbrowser_webkitgtk.cpp)
-#   - VLC codec/output plugins for the player (libvlc itself is linked)
+#   - VLC plugins for the player (libvlc itself is linked): vlc-plugin-base
+#     for codecs/demuxers/audio output, vlc-plugin-video-output to draw video
 #   - PulseAudio simple API for speech recognition input
-RECOMMENDS="libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, vlc-plugin-base, libpulse0${DBDRV_RECOMMENDS:+, $DBDRV_RECOMMENDS}"
+RECOMMENDS="libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, vlc-plugin-base, vlc-plugin-video-output, libpulse0${DBDRV_RECOMMENDS:+, $DBDRV_RECOMMENDS}"
 
 INSTALLED_SIZE="$(du -sk --exclude=DEBIAN "$PKGROOT" | cut -f1)"
 
