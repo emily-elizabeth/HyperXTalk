@@ -3682,6 +3682,59 @@ bool MCExecTypeIsNumber(MCExecValueType p_type)
     return p_type > kMCExecValueTypeNumberRef && p_type < kMCExecValueTypeChar && p_type != kMCExecValueTypeBool;
 }
 
+bool MCExecTypeFetchKnownNumber(const MCExecValue& p_value, real64_t& r_number)
+{
+    switch(p_value . type)
+    {
+        case kMCExecValueTypeDouble:
+            r_number = p_value . double_value;
+            return true;
+            
+        case kMCExecValueTypeInt:
+            r_number = p_value . int_value;
+            return true;
+            
+        case kMCExecValueTypeUInt:
+            r_number = p_value . uint_value;
+            return true;
+            
+        case kMCExecValueTypeFloat:
+            r_number = p_value . float_value;
+            return true;
+            
+        default:
+            break;
+    }
+    
+    if (!MCExecTypeIsValueRef(p_value . type) ||
+        p_value . valueref_value == nil)
+        return false;
+    
+    // The cases here are those for which MCExecContext::ConvertToNumber
+    // produces a number without having to parse anything.
+    MCStringRef t_string;
+    switch(MCValueGetTypeCode(p_value . valueref_value))
+    {
+        case kMCValueTypeCodeNumber:
+            r_number = MCNumberFetchAsReal((MCNumberRef)p_value . valueref_value);
+            return true;
+            
+        case kMCValueTypeCodeString:
+            t_string = (MCStringRef)p_value . valueref_value;
+            break;
+            
+        case kMCValueTypeCodeName:
+            t_string = MCNameGetString((MCNameRef)p_value . valueref_value);
+            break;
+            
+        default:
+            return false;
+    }
+    
+    return MCStringGetLength(t_string) != 0 &&
+            MCStringGetNumericValue(t_string, r_number);
+}
+
 
 // SN-2014-09-02: [[ Bug 13314 ]] Resolving the chars of a field should also take in account the changes brought
 // to the marked text (chiefly being chunk delimiters added).
