@@ -43,6 +43,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "exec.h"
 #include "util.h"
 #include "mcworker.h"
+#include "notify.h"
 
 #include "express.h"
 #include "variable.h"
@@ -888,9 +889,19 @@ void MCEngineExecRemoveScriptOfObjectFrom(MCExecContext& ctxt, MCObject *p_scrip
 void MCEngineExecWaitFor(MCExecContext& ctxt, double p_delay, int p_units, bool p_messages)
 {
 	MCU_play();
+
+	// Signal to the notification system that this is a deliberate cooperative
+	// yield, so safe notifications (worker callbacks) may be delivered even if
+	// another safe notification is already on the call stack.  Worker threads
+	// have their own message queue and must not affect the main-thread counter.
+	bool t_explicit = p_messages && MCWorkerGetCurrent() == nullptr;
+
 	if (p_units == F_UNDEFINED)
 	{
-		if (MCscreen->wait(p_delay, p_messages, p_messages) || MCabortscript)
+		if (t_explicit) MCNotifyBeginExplicitWait();
+		bool t_abort = MCscreen->wait(p_delay, p_messages, p_messages) || MCabortscript;
+		if (t_explicit) MCNotifyEndExplicitWait();
+		if (t_abort)
 			ctxt . LegacyThrow(EE_WAIT_ABORT);
 		return;
 	}
@@ -907,7 +918,10 @@ void MCEngineExecWaitFor(MCExecContext& ctxt, double p_delay, int p_units, bool 
 		break;
 	}
 
-	if (MCscreen->wait(p_delay, p_messages, False))
+	if (t_explicit) MCNotifyBeginExplicitWait();
+	bool t_abort = MCscreen->wait(p_delay, p_messages, False);
+	if (t_explicit) MCNotifyEndExplicitWait();
+	if (t_abort)
 	{
 		ctxt . LegacyThrow(EE_WAIT_ABORT);
 		return;
