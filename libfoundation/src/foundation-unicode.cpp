@@ -499,6 +499,17 @@ bool MCUnicodeIsTitlecase(codepoint_t p_codepoint)
 
 bool MCUnicodeIsWhitespace(codepoint_t p_codepoint)
 {
+    // Most text being scanned for words is ASCII or Latin-1, and the
+    // whitespace characters in that range are fixed (the White_Space property
+    // is a stable one): tab to carriage return, space, next line and
+    // no-break space. Answering for them here saves a property lookup for
+    // each character of the text.
+    if (p_codepoint < 0x100)
+        return (p_codepoint >= 0x09 && p_codepoint <= 0x0D) ||
+                p_codepoint == 0x20 ||
+                p_codepoint == 0x85 ||
+                p_codepoint == 0xA0;
+    
     return !!u_hasBinaryProperty(p_codepoint, UCHAR_WHITE_SPACE);
 }
 
