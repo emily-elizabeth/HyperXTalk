@@ -220,6 +220,7 @@ bool MCVariable::decode(void *p_buffer, uindex_t p_size)
 MCVariable::~MCVariable(void)
 {
     MCExecTypeRelease(value);
+    delete m_value_mutex;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -303,13 +304,13 @@ void MCVariable::setnvalue(real8 p_number)
 
 bool MCVariable::setvalueref(MCValueRef p_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	return setvalueref({}, false, p_value);
 }
 
 bool MCVariable::setvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive, MCValueRef p_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (p_path.empty())
 	{
 		MCValueRef t_new_value;
@@ -336,7 +337,7 @@ bool MCVariable::setvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive, MC
 
 MCValueRef MCVariable::getvalueref(void)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (!is_uql)
     {
         if (!MCExecTypeIsValueRef(value . type))
@@ -354,7 +355,7 @@ MCValueRef MCVariable::getvalueref(void)
 
 MCValueRef MCVariable::getvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (p_path.empty())
 		return getvalueref();
 
@@ -368,51 +369,51 @@ MCValueRef MCVariable::getvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensiti
 
 bool MCVariable::copyasexecvalue(MCExecValue& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     MCExecTypeCopy(value, r_value);
     return true;
 }
 
 MCExecValue MCVariable::getexecvalue(void)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return value;
 }
 
 bool MCVariable::copyasvalueref(MCValueRef& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return copyasvalueref({}, false, r_value);
 }
 
 bool MCVariable::copyasvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive, MCValueRef& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return MCValueCopy(getvalueref(p_path, p_case_sensitive), r_value);
 }
 
 bool MCVariable::eval(MCExecContext& ctxt, MCValueRef& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return eval(ctxt, {}, r_value);
 }
 
 bool MCVariable::eval(MCExecContext& ctxt, MCSpan<MCNameRef> p_path, MCValueRef& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return copyasvalueref(p_path, ctxt . GetCaseSensitive(), r_value);
 }
 
 bool MCVariable::eval_ctxt(MCExecContext& ctxt, MCExecValue& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     MCExecTypeCopy(value, r_value);
     return true;
 }
 
 bool MCVariable::eval_ctxt(MCExecContext& ctxt, MCSpan<MCNameRef> p_path, MCExecValue& r_value)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_path.empty())
         return eval_ctxt(ctxt, r_value);
     
@@ -426,13 +427,13 @@ bool MCVariable::eval_ctxt(MCExecContext& ctxt, MCSpan<MCNameRef> p_path, MCExec
 
 bool MCVariable::set(MCExecContext& ctxt, MCValueRef p_value, MCVariableSettingStyle p_setting)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return set(ctxt, p_value, {}, p_setting);
 }
 
 bool MCVariable::set(MCExecContext& ctxt, MCValueRef p_value, MCSpan<MCNameRef> p_path, MCVariableSettingStyle p_setting)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_setting != kMCVariableSetInto)
         return modify(ctxt, p_value, p_path, p_setting);
     
@@ -447,7 +448,7 @@ bool MCVariable::set(MCExecContext& ctxt, MCValueRef p_value, MCSpan<MCNameRef> 
 
 bool MCVariable::give_value(MCExecContext& ctxt, MCExecValue p_value, MCVariableSettingStyle p_setting)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_setting != kMCVariableSetInto)
         return modify_ctxt(ctxt, p_value, p_setting);
     
@@ -469,7 +470,7 @@ bool MCVariable::give_value(MCExecContext& ctxt, MCExecValue p_value, MCVariable
 
 bool MCVariable::give_value(MCExecContext& ctxt, MCExecValue p_value, MCSpan<MCNameRef> p_path, MCVariableSettingStyle p_setting)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_setting != kMCVariableSetInto)
         return modify_ctxt(ctxt, p_value, p_path, p_setting);
     
@@ -653,13 +654,13 @@ bool MCVariable::modify_ctxt(MCExecContext& ctxt, MCExecValue p_value, MCSpan<MC
 
 bool MCVariable::replace(MCExecContext& ctxt, MCValueRef p_replacement, MCRange p_range)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return replace(ctxt, p_replacement, p_range, {});
 }
 
 bool MCVariable::replace_data(MCExecContext& ctxt, MCDataRef p_replacement, MCRange p_range, MCSpan<MCNameRef> p_path)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_path.empty())
     {
         if (!converttomutabledata(ctxt))
@@ -695,7 +696,7 @@ bool MCVariable::replace_data(MCExecContext& ctxt, MCDataRef p_replacement, MCRa
 
 bool MCVariable::replace_string(MCExecContext& ctxt, MCStringRef p_replacement, MCRange p_range, MCSpan<MCNameRef> p_path)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_path.empty())
     {
         if (!converttomutablestring(ctxt))
@@ -743,7 +744,7 @@ bool MCVariable::replace(MCExecContext& ctxt, MCValueRef p_replacement, MCRange 
 
 bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (value . type == kMCExecValueTypeDataRef)
         return replace_data(ctxt, kMCEmptyData, p_range, {});
     
@@ -752,7 +753,7 @@ bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range)
 
 bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range, MCSpan<MCNameRef> p_path)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (MCValueGetTypeCode(getvalueref(p_path, ctxt . GetCaseSensitive())) == kMCValueTypeCodeData)
         return replace_data(ctxt, kMCEmptyData, p_range, p_path);
     
@@ -761,13 +762,13 @@ bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range, MCSpan<MCName
 
 bool MCVariable::remove(MCExecContext& ctxt)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	return remove(ctxt, {});
 }
 
 bool MCVariable::remove(MCExecContext& ctxt, MCSpan<MCNameRef> p_path)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (p_path.empty())
 	{
 		clear();
@@ -799,7 +800,7 @@ bool MCVariable::remove(MCExecContext& ctxt, MCSpan<MCNameRef> p_path)
 
 bool MCVariable::converttomutablearray(void)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (value . type == kMCExecValueTypeArrayRef)
 	{
         if (!MCArrayIsMutable(value . arrayref_value))
@@ -829,7 +830,7 @@ bool MCVariable::converttoarrayofstrings(MCExecContext& ctxt)
 
 bool MCVariable::converttomutablestring(MCExecContext& ctxt)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (value . type != kMCExecValueTypeStringRef)
 	{
 		MCStringRef t_string = nil;
@@ -874,7 +875,7 @@ bool MCVariable::converttomutablestring(MCExecContext& ctxt)
 
 bool MCVariable::converttomutabledata(MCExecContext& ctxt)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(m_value_mutex);
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (value . type != kMCExecValueTypeDataRef)
 	{
 		MCAutoStringRef t_string;
@@ -980,6 +981,9 @@ bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
     }
 
 	t_new_global -> is_global = true;
+	// Allocate the mutex lazily here, the one and only time a variable is
+	// promoted to a global.  Locals keep m_value_mutex = nullptr forever.
+	t_new_global -> m_value_mutex = new std::recursive_mutex();
 
 	t_new_global -> next = MCglobals;
 	MCglobals = t_new_global;
