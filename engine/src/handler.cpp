@@ -336,7 +336,7 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
 	if (newnparams == 0)
 		newparams = NULL;
 	else
-		newparams = new (nothrow) MCContainer *[newnparams];
+		newparams = static_cast<MCContainer **>(MCFrameAllocate(newnparams * sizeof(MCContainer *)));
     
 	Boolean err = False;
 	for (i = 0 ; i < newnparams ; i++)
@@ -397,7 +397,7 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
                 delete newparams[i];
             }
         }
-		delete newparams;
+		MCFrameDeallocate(newparams, newnparams * sizeof(MCContainer *));
 		MCeerror->add(EE_HANDLER_BADPARAM, firstline - 1, 1, name);
 		return ES_ERROR;
 	}
@@ -413,7 +413,7 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
 		vars = NULL;
 	else
 	{
-		vars = new (nothrow) MCVariable *[nvnames];
+		vars = static_cast<MCVariable **>(MCFrameAllocate(nvnames * sizeof(MCVariable *)));
 		i = nvnames;
 		while (i--)
 		{
@@ -536,10 +536,12 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
                 delete params[i];
             }
         }
-		delete[] params; /* Allocated with new[] */
+		MCFrameDeallocate(params, newnparams * sizeof(MCContainer *));
 	}
 	if (vars != NULL)
 	{
+		// The array may have grown while the handler ran (see newvar).
+		uint2 t_var_count = nvnames;
 		while (nvnames--)
 		{
 			if (nvnames >= oldnvnames)
@@ -549,7 +551,7 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
 			}
 			delete vars[nvnames];
 		}
-		delete[] vars; /* Allocated with new[] */
+		MCFrameDeallocate(vars, t_var_count * sizeof(MCVariable *));
 	}
 	params = oldparams;
 	nparams = oldnparams;
@@ -645,7 +647,15 @@ Parse_stat MCHandler::newvar(MCNameRef p_name, MCValueRef p_init, MCVarref **r_r
 
 	if (executing)
 	{
-		MCU_realloc((char **)&vars, nvnames, nvnames + 1, sizeof(MCVariable *));
+		// The array of the frame that is running comes from the frame
+		// allocator (see exec), so grow it the same way.
+		MCVariable **t_new_vars = static_cast<MCVariable **>(MCFrameAllocate((nvnames + 1) * sizeof(MCVariable *)));
+		if (vars != NULL)
+		{
+			memcpy(t_new_vars, vars, nvnames * sizeof(MCVariable *));
+			MCFrameDeallocate(vars, nvnames * sizeof(MCVariable *));
+		}
+		vars = t_new_vars;
 		/* UNCHECKED */ MCVariable::createwithname(p_name, vars[nvnames]);
 
 		if (p_init != nil)
