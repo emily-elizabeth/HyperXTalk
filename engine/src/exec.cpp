@@ -124,8 +124,18 @@ bool MCExecContext::ConvertToNumber(MCValueRef p_value, MCNumberRef& r_number)
             if (MCStringGetLength(MCNameGetString((MCNameRef)p_value)) != 0 &&
                     !MCStringGetNumericValue(MCNameGetString((MCNameRef)p_value), t_number))
             {
-                if (!MCTypeConvertStringToReal(MCNameGetString((MCNameRef)p_value), t_number, m_convertoctals))
+                // A string which has already failed to convert is not parsed
+                // again. As with the numeric value, this is only relied on
+                // when octals are not being converted.
+                if (!m_convertoctals && MCStringIsNotNumeric(MCNameGetString((MCNameRef)p_value)))
                     break;
+                
+                if (!MCTypeConvertStringToReal(MCNameGetString((MCNameRef)p_value), t_number, m_convertoctals))
+                {
+                    if (!m_convertoctals)
+                        MCStringSetIsNotNumeric(MCNameGetString((MCNameRef)p_value));
+                    break;
+                }
 
                 // Converting to octals doesn't generate the 10-based number stored in the string
                 if (!m_convertoctals)
@@ -142,8 +152,16 @@ bool MCExecContext::ConvertToNumber(MCValueRef p_value, MCNumberRef& r_number)
             // Fetches the numeric value in case it exists, or stores the one therefore computed otherwise
             if (MCStringGetLength((MCStringRef)p_value) != 0 && !MCStringGetNumericValue((MCStringRef)p_value, t_number))
             {
-                if (!MCTypeConvertStringToReal((MCStringRef)p_value, t_number, m_convertoctals))
+                // As above: do not parse a string again once it has failed.
+                if (!m_convertoctals && MCStringIsNotNumeric((MCStringRef)p_value))
                     break;
+                
+                if (!MCTypeConvertStringToReal((MCStringRef)p_value, t_number, m_convertoctals))
+                {
+                    if (!m_convertoctals)
+                        MCStringSetIsNotNumeric((MCStringRef)p_value);
+                    break;
+                }
 
                 // Converting to octals doesn't generate the 10-based number stored in the string
                 if (!m_convertoctals)
