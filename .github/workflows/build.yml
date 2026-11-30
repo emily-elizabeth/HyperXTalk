@@ -120,7 +120,8 @@ jobs:
             flex bison gawk \
             libmysqlclient-dev libpq-dev \
             default-jdk \
-            fuse libfuse2
+            fuse libfuse2 \
+            imagemagick patchelf
 
       - name: Prepare cairo-features.h for Linux
         run: |
