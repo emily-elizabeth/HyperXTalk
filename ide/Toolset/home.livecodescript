@@ -45,7 +45,7 @@ on relaunch
       put param(x) into tParameters[x]
    end repeat
    dispatch command "revHookLaunchInstance" to me with tParameters
-   if it is "handled" then
+   if it is not "unhandled" then
       if the result is empty then
          pass relaunch
       else if the result is "background" then
@@ -216,7 +216,16 @@ on revInternal__openStack
       
       if tSuccess and not revEnvironmentIsInstalled() then
          hxtInternal__setSplashStatus "Building Dictionary..."
-         revInternal__BuildDictionary
+         -- A failure here (for example a development build without the
+         -- database library) must not stop the start-up: the final steps
+         -- install the front script and shortcuts libraries, without which
+         -- double-clicking and right-clicking objects do nothing.
+         local tDictionaryError
+         try
+            revInternal__BuildDictionary
+         catch tDictionaryError
+            revInternal__Log "Error", "Building Dictionary failed:" && tDictionaryError
+         end try
          put true into tSuccess
       end if
       
@@ -2427,7 +2436,7 @@ end revEnvironmentDistributionPath
 
 private function hookToolsPath pPath, pDefault
    dispatch function "revHookGetToolsPath" to me with pPath
-   if it is "handled" then
+   if it is not "unhandled" then
       return the result
    end if
    return pDefault
@@ -2573,23 +2582,34 @@ command revIDEDeletePreferenceSet pSetName
 end revIDEDeletePreferenceSet
 
 private function __DevPreference pPreferenceName
-   local tValue
-   if not revEnvironmentIsInstalled() then
-      switch pPreferenceName
-         case "cScriptEditor,editor,commentchar"
-            put "--" into tValue
+	local tValue
+	if not revEnvironmentIsInstalled() then
+		switch pPreferenceName
+			case "cScriptEditor,editor,commentchar"
+				put "--" into tValue
+				break
+			case "cScriptEditor,editor,tabdepth"
+				put 3 into tValue
+				break
+		end switch
+	end if
+	switch pPreferenceName
+		case "cScriptEditor,editor,font"
+			if sPreferenceArrayCache[pPreferenceName] is empty then
+				if "Source Code Pro" is among the lines of the fontNames then
+            		put "Source Code Pro" into tValue
+				end if
+			end if
             break
-         case "cScriptEditor,editor,tabdepth"
-            put 3 into tValue
-            break
-      end switch
-   end if
-   if tValue is empty then
-      if pPreferenceName is "cScriptEditor,editor,font" and \
-            "Source Code Pro" is among the lines of the fontNames then
-         return "Source Code Pro"
-      end if
-   end if
+	end switch
+
+--   if tValue is empty and sPreferenceArrayCache[pPreferenceName] is empty then
+--      if pPreferenceName is "cScriptEditor,editor,font" and \
+--            "Source Code Pro" is among the lines of the fontNames then
+--         return "Source Code Pro"
+--      end if
+--   end if
+
    return tValue
 end __DevPreference
 
