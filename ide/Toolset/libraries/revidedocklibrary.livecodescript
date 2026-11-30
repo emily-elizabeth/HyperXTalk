@@ -943,6 +943,7 @@ private command __placeDivider pLeft, pTop, pRight, pBottom, pStack
       set the decorations of stack pStack to empty
       set the resizable of stack pStack to false
       set the script of stack pStack to __dividerScript(pStack)
+      __addDividerCursor pStack
       # Creating a stack opens it as an ordinary (toplevel) window. Close
       # it so that it can be opened as a palette below: in a toplevel
       # window the pointer tool would swallow the clicks.
@@ -992,6 +993,27 @@ private function __dividerColor
    return "170,170,170"
 end __dividerColor
 
+# The resize cursors, as PNG images in base64: the engine has none of its
+# own on every platform. A cursor has to be an image, so each divider stack
+# carries the one it shows, hidden, as its only image.
+constant kDividerCursorLeftRight = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZUlEQVR42mNgGAXUAP9xAKpagGwPjD04LcAWBIQsIDrY8BlAyAI0efyGk2sBTkvQDafEAgxLsBmOLWViswBdHqsl2CRxYVyG4VNPHwtoGkQ0j2S6JFO6ZDS6FBXDozQdkApnZAMABzCpc8RspeIAAAAASUVORK5CYII="
+constant kDividerCursorUpDown = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAaklEQVR42tWWwQoAIAhD/f+fXlcJKss5addgr1xpZkFhkjHlTOFZJeZUyMqcAjmZpyERcw95PsF0c7BYAiXs1I4lABy0K1GoXDfBPgUOknoBrSVKh/z/O5C2ClmzK2vX5QNHMjIlQz/7bRkHMKlz6sWSCQAAAABJRU5ErkJggg=="
+
+private command __addDividerCursor pStack
+   local tWasDefault, tData
+   if pStack is kDockColumnDividerStack then
+      put kDividerCursorLeftRight into tData
+   else
+      put kDividerCursorUpDown into tData
+   end if
+   put the defaultStack into tWasDefault
+   set the defaultStack to pStack
+   create invisible image "cursor"
+   set the text of image "cursor" of stack pStack to base64Decode(tData)
+   set the hotSpot of image "cursor" of stack pStack to 12,12
+   set the defaultStack to tWasDefault
+end __addDividerCursor
+
 private function __dividerScript pStack
    local tWhich
    put "panes" into tWhich
@@ -1002,7 +1024,11 @@ private function __dividerScript pStack
          "end mouseDown" & return & return & \
          "on mouseEnter" & return & \
          "   lock cursor" & return & \
-         "   set the cursor to hand" & return & \
+         "   if there is an image 1 of me then" & return & \
+         "      set the cursor to the id of image 1 of me" & return & \
+         "   else" & return & \
+         "      set the cursor to hand" & return & \
+         "   end if" & return & \
          "end mouseEnter" & return & return & \
          "on mouseLeave" & return & \
          "   unlock cursor" & return & \
