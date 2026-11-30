@@ -94,7 +94,11 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   build-linux:
     name: Linux x86_64
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now Ubuntu 26.04, which has no libpcre3-dev, so
+    # the package list below no longer installs there. 24.04 is what this job
+    # was written for, and its older glibc keeps the AppImage running on more
+    # distributions.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -184,7 +188,7 @@ jobs:
   test-linux:
     name: Linux x86_64 tests
     needs: build-linux
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04     # the same system as the build
     timeout-minutes: 60
 
     steps:
