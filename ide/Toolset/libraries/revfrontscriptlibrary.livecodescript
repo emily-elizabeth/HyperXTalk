@@ -385,7 +385,6 @@ on closeStack
       if there is a gREVTargetStack and not (the destroyStack of gREVTargetStack) and the short name of gREVTargetStack is among the lines of revFilterstacksList(the short name of gREVtargetStack) then
          local tStackslist
          if revIDEGetPreference ("cASKDestroy") is among the items of "ask,remove" then
-revIDESetPreference
             put the mainStack of gREVTargetStack & cr & the substacks of stack (the mainStack of gREVTargetStack) into tStackslist
 
             local tAllClosed

@@ -1150,9 +1150,9 @@ private command textReplaceRaw pOffset, @pOldText, @pNewText, pDontUpdateBreakpo
 
    put true into sInRawReplace
    -- Fully unlock screen so the replace runs against a native GDK window (not an offscreen surface)
-   unlock screen   -- releases textReplace's outer lock: count 1â0
+   unlock screen   -- releases textReplace's outer lock: count 1->0
    _internal script replace char pOffset to tEndOffset of field "Script" of me with pNewText
-   lock screen     -- restore textReplace's lock: count 0â1
+   lock screen     -- restore textReplace's lock: count 0->1
    put false into sInRawReplace
    unlock messages
    -- Debounce colorization: cancel any pending colorize and reschedule 300ms from now

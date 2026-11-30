@@ -2144,8 +2144,7 @@ function revIDEStacksForDataView pIndex
          repeat with x = the number of lines in tMainStacks down to 1
             put line x of tMainStacks & cr after tInvertedMainStacks
          end repeat
-         --delete the last line of tMainStacks
-			delete char -1 of tMainStacks
+			delete char -1 of tInvertedMainStacks
          put tInvertedMainStacks into tMainStacks
       end if
    end if
@@ -3628,7 +3627,7 @@ on revIDEEditScriptOfObject pObject
    local tExistingEditor
    put revScriptEditor(tObject) into tExistingEditor
    if tExistingEditor is not empty then
-      dispatch "revSESetCurrentObject tObject" to stack tExistingEditor
+      dispatch "revSESetCurrentObject" to stack tExistingEditor with tObject
       toplevel stack tExistingEditor
       exit revIDEEditScriptOfObject
    end if
@@ -6404,7 +6403,7 @@ end revIDESetImageFilename
 #############
 
 on revIDEStandaloneSettingsForStack pStackID
-   dispatch "revStandaloneSettings" to stack "revStandaloneSettings" with quote & the short name of pStackID & quote
+   dispatch "revStandaloneSettings" to stack "revStandaloneSettings" with the short name of pStackID
 end revIDEStandaloneSettingsForStack
 
 private function __standaloneSettingsInfoFilename
@@ -6451,10 +6450,10 @@ end revIDEStandaloneSettingsOfExtension
 
 private function __revIDEStandaloneSettingsOfStackForExtension pStack, pInfoA, pExtension
    local tSettings
-   if pExtension is not empty then
-      put the cRevStandaloneSettings[pExtension] of pStack into tSettings
-   else
+   if pExtension is empty then
       put the customProperties["cRevStandaloneSettings"] of pStack into tSettings
+   else
+      put the cRevStandaloneSettings[pExtension] of pStack into tSettings
    end if
    
    local tPropsA, tPropName
@@ -7784,7 +7783,7 @@ on revIDESaveStack pStackID
    local tSaveResult
    
    -- Synthesize a "saveStackRequest" message
-   if ideDispatchSaveStackRequest(tStackName) is "handled" then
+   if ideDispatchSaveStackRequest(tStackName) is not "unhandled" then
       put empty into tSaveResult
       
    else
@@ -8096,7 +8095,7 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    -- Synthesize a "saveStackRequest" message
    if tVersion is "project" then
       revIDESaveAsProject the long id of stack tShortName, tFilePath
-   else if ideDispatchSaveStackRequest(tShortName) is not "handled" then
+   else if ideDispatchSaveStackRequest(tShortName) is "unhandled" then
       revIDESaveStackAs the long id of stack tShortName, tFilePath, tVersion
    end if
    

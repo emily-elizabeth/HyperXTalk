@@ -324,9 +324,9 @@ on revStandardUpdate
    put revPaletteObjects() into tObjects
    
    --check the real/vs. language property names
-   if the cLanguageNames of this cd is not gREVLanguageNames then
+   if revIDEGetPreference ("cLanguageNames") is not gREVLanguageNames then
       if gREVLanguageNames then
-         set the cLanguageNames of this cd to true
+         revIDESetPreference "cLanguageNames", true
          
          -- custom prop arrays where we don't want to set the control name to the name of the array
          repeat for each line tControl in the cREVCustomPropertiesInUse of this cd
@@ -352,7 +352,7 @@ on revStandardUpdate
             end if
          end repeat
       else
-         set the cLanguageNames of this cd to false
+         revIDESetPreference "cLanguageNames", false
          
          -- custom prop arrays where we don't want to set the control name to the name of the array
          repeat for each line tControl in the cREVCustomPropertiesInUse of this cd

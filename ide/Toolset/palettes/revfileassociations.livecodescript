@@ -78,7 +78,7 @@ on OpenCard
          break
    end switch
    
-   set the hilite of button "Show" to (revIDESetPreference ("cDontShowFileAssociationsDialog") is true)
+   set the hilite of button "Show" to (revIDEGetPreference ("cDontShowFileAssociationsDialog") is true)
    set the cantModify of me to true
    set the visible of me to true
 end OpenCard
