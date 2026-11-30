@@ -12,8 +12,23 @@ on:
           - Release
           - Debug
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
+
+# A newer push to the same pull request cancels the run still going for the
+# older one. Runs on main and on release tags are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only by default; the release job asks for the one write it needs.
+permissions:
+  contents: read
 
 # Opt in to Node.js 24 for all actions runners.
 # actions/checkout, setup-python, upload-artifact etc. ship Node.js 24-compatible
@@ -155,6 +170,57 @@ jobs:
           name: HyperXTalk-Linux-x86_64-${{ inputs.build_type || 'Release' }}
           path: linux-x86_64-bin/
           retention-days: 30
+          if-no-files-found: ignore
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Linux x86_64 engine tests
+  #
+  # Runs the test suites in tests/ (and the extensions' own tests) against the
+  # Linux build above, headless, with tools/ci/run_engine_tests.py. Tests that
+  # already fail are listed in tools/ci/engine-tests-baseline*.txt, so this
+  # check fails only on a NEW failure. When a fix makes a listed test pass, the
+  # job summary says so and the line can be removed from the list.
+  # ─────────────────────────────────────────────────────────────────────────────
+  test-linux:
+    name: Linux x86_64 tests
+    needs: build-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The libraries the engine links against (the -dev packages pull in
+      # the right runtime versions), and gdb for a stack trace if a test
+      # crashes the engine.
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev gdb
+
+      - name: Download the Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-${{ inputs.build_type || 'Release' }}
+          path: linux-x86_64-bin
+
+      # Artifacts don't keep the executable bit.
+      - name: Make the build's programs executable
+        run: find linux-x86_64-bin -type f -exec chmod +x {} +
+
+      - name: Engine tests
+        timeout-minutes: 45
+        run: python3 tools/ci/run_engine_tests.py --bin linux-x86_64-bin --jobs 4 --log engine-tests.log
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-tests-linux-x86_64
+          path: engine-tests.log
+          retention-days: 14
           if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────────────────────
