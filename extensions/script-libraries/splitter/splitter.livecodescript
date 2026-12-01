@@ -30,11 +30,13 @@ Properties of the bar (all are set and read like built-in properties):
                       in a resizeStack handler to lay all three out again
    splitKeep          what stays the same when the splitRect changes: "first"
                       (the default), "second" or "fraction"
-   splitShrink        what happens to a control when the bar moves towards
-                      it: "resize" (the default) makes it smaller; with
-                      "displace" it keeps its size and is pushed along by
-                      the bar, past the edge of the splitRect. Either way a
-                      control grows when there is more room than it fills
+   splitShrink        what happens to the second control when the bar moves
+                      towards it: "resize" (the default) makes it smaller;
+                      with "displace" it keeps its size and is pushed along
+                      by the bar, past the edge of the splitRect. Either way
+                      it grows when there is more room than it fills. The
+                      first control is always resized: its outer edge
+                      never moves
    splitCollapsible   "first", "second" or "none" (the default): the side a
                       double-click on the bar hides and shows again
    splitCollapsed     true while that side is hidden
@@ -767,15 +769,16 @@ private command __layout pLo, pHi, pPosition, pCrossLo, pCrossHi
          put tBarStart + tThickness + tGapSecond into tSecondStart
    end switch
 
-   # Where each control ends on its far side: the outer edge, or further
-   # out when it is being displaced and is longer than the room it has.
-   local tFirstStart, tSecondEnd, tRect1, tRect2
+   # The first control always runs from the outer edge to the bar: it is
+   # resized, never moved. (Pushing it along as well would only slide the
+   # two controls about together.) The second ends at its outer edge, or
+   # further out when it is being displaced and is longer than the room
+   # it has.
+   local tFirstStart, tSecondEnd, tRect2
    put pLo into tFirstStart
    put pHi into tSecondEnd
    if __stored("shrink") is "displace" then
-      put __paneRect(__pane("first")) into tRect1
       put __paneRect(__pane("second")) into tRect2
-      put min(pLo, tFirstEnd - (item (tAxis + 2) of tRect1 - item tAxis of tRect1)) into tFirstStart
       put max(pHi, tSecondStart + (item (tAxis + 2) of tRect2 - item tAxis of tRect2)) into tSecondEnd
    end if
    
