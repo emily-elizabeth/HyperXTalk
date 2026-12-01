@@ -14,7 +14,7 @@ splitMinSecond:revIDEGetSplitterProperty:revIDESetSplitterProperty	Minimum size 
 splitGapFirst:revIDEGetSplitterProperty:revIDESetSplitterProperty	Gap to first control	Basic	com.livecode.pi.number	true	false		no_default			0		1
 splitGapSecond:revIDEGetSplitterProperty:revIDESetSplitterProperty	Gap to second control	Basic	com.livecode.pi.number	true	false		no_default			0		1
 splitKeep:revIDEGetSplitterProperty:revIDESetSplitterProperty	On resize keep	Basic	com.livecode.pi.enum	true	false		no_default	first,second,fraction				
-splitShrink:revIDEGetSplitterProperty:revIDESetSplitterProperty	Second control, when squeezed	Basic	com.livecode.pi.enum	true	false		no_default	resize,displace				
+splitShrink:revIDEGetSplitterProperty:revIDESetSplitterProperty	Second when squeezed	Basic	com.livecode.pi.enum	true	false		no_default	resize,displace				
 splitCollapsible:revIDEGetSplitterProperty:revIDESetSplitterProperty	Double-click hides	Basic	com.livecode.pi.enum	true	false		no_default	none,first,second				
 splitCollapsed:revIDEGetSplitterProperty:revIDESetSplitterProperty	Collapsed	Basic	com.livecode.pi.boolean	true	false		no_default					
 label
