@@ -65,6 +65,11 @@ constant kPopoverMaxHeight = 390
 local sLayingOut
 local sWellRect
 local sDecorationsA
+
+# What a docked pane or divider has for decorations: no title bar, and no
+# window shadow either. Each pane is a window of its own, and with a shadow
+# round every one they do not read as a single panel.
+constant kDockDecorations = "noshadow"
 local sColumnWidth
 local sPopoverClosedAt
 local sHiddenForRun
@@ -947,7 +952,7 @@ private command __placeDivider pLeft, pTop, pRight, pBottom, pStack
       create invisible stack pStack
       reset the templateStack
       set the mainStack of stack pStack to the short name of me
-      set the decorations of stack pStack to empty
+      set the decorations of stack pStack to kDockDecorations
       set the resizable of stack pStack to false
       set the script of stack pStack to __dividerScript(pStack)
       __addDividerCursor pStack
@@ -1154,10 +1159,13 @@ private command __dockPlace pStack, pLeft, pTop, pRight, pBottom
       put the decorations of stack pStack into sDecorationsA[pStack]
       if sDecorationsA[pStack] is empty then
          put "none" into sDecorationsA[pStack]
+      else if sDecorationsA[pStack] is kDockDecorations then
+         # Already docked, by this library before it was last loaded.
+         put "default" into sDecorationsA[pStack]
       end if
    end if
-   if the decorations of stack pStack is not empty then
-      set the decorations of stack pStack to empty
+   if the decorations of stack pStack is not kDockDecorations then
+      set the decorations of stack pStack to kDockDecorations
    end if
    
    # Every pane is a palette: see __restorePaneMode. The Project Browser
@@ -1201,6 +1209,11 @@ private command __restorePaneMode pStack
    end if
 end __restorePaneMode
 
+# True if a stack has no title bar: it is docked, or was made that way.
+private function __isUndecorated pStack
+   return the decorations of stack pStack is empty or the decorations of stack pStack is kDockDecorations
+end __isUndecorated
+
 private command __restoreDecorations pStack
    local tDecorations
    put sDecorationsA[pStack] into tDecorations
@@ -1211,7 +1224,7 @@ private command __restoreDecorations pStack
    if tDecorations is empty then
       # Not docked by this library since it loaded. Leave a stack that
       # still has a title bar alone.
-      if the decorations of stack pStack is not empty then
+      if not __isUndecorated(pStack) then
          exit __restoreDecorations
       end if
       put "default" into tDecorations
@@ -1318,7 +1331,7 @@ private command __floatOtherInspectors pDocked
       if the cDockFloated of stack tStack is true then next repeat
       __lockMessages
       set the cDockFloated of stack tStack to true
-      if the decorations of stack tStack is empty then
+      if __isUndecorated(tStack) then
          put the rect of stack tStack into tRect
          __restoreDecorations tStack
          put __floatingRect("inspector", tRect) into tRect
