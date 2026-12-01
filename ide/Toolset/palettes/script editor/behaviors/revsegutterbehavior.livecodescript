@@ -8,6 +8,12 @@ constant kLineAdd = 1000
 
 # The background colour of the code folding field when the colorization scheme does not specify one.
 constant kDefaultFoldingBackground = "227,227,227"
+constant kDefaultFoldingBackgroundDark = "89,89,89"
+
+# The least contrast the line numbers and the folding glyphs may have with
+# their backgrounds. The folding glyphs are small and thin, so need more.
+constant kMinimumNumbersContrast = 3
+constant kMinimumFoldingContrast = 4.5
 
 # The current number of line numbers stored
 local sCurrentLineStore
@@ -283,27 +289,33 @@ end initializeLineNumbers
 #   these with "editor gutterbackground", "editor gutterforeground",
 #   "editor foldingbackground" and "editor foldingforeground" lines; otherwise
 #   the built-in light or dark colours are used. The folding glyphs default
-#   to the same colour as the line numbers.
+#   to the same colour as the line numbers. Many schemes have very muted
+#   gutters, so a foreground colour too close to its background is moved away
+#   from it until it can be read.
 private command applyGutterAppearance
-   local tBackground, tForeground
+   local tBackground, tForeground, tFoldingBackground
    if seIsDarkAppearance() then
       put "128,128,128" into tBackground
       put "217,217,217" into tForeground
+      put kDefaultFoldingBackgroundDark into tFoldingBackground
    else
       put "217,217,217" into tBackground
       put "128,128,128" into tForeground
+      put kDefaultFoldingBackground into tFoldingBackground
    end if
    
-   set the backgroundColor of field "Numbers" of me to \
-         seColorizationEditorColor("gutterbackground", tBackground)
+   put seColorizationEditorColor("gutterbackground", tBackground) into tBackground
+   set the backgroundColor of field "Numbers" of me to tBackground
    set the foregroundColor of field "Numbers" of me to \
-         seColorizationEditorColor("gutterforeground", tForeground)
+         revIDEColorWithContrast(seColorizationEditorColor("gutterforeground", tForeground), \
+         tBackground, kMinimumNumbersContrast)
    
    if there is a field "Folding" of me then
-      set the backgroundColor of field "Folding" of me to \
-            seColorizationEditorColor("foldingbackground", kDefaultFoldingBackground)
+      put seColorizationEditorColor("foldingbackground", tFoldingBackground) into tFoldingBackground
+      set the backgroundColor of field "Folding" of me to tFoldingBackground
       set the foregroundColor of field "Folding" of me to \
-            seColorizationEditorColor("foldingforeground", tForeground)
+            revIDEColorWithContrast(seColorizationEditorColor("foldingforeground", tForeground), \
+            tFoldingBackground, kMinimumFoldingContrast)
    end if
 end applyGutterAppearance
 
