@@ -322,6 +322,11 @@ on idePreferenceChanged pPreference
          layoutMenu
          ideSetWindowBoundingRect
          dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         # Docked layout: the panes start below the toolbar, so they
+         # move with a change in its height.
+         if revIDEDockIsOn() then
+            revIDEDockLayout
+         end if
          unlock screen
          break
    end switch

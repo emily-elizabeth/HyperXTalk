@@ -315,6 +315,9 @@ Returns true if the named stack is a pane the user can detach or dock:
 the docked layout is on and the stack is one of its panes.
 */
 function revIDEDockCanDetach pStackName
+   # A further, locked inspector is always floating: see
+   # __floatOtherInspectors.
+   if __isFloatedInspector(pStackName) then return false
    return revIDEDockIsOn() and __paneKey(pStackName) is not empty
 end revIDEDockCanDetach
 
@@ -325,6 +328,7 @@ function revIDEDockIsDetached pStackName
    local tKey
    put __paneKey(pStackName) into tKey
    if tKey is empty then return false
+   if __isFloatedInspector(pStackName) then return true
    return tKey is among the items of revIDEGetPreference(kDockDetachedPreference)
 end revIDEDockIsDetached
 
@@ -646,6 +650,9 @@ private command __layout
    put revIDEPaletteToStackName("project browser") into tBrowser
    put revIDEPaletteToStackName("message box") into tMessageBox
    put __inspectorStack() into tInspector
+   if not revIDEDockIsDetached(kInspectorPrefix) then
+      __floatOtherInspectors tInspector
+   end if
 
    # The screen the menubar is on, less the system menu bar and Dock.
    local tScreen, tLeft, tTop, tRight, tBottom
@@ -1261,19 +1268,69 @@ private function __dockedStacks
    return tStacks
 end __dockedStacks
 
-# The inspector to dock: the first open one. Further (locked) inspectors
-# are left floating.
+# The inspector to dock. Only one ever is: the unlocked one, which follows
+# the selection, or failing that the first locked one that has not been set
+# floating (an inspector locked while it was the only one stays where it is).
+# One that is just about to be shown counts too.
 private function __inspectorStack
-   local tStack
-   repeat for each line tStack in the openStacks
-      if tStack begins with kInspectorPrefix and __isShowing(tStack) then
-         return tStack
-      end if
+   local tStack, tFirst
+   repeat for each line tStack in the openStacks & return & sAboutToShow
+      if not (tStack begins with kInspectorPrefix) then next repeat
+      if there is not a stack tStack then next repeat
+      if not __isShowing(tStack) then next repeat
+      if __isFloatedInspector(tStack) then next repeat
+      if the cLocked of stack tStack is not true then return tStack
+      if tFirst is empty then put tStack into tFirst
    end repeat
-   # None showing yet, but one may be just about to be.
-   if sAboutToShow begins with kInspectorPrefix then return sAboutToShow
-   return empty
+   return tFirst
 end __inspectorStack
+
+# True for a locked inspector that has been set floating to make way for the
+# docked one. It stays an ordinary palette for as long as it is locked.
+private function __isFloatedInspector pStack
+   if not (pStack begins with kInspectorPrefix) then return false
+   if there is not a stack pStack then return false
+   return the cDockFloated of stack pStack is true and the cLocked of stack pStack is true
+end __isFloatedInspector
+
+# There is room for one inspector in the column. When a locked inspector is
+# joined by another (the IDE opens a new one for the next selection), the
+# locked one is given its title bar back and set floating, like a detached
+# pane. Left where it was, the two sat exactly on top of each other, and
+# detaching one left the other stranded over the Project Browser.
+private command __floatOtherInspectors pDocked
+   if pDocked is empty or there is not a stack pDocked then exit __floatOtherInspectors
+   
+   # The lock is a getProp of the inspector, so it has to be read with
+   # messages on; the flag is a plain property, set with them off.
+   local tStack, tCount, tRect, tShift
+   if the cDockFloated of stack pDocked is true then
+      __lockMessages
+      set the cDockFloated of stack pDocked to false
+      __unlockMessages
+   end if
+   put 0 into tCount
+   repeat for each line tStack in the openStacks
+      if not (tStack begins with kInspectorPrefix) then next repeat
+      if tStack is pDocked then next repeat
+      if the cLocked of stack tStack is not true then next repeat
+      add 1 to tCount
+      if the cDockFloated of stack tStack is true then next repeat
+      __lockMessages
+      set the cDockFloated of stack tStack to true
+      if the decorations of stack tStack is empty then
+         put the rect of stack tStack into tRect
+         __restoreDecorations tStack
+         put __floatingRect("inspector", tRect) into tRect
+         put (tCount - 1) * 24 into tShift
+         set the rect of stack tStack to item 1 of tRect - tShift, item 2 of tRect + tShift, \
+               item 3 of tRect - tShift, item 4 of tRect + tShift
+      end if
+      __unlockMessages
+      # It has no detach button of its own any more.
+      dispatch "generateFrame" to stack tStack
+   end repeat
+end __floatOtherInspectors
 
 private command __closeToolsPalette
    local tTools
@@ -1348,6 +1405,16 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
    local tLeft, tLine, tName, tButton, tWidth
    set the lockLoc of group kToolbarGroup of pMenuBar to false
    
+   # The buttons follow the View menu's Toolbar Text and Toolbar Icons, as
+   # the menubar's own buttons do: name, icon, or both, and the height to
+   # suit.
+   local tShowIcons, tShowText, tHeight, tMinWidth
+   __applyToolbarMode pMenuBar
+   put __toolbarShowIcons() into tShowIcons
+   put __toolbarShowText() into tShowText
+   put __toolbarButtonHeight() into tHeight
+   put __toolbarMinWidth() into tMinWidth
+   
    # On a narrow screen (1280 points across, say) the toolbar does not
    # have room for everything. The buttons at the end, which have menu
    # items too, are left out one at a time until the rest fit: Build
@@ -1360,12 +1427,12 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       put item 1 of tLine into tName
       if tName is "panels" then next repeat
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
-      add max(the formattedWidth of button tName of group kToolbarGroup of pMenuBar, kToolbarMinButtonWidth) to tNeeded
+      add max(the formattedWidth of button tName of group kToolbarGroup of pMenuBar, tMinWidth) to tNeeded
    end repeat
    repeat for each item tOptional in "buildStandalone,standaloneSettings,invisibles"
       if tNeeded <= tAvailable then exit repeat
       if there is not a button tOptional of group kToolbarGroup of pMenuBar then next repeat
-      subtract max(the formattedWidth of button tOptional of group kToolbarGroup of pMenuBar, kToolbarMinButtonWidth) from tNeeded
+      subtract max(the formattedWidth of button tOptional of group kToolbarGroup of pMenuBar, tMinWidth) from tNeeded
       put tOptional & comma after tLeftOut
    end repeat
    
@@ -1376,7 +1443,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       put item 1 of tLine into tName
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
       put the long id of button tName of group kToolbarGroup of pMenuBar into tButton
-      put max(the formattedWidth of tButton, kToolbarMinButtonWidth) into tWidth
+      put max(the formattedWidth of tButton, tMinWidth) into tWidth
       if tName is "panels" then
          # This one has a place of its own: see below.
          next repeat
@@ -1390,17 +1457,26 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       end if
       show tButton
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
-         show widget (tName & "_icon") of group kToolbarGroup of pMenuBar
-      end if
-      if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
-         # An icon drawn by a widget: the button is only the label below it.
-         # (One pixel up, which puts the label level with those of the
-         # buttons that have an image for an icon.)
-         set the rect of tButton to tLeft, pTop + kToolbarButtonHeight - 18, tLeft + tWidth, pTop + kToolbarButtonHeight - 1
-         set the rect of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to \
-               tLeft + tWidth div 2 - 12, pTop + 4, tLeft + tWidth div 2 + 12, pTop + 24
+         # An icon drawn by a widget: the button is only the label.
+         set the visible of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to tShowIcons
+         if tShowIcons and tShowText then
+            # The label goes below the icon. (One pixel up, which puts
+            # it level with those of the buttons that have an image for
+            # an icon.)
+            set the rect of tButton to tLeft, pTop + tHeight - 18, tLeft + tWidth, pTop + tHeight - 1
+            set the rect of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to \
+                  tLeft + tWidth div 2 - 12, pTop + 4, tLeft + tWidth div 2 + 12, pTop + 24
+         else
+            # Icon alone (the button, showing nothing, stays behind it
+            # to be clicked and to anchor a popover) or name alone.
+            set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + tHeight
+            if tShowIcons then
+               set the rect of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to \
+                     tLeft + tWidth div 2 - 12, pTop + 3, tLeft + tWidth div 2 + 12, pTop + 23
+            end if
+         end if
       else
-         set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
+         set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + tHeight
       end if
       add tWidth to tLeft
       if tName is "dockBrowse" then
@@ -1432,10 +1508,10 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       put the long id of button "panels" of group kToolbarGroup of pMenuBar into tButton
       put revIDEDockPanelsButtonWidth(pMenuBar) into tWidth
       if pPanelsLeft is a number then
-         set the rect of tButton to pPanelsLeft, pTop, pPanelsLeft + tWidth, pTop + kToolbarButtonHeight
+         set the rect of tButton to pPanelsLeft, pTop, pPanelsLeft + tWidth, pTop + tHeight
       else
          add kToolbarPadding to tLeft
-         set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + kToolbarButtonHeight
+         set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + tHeight
          add tWidth to tLeft
       end if
    end if
@@ -1457,8 +1533,46 @@ function revIDEDockPanelsButtonWidth pMenuBar
       set the cantModify of pMenuBar to tCantModify
    end if
    if there is not a button "panels" of group kToolbarGroup of pMenuBar then return 0
-   return max(the formattedWidth of button "panels" of group kToolbarGroup of pMenuBar, kToolbarMinButtonWidth)
+   __applyToolbarMode pMenuBar
+   return max(the formattedWidth of button "panels" of group kToolbarGroup of pMenuBar, __toolbarMinWidth())
 end revIDEDockPanelsButtonWidth
+
+# Whether the toolbar shows icons and names: the View menu's Toolbar Icons
+# and Toolbar Text. With both off the menubar hides the toolbar altogether.
+private function __toolbarShowIcons
+   return revIDEGetPreference("cToolbarIcons") is not false
+end __toolbarShowIcons
+
+private function __toolbarShowText
+   return revIDEGetPreference("cToolbarText") is not false
+end __toolbarShowText
+
+# The heights the menubar gives its own buttons in each case.
+private function __toolbarButtonHeight
+   if __toolbarShowIcons() and __toolbarShowText() then return kToolbarButtonHeight
+   if __toolbarShowIcons() then return 26
+   return 14
+end __toolbarButtonHeight
+
+private function __toolbarMinWidth
+   if __toolbarShowIcons() and not __toolbarShowText() then return 40
+   return kToolbarMinButtonWidth
+end __toolbarMinWidth
+
+# Has each button show its name, its icon or both, so that the widths the
+# buttons then ask for are right for the layout.
+private command __applyToolbarMode pMenuBar
+   local tLine, tName, tButton, tShowIcons, tShowText
+   put __toolbarShowIcons() into tShowIcons
+   put __toolbarShowText() into tShowText
+   repeat for each line tLine in __toolbarItems()
+      put item 1 of tLine into tName
+      if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
+      put the long id of button tName of group kToolbarGroup of pMenuBar into tButton
+      if the showName of tButton is not tShowText then set the showName of tButton to tShowText
+      if the showIcon of tButton is not tShowIcons then set the showIcon of tButton to tShowIcons
+   end repeat
+end __applyToolbarMode
 
 # Puts one of the dividers at the left edge of a gap in the toolbar. It
 # borrows the image the menubar uses for its own dividers, so it matches
