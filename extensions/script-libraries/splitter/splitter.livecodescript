@@ -46,8 +46,9 @@ Properties of the bar (all are set and read like built-in properties):
 
 Each control is sent resizeControl after the bar has resized it. A group
 used as one of the controls has its lockLoc set to true, so that it keeps
-the size it is given; what is inside it is not moved, which is for the
-group's own resizeControl handler to do.
+the size it is given. A bar inside that group (two fields and a bar grouped
+together, say) is laid out again to follow the group; anything else inside
+it is not moved, which is for the group's own resizeControl handler to do.
 
 Either control can be another bar that has this behaviour, which gives
 three or more panes: the inner bar and its two controls are then laid out
@@ -925,14 +926,69 @@ private command __setPaneRect pControl, pRect
    if word 1 of the name of pControl is "group" and not the lockLoc of pControl then
       set the lockLoc of pControl to true
    end if
-   local tOld
+   local tOld, tInner
    put the rect of pControl into tOld
+   if word 1 of the name of pControl is "group" then
+      put __innerBars(pControl) into tInner
+   end if
    set the rect of pControl to pRect
+   __layoutInnerBars tInner, pRect
    if item 3 of pRect - item 1 of pRect is not item 3 of tOld - item 1 of tOld \
          or item 4 of pRect - item 2 of pRect is not item 4 of tOld - item 2 of tOld then
       dispatch "resizeControl" to pControl
    end if
 end __setPaneRect
+
+# A group used as one of the controls can have bars of its own inside it
+# (two fields and a bar grouped, to be one side of another bar). Nothing
+# tells them when the group is resized, so it is done here: each keeps its
+# distance from the group's four edges.
+#
+# Returns a line for each bar that is directly in the group and is not one
+# side of another bar in it: its long id, a tab, and how far its splitRect
+# is from the group's left, top, right and bottom.
+private function __innerBars pGroup
+   local tGroupRect, tGroupID, tIndex, tControl, tBars, tSides, tSide, tRect, tList
+   put the rect of pGroup into tGroupRect
+   put the id of pGroup into tGroupID
+   repeat with tIndex = 1 to the number of controls of pGroup
+      put the long id of control tIndex of pGroup into tControl
+      if the splitIsSplitter of tControl is not true then next repeat
+      if the id of the owner of tControl is not tGroupID then next repeat
+      put tControl & return after tBars
+      put the splitFirst of tControl into tSide
+      if tSide is not empty then put the id of tSide & comma after tSides
+      put the splitSecond of tControl into tSide
+      if tSide is not empty then put the id of tSide & comma after tSides
+   end repeat
+   repeat for each line tControl in tBars
+      if the id of tControl is among the items of tSides then next repeat
+      put the splitRect of tControl into tRect
+      put tControl & tab & (item 1 of tRect - item 1 of tGroupRect) & comma & \
+            (item 2 of tRect - item 2 of tGroupRect) & comma & \
+            (item 3 of tGroupRect - item 3 of tRect) & comma & \
+            (item 4 of tGroupRect - item 4 of tRect) & return after tList
+   end repeat
+   return tList
+end __innerBars
+
+private command __layoutInnerBars pList, pGroupRect
+   local tLine, tBar, tInsets, tRect
+   set the itemDelimiter to tab
+   repeat for each line tLine in pList
+      put item 1 of tLine into tBar
+      put item 2 of tLine into tInsets
+      set the itemDelimiter to comma
+      put (item 1 of pGroupRect + item 1 of tInsets), (item 2 of pGroupRect + item 2 of tInsets), \
+            (item 3 of pGroupRect - item 3 of tInsets), (item 4 of pGroupRect - item 4 of tInsets) into tRect
+      if item 3 of tRect > item 1 of tRect and item 4 of tRect > item 2 of tRect \
+            and the splitRect of tBar is not tRect then
+         set the splitRect of tBar to tRect
+      end if
+      set the itemDelimiter to tab
+   end repeat
+   set the itemDelimiter to comma
+end __layoutInnerBars
 
 private command __setPaneVisible pControl, pVisible
    if pControl is empty then

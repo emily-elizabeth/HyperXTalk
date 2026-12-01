@@ -6648,6 +6648,13 @@ private function __splitterControl pSplitter, pName
    if pName is empty or pName is kSplitterNoControl then
       return empty
    end if
+   # A control beside the splitter (in the same group, if it is in one)
+   # comes before one of the same name elsewhere on the card.
+   local tOwner
+   put the long owner of pSplitter into tOwner
+   if word 1 of tOwner is "group" and there is a control pName of tOwner then
+      return the long id of control pName of tOwner
+   end if
    put __splitterCard(pSplitter) into tCard
    if tCard is not empty and there is a control pName of tCard then
       return the long id of control pName of tCard
@@ -6686,11 +6693,15 @@ function revIDESplitterControlOptions
    if tCard is empty then
       return empty
    end if
+   # The controls beside the splitter: those on the card itself or, for a
+   # splitter inside a group, the others in that group.
+   local tOwner
+   put the long owner of tSplitter into tOwner
    put kSplitterNoControl into tList
    repeat with tIndex = 1 to the number of controls of tCard
       put the long id of control tIndex of tCard into tControl
       if the id of tControl is the id of tSplitter then next repeat
-      if word 5 of tControl is not "card" then next repeat
+      if the long owner of tControl is not tOwner then next repeat
       put return & __splitterControlName(tSplitter, tControl) after tList
    end repeat
    return tList
