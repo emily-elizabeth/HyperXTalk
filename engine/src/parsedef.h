@@ -436,6 +436,8 @@ enum Functions {
     F_MAC_TO_ISO,
     F_MACHINE,
     F_MAIN_STACKS,
+    F_MATCH_ALL,
+    F_MATCH_ALL_CHUNKS,
     F_MATCH_CHUNK,
     F_MATCH_TEXT,
     F_MATRIX_MULTIPLY,
@@ -543,6 +545,7 @@ enum Functions {
     F_SMP_VARIANCE,
     F_SOUND,
     F_SPECIAL_FOLDER_PATH,
+    F_SPLIT_TEXT,
     F_SQRT,
     F_STACKS,
     F_STACK_SPACE,
@@ -1695,6 +1698,12 @@ enum Properties {
     // MERG-2015-10-11: [[ DocumentFilename ]] Property tag for documentFilename
     P_DOCUMENT_FILENAME,
     
+    // HXT: colour themes used while the appearance is light / dark. With no
+    // object they are the IDE's theme; of a stack they are that stack's.
+    // (These must come before P_FIRST_ARRAY_PROP to be usable both ways.)
+    P_LIGHT_THEME,
+    P_DARK_THEME,
+
     // ARRAY STYLE PROPERTIES
 	P_FIRST_ARRAY_PROP,
     P_CUSTOM_KEYS = P_FIRST_ARRAY_PROP,

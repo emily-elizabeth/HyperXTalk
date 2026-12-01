@@ -37,7 +37,7 @@ set VCXPROJ_LIBZ=build-win-x86_64\hyperxtalk\thirdparty\libz\libz.vcxproj
 set VCXPROJ_LIBGIF=build-win-x86_64\hyperxtalk\thirdparty\libgif\libgif.vcxproj
 set VCXPROJ_LIBPNG=build-win-x86_64\hyperxtalk\thirdparty\libpng\libpng.vcxproj
 set VCXPROJ_LIBJPEG=build-win-x86_64\hyperxtalk\thirdparty\libjpeg\libjpeg.vcxproj
-set VCXPROJ_LIBPCRE=build-win-x86_64\hyperxtalk\thirdparty\libpcre\libpcre.vcxproj
+set VCXPROJ_LIBPCRE2=build-win-x86_64\hyperxtalk\thirdparty\libpcre2\libpcre2.vcxproj
 set VCXPROJ_LIBCAIRO=build-win-x86_64\hyperxtalk\thirdparty\libcairo\libcairo.vcxproj
 set VCXPROJ_LIBZIP=build-win-x86_64\hyperxtalk\thirdparty\libzip\libzip.vcxproj
 set VCXPROJ_LIBSKIA=build-win-x86_64\hyperxtalk\thirdparty\libskia\libskia.vcxproj
@@ -129,6 +129,16 @@ if not defined MSBUILD (
     echo ERROR: MSBuild.exe not found. Install Visual Studio 2019+ with C++ workload.
     exit /b 1
 )
+
+:: A step further down finds the Visual Studio root by walking up from the
+:: default MSBuild.exe, so keep that path before switching.
+set "MSBUILD_DEFAULT=%MSBUILD%"
+
+:: Prefer the 64-bit MSBuild when it is installed.  Bin\MSBuild.exe is a
+:: 32-bit process, and on Windows on ARM it selects the 32-bit compiler, which
+:: runs out of heap space (C1060) compiling icudata-minimal.cpp.
+set "MSBUILD64=%MSBUILD:\Bin\MSBuild.exe=\Bin\amd64\MSBuild.exe%"
+if exist "%MSBUILD64%" set "MSBUILD=%MSBUILD64%"
 echo Using MSBuild: %MSBUILD%
 
 :: ----------------------------------------------------------
@@ -293,7 +303,7 @@ echo.
 :: Build thirdparty libs in Release.
 ::
 :: These must be Release-compiled to avoid pulling in debug-CRT
-:: symbols (_CrtDbgReport from Skia, _chvalidator from libpcre)
+:: symbols (_CrtDbgReport from Skia, _chvalidator from libpcre2)
 :: and HyperXTalk debug macros (__MCAssert etc. from libGraphics)
 :: when linking the Release engine.
 ::
@@ -323,10 +333,10 @@ echo Building libjpeg (Release) ...
 if errorlevel 1 ( echo LIBJPEG BUILD FAILED. See %LOGFILE% & exit /b 1 )
 echo libjpeg OK.
 
-echo Building libpcre (Release) ...
-"%MSBUILD%" %TOOLSET% %VCXPROJ_LIBPCRE%  "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false /v:minimal /nologo >> "%LOGFILE%" 2>&1
-if errorlevel 1 ( echo LIBPCRE BUILD FAILED. See %LOGFILE% & exit /b 1 )
-echo libpcre OK.
+echo Building libpcre2 (Release) ...
+"%MSBUILD%" %TOOLSET% %VCXPROJ_LIBPCRE2%  "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false /v:minimal /nologo >> "%LOGFILE%" 2>&1
+if errorlevel 1 ( echo LIBPCRE2 BUILD FAILED. See %LOGFILE% & exit /b 1 )
+echo libpcre2 OK.
 
 echo Building libcairo (Release) ...
 "%MSBUILD%" %TOOLSET% %VCXPROJ_LIBCAIRO%  "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false /v:minimal /nologo >> "%LOGFILE%" 2>&1
@@ -403,7 +413,7 @@ if not exist "%LC_COMPILE_DBG%" (
 :: Bootstrap missing Release\lib entries from Debug\lib.
 ::
 :: Many thirdparty and toolchain static libs (libgif, libpng,
-:: libjpeg, libskia variants, libz, libpcre, libcairo, libzip,
+:: libjpeg, libskia variants, libz, libpcre2, libcairo, libzip,
 :: ICU, OpenSSL, grts, lc-compile-lib-target, libcompile-target,
 :: libGraphics, stdscript …) are only available in Debug\lib.
 :: They are built from source by vcxproj files whose full Release
@@ -673,7 +683,7 @@ echo.
 :: finding the x64-hosted x64 compiler tools directory.
 :: ----------------------------------------------------------
 set "FIND_CLEXE_PS1_REL=%TEMP%\hxt_find_clexe_rel.ps1"
-echo $p = '%MSBUILD%'                                                    > "%FIND_CLEXE_PS1_REL%"
+echo $p = '%MSBUILD_DEFAULT%'                                                    > "%FIND_CLEXE_PS1_REL%"
 echo $p = Split-Path -Parent $p                                         >> "%FIND_CLEXE_PS1_REL%"
 echo $p = Split-Path -Parent $p                                         >> "%FIND_CLEXE_PS1_REL%"
 echo $p = Split-Path -Parent $p                                         >> "%FIND_CLEXE_PS1_REL%"
@@ -900,18 +910,6 @@ if not exist "%LC_COMPILE%" (
 
 if not exist "%PACKAGED_EXT%" mkdir "%PACKAGED_EXT%"
 
-:: Build yyjson native DLL for Release (required by json.lcb for JSON import on Windows)
-echo Building yyjson native DLL (Release)...
-set "VCXPROJ_YYJSON=%~dp0build-win-x86_64\hyperxtalk\extensions\libraries\json\yyjson\yyjson-build.vcxproj"
-"%MSBUILD%" %TOOLSET% "%VCXPROJ_YYJSON%" "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /p:Configuration=Release /p:Platform=x64 /v:minimal /nologo >> "%LOGFILE%" 2>&1
-if %ERRORLEVEL% NEQ 0 (
-    echo WARNING: yyjson Release build failed -- JSON import extension may not work. See %LOGFILE%
-) else (
-    if not exist "%PACKAGED_EXT%\com.hyperxtalk.library.json\code\x86_64-win32" mkdir "%PACKAGED_EXT%\com.hyperxtalk.library.json\code\x86_64-win32"
-    copy /Y "%OUTDIR%\yyjson.dll" "%PACKAGED_EXT%\com.hyperxtalk.library.json\code\x86_64-win32\yyjson.dll" >> "%LOGFILE%" 2>&1
-    echo yyjson.dll OK.
-)
-
 :: Bootstrap modules/lci from Debug if Release hasn't produced it yet.
 if not exist "%LCI_DIR%" (
     if exist "%DBG_DIR%\modules\lci" (
@@ -920,7 +918,7 @@ if not exist "%LCI_DIR%" (
     )
 )
 
-"%OUTDIR%\server-community.exe" "%EXT_UTILS%" buildlcbextensions "%~dp0ide-support\revdocsparser.livecodescript" "%PACKAGED_EXT%" false "%LC_COMPILE%" "%LCI_DIR%" "" "%~dp0extensions\modules\widget-utils\widget-utils.lcb" "%~dp0extensions\modules\scriptitems\scriptitems.lcb" "%~dp0extensions\libraries\canvas\canvas.lcb" "%~dp0extensions\libraries\iconsvg\iconsvg.lcb" "%~dp0extensions\libraries\json\json.lcb" "%~dp0extensions\libraries\objectrepository\objectrepository.lcb" "%~dp0extensions\libraries\ini\ini.lcb" "%~dp0extensions\libraries\timezone\timezone.lcb" "%~dp0extensions\widgets\svgpath\svgpath.lcb" "%~dp0extensions\widgets\clock\clock.lcb" "%~dp0extensions\widgets\graph\graph.lcb" "%~dp0extensions\widgets\header\header.lcb" "%~dp0extensions\widgets\iconpicker\iconpicker.lcb" "%~dp0extensions\widgets\navbar\navbar.lcb" "%~dp0extensions\widgets\paletteactions\paletteactions.lcb" "%~dp0extensions\widgets\segmented\segmented.lcb" "%~dp0extensions\widgets\switchbutton\switchbutton.lcb" "%~dp0extensions\widgets\treeview\treeview.lcb" "%~dp0extensions\widgets\colorswatch\colorswatch.lcb" "%~dp0extensions\widgets\gradientrampeditor\gradientrampeditor.lcb" "%~dp0extensions\widgets\tile\tile.lcb" "%~dp0extensions\widgets\spinner\spinner.lcb" > "%EXT_LOG%" 2>&1
+"%OUTDIR%\server-community.exe" "%EXT_UTILS%" buildlcbextensions "%~dp0ide-support\revdocsparser.livecodescript" "%PACKAGED_EXT%" false "%LC_COMPILE%" "%LCI_DIR%" "" "%~dp0extensions\modules\widget-utils\widget-utils.lcb" "%~dp0extensions\modules\scriptitems\scriptitems.lcb" "%~dp0extensions\libraries\canvas\canvas.lcb" "%~dp0extensions\libraries\iconsvg\iconsvg.lcb" "%~dp0extensions\libraries\objectrepository\objectrepository.lcb" "%~dp0extensions\libraries\ini\ini.lcb" "%~dp0extensions\libraries\timezone\timezone.lcb" "%~dp0extensions\widgets\svgpath\svgpath.lcb" "%~dp0extensions\widgets\clock\clock.lcb" "%~dp0extensions\widgets\graph\graph.lcb" "%~dp0extensions\widgets\header\header.lcb" "%~dp0extensions\widgets\iconpicker\iconpicker.lcb" "%~dp0extensions\widgets\navbar\navbar.lcb" "%~dp0extensions\widgets\paletteactions\paletteactions.lcb" "%~dp0extensions\widgets\segmented\segmented.lcb" "%~dp0extensions\widgets\switchbutton\switchbutton.lcb" "%~dp0extensions\widgets\treeview\treeview.lcb" "%~dp0extensions\widgets\colorswatch\colorswatch.lcb" "%~dp0extensions\widgets\gradientrampeditor\gradientrampeditor.lcb" "%~dp0extensions\widgets\tile\tile.lcb" "%~dp0extensions\widgets\spinner\spinner.lcb" > "%EXT_LOG%" 2>&1
 set EXT_ERR=%ERRORLEVEL%
 type "%EXT_LOG%"
 type "%EXT_LOG%" >> "%LOGFILE%"
@@ -1117,4 +1115,14 @@ for %%F in (dbmysql.dll dbodbc.dll dbpostgresql.dll dbsqlite.dll) do (
 :: libmysql.dll and OpenSSL DLLs (MySQL runtime deps)
 for %%F in (libmysql.dll libssl-3-x64.dll libcrypto-3-x64.dll) do (
     if exist "%OUTDIR%\%%F" (
-        copy /Y "%OUTDIR%\%%F" "%~dp0%RT%\Externals\Database Drivers
+        copy /Y "%OUTDIR%\%%F" "%~dp0%RT%\Externals\Database Drivers\%%F" > nul
+        echo   %%F staged to %RT%\Externals\Database Drivers\
+    )
+)
+
+echo Runtime staging complete.
+echo Runtime staging complete. >> "%LOGFILE%"
+
+echo.
+echo Build complete.
+echo Build complete. >> "%LOGFILE%"

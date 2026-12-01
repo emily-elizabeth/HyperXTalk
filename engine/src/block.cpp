@@ -16,6 +16,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "prefix.h"
 
+#include <math.h>
+
 #include "globdefs.h"
 #include "filedefs.h"
 #include "parsedef.h"
@@ -39,6 +41,9 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "exec-interface.h"
 
 #include "stackfileformat.h"
+
+// Defined below: true if text on this colour should be white.
+static bool MCBlockHiliteTakesWhiteText(const MCColor& p_hilite);
 
 #define IMAGE_BLOCK_LEADING  2
 static MCRectangle
@@ -1265,6 +1270,34 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
 			else
 				t_foreground_color = &a -> color;
 		ull = a->underline;
+
+		// HXT: the engine's default link colours were chosen for a white
+		// page and cannot be read on a dark one. Where the link colour in use
+		// is still that default and the field's background is dark (dark
+		// mode, or a dark theme), draw a lighter blue or violet instead. A
+		// link colour the developer chose is left alone. A theme's linkColor
+		// takes the place of the default wherever it is set.
+		static MCColor s_theme_link;
+		static MCColor s_dark_link = { 0x6666, 0xADAD, 0xFFFF };
+		static MCColor s_dark_visited = { 0xC2C2, 0x9D9D, 0xF0F0 };
+		bool t_default_link = t_foreground_color == &a -> color &&
+				a -> color . red == 0 && a -> color . green == 0 && a -> color . blue == 0xEFBE;
+		bool t_default_visited = t_foreground_color == &a -> visitedcolor &&
+				a -> visitedcolor . red == 0x5144 && a -> visitedcolor . green == 0x1861 &&
+				a -> visitedcolor . blue == 0x8038;
+		if (t_default_link || t_default_visited)
+		{
+			extern bool MCInterfaceThemeLookupLinkColor(MCObject *p_object, MCColor& r_color);
+			MCColor t_page;
+			MCPatternRef t_page_pattern = nil;
+			int2 t_page_x, t_page_y;
+			if (t_default_link && MCInterfaceThemeLookupLinkColor(f, s_theme_link))
+				t_foreground_color = &s_theme_link;
+			else if (f -> getforecolor(DI_BACK, False, True, t_page, t_page_pattern,
+								  t_page_x, t_page_y, dc -> gettype(), f) &&
+				MCBlockHiliteTakesWhiteText(t_page))
+				t_foreground_color = t_default_link ? &s_dark_link : &s_dark_visited;
+		}
 	}
 
 	// MM-2013-11-05: [[ Bug 11547 ]] We now pack alpha values into pixels meaning we shouldn't check against MAXUNIT4. Not sure why this check was here previously.
@@ -2342,33 +2375,73 @@ void MCBlock::setcolorforhilite(MCDC* dc)
     f->setforeground(dc, DI_PSEUDO_TEXT_BACKGROUND_SEL, False, True);
 }
 
+// One sRGB channel (0 .. 65535) as a linear-light value (0 .. 1).
+static double MCBlockLinearChannel(uint2 p_channel)
+{
+    double t_value = p_channel / 65535.0;
+    if (t_value <= 0.04045)
+        return t_value / 12.92;
+    return pow((t_value + 0.055) / 1.055, 2.4);
+}
+
+// Whether text on a highlight of the given colour should be white rather than
+// black. This uses the relative luminance of the colour (the WCAG definition).
+// Black and white have equal WCAG contrast at about 0.179, but that measure
+// undervalues white on saturated mid-tones, so black text was being chosen for
+// mid oranges and blues. A cut-off of 0.30 gives white on those and keeps black
+// on light highlights such as yellow.
+static bool MCBlockHiliteTakesWhiteText(const MCColor& p_hilite)
+{
+    double t_luminance = 0.2126 * MCBlockLinearChannel(p_hilite . red) +
+                         0.7152 * MCBlockLinearChannel(p_hilite . green) +
+                         0.0722 * MCBlockLinearChannel(p_hilite . blue);
+    return t_luminance <= 0.30;
+}
+
+// HXT themes: the colour of selected text in a field whose stack has a colour
+// theme: the theme's hiliteTextColor if the selection is drawn in the theme's
+// hiliteColor and it has one, otherwise black or white by the luminance of
+// the highlight. Without this, Windows and Linux used the system's selected
+// text colour, which is pale and cannot be read on a pale theme highlight.
+static bool MCBlockGetThemeSelectedTextColor(MCField *f, MCDC *dc, MCColor& r_color)
+{
+    extern bool MCInterfaceThemeLookupTextOnHilite(MCObject *p_object, const MCColor& p_hilite, MCColor& r_color);
+
+    MCColor t_hilite;
+    MCPatternRef t_pattern = nil;
+    int2 t_x = 0, t_y = 0;
+    if (!f->getforecolor(DI_HILITE, False, True, t_hilite, t_pattern, t_x, t_y, dc->gettype(), f))
+        return false;
+
+    return MCInterfaceThemeLookupTextOnHilite(f, t_hilite, r_color);
+}
+
 void MCBlock::setcolorforselectedtext(MCDC* dc, MCColor* p_color)
 {
     MCField* f = parent->getparent();
+    MCColor t_theme_color;
     
     if (p_color != nil)
         dc->setforeground(*p_color);
     else if (flags & F_HAS_COLOR)
         dc->setforeground(*atts -> color);
+    else if (MCBlockGetThemeSelectedTextColor(f, dc, t_theme_color))
+        dc->setforeground(t_theme_color);
     else if (!IsMacLF()) // TODO: if platform reverses selected text
         f->setforeground(dc, DI_PSEUDO_TEXT_COLOR_SEL_BACK, False, True, true);
     else
     {
         // On Mac the field uses its own foreground colour for selected text, but
-        // that can be illegible when the system highlight colour is dark (e.g. a
-        // dark accent in light mode, or any accent in dark mode).  Compute the
-        // perceived luminance of the hilite colour (ITU-R BT.601 coefficients)
-        // and choose white or black text so contrast is always maintained.
+        // that can be illegible when the highlight colour is dark (e.g. a dark
+        // accent in light mode, or any accent in dark mode). Choose white or
+        // black text from the relative luminance of the highlight colour.
         MCColor hc;
         MCPatternRef t_pattern;
         int2 t_x = 0, t_y = 0;
         f->getforecolor(DI_HILITE, False, True, hc, t_pattern, t_x, t_y, dc->gettype(), f);
-        uint32_t r = hc.red   >> 8;
-        uint32_t g = hc.green >> 8;
-        uint32_t b = hc.blue  >> 8;
-        uint32_t luminance = (299 * r + 587 * g + 114 * b) / 1000;
+        bool t_white_text = MCBlockHiliteTakesWhiteText(hc);
         MCColor text_color;
-        text_color.red = text_color.green = text_color.blue = (luminance < 128) ? 0xFFFF : 0x0000;
+        text_color.red = text_color.green = text_color.blue = t_white_text ? 0xFFFF : 0x0000;
         dc->setforeground(text_color);
     }
 }

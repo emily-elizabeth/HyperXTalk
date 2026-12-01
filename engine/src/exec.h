@@ -2017,6 +2017,8 @@ void MCStringsEvalCodepointProperty(MCExecContext& ctxt, MCStringRef p_text, MCS
 void MCStringsEvalLength(MCExecContext& ctxt, MCStringRef p_string, integer_t& r_length);
 
 void MCStringsEvalMatchText(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCStringRef* r_results, uindex_t p_result_count, bool& r_match);
+void MCStringsEvalMatchAll(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, bool p_chunks, MCArrayRef& r_matches);
+void MCStringsEvalSplitText(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCArrayRef& r_pieces);
 void MCStringsEvalMatchChunk(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCStringRef* r_results, uindex_t p_result_count, bool& r_match);
 void MCStringsEvalReplaceText(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCStringRef p_replacement, MCStringRef& r_result);
 
@@ -2669,6 +2671,10 @@ void MCInterfaceSetSelectionMode(MCExecContext& ctxt, intenum_t p_value);
 void MCInterfaceGetSystemAppearance(MCExecContext& ctxt, intenum_t& r_value);
 void MCInterfaceGetPreferredAppearance(MCExecContext& ctxt, intenum_t& r_value);
 void MCInterfaceSetPreferredAppearance(MCExecContext& ctxt, intenum_t p_value);
+void MCInterfaceGetLightTheme(MCExecContext& ctxt, MCArrayRef& r_value);
+void MCInterfaceSetLightTheme(MCExecContext& ctxt, MCArrayRef p_value);
+void MCInterfaceGetDarkTheme(MCExecContext& ctxt, MCArrayRef& r_value);
+void MCInterfaceSetDarkTheme(MCExecContext& ctxt, MCArrayRef p_value);
 void MCInterfaceGetSystemWindowColor(MCExecContext& ctxt, MCStringRef& r_value);
 void MCInterfaceGetSystemTextColor(MCExecContext& ctxt, MCStringRef& r_value);
 void MCInterfaceGetSystemThemeName(MCExecContext& ctxt, MCStringRef& r_value);
