@@ -2257,6 +2257,18 @@ private command __fillPopover pGroup
       set the text of it to tTitle
       set the toolTip of it to tItemsA[tKey]["tooltip"]
       set the rect of it to tLeft + 2, tTop + 32, tLeft + kPopoverCellWidth - 2, tTop + kPopoverCellHeight
+
+      __createPopoverCatcher tCell, tLeft, tTop, tItemsA[tKey]["tooltip"]
+   end repeat
+
+   # Fill the rest of the last row, so that it scrolls the list too.
+   local tSpare
+   put tCount into tSpare
+   repeat while tSpare mod kPopoverColumns is not 0
+      __createPopoverCatcher the long id of group tItems, \
+            kPopoverMargin + (tSpare mod kPopoverColumns) * kPopoverCellWidth, \
+            kPopoverTopMargin + (tSpare div kPopoverColumns) * kPopoverCellHeight
+      add 1 to tSpare
    end repeat
 
    reset the templateField
@@ -2287,6 +2299,19 @@ private command __fillPopover pGroup
    set the defaultStack to tOldDefault
    return tCount
 end __fillPopover
+
+# An unseen widget the size of a cell, on top of what is in it. The engine
+# only reports the scroll wheel when the mouse is over a widget: not over a
+# field, and not over the space between controls. With one of these over
+# every cell the wheel scrolls the list wherever the mouse is in the grid,
+# and a click anywhere in a cell picks its tool.
+private command __createPopoverCatcher pOwner, pLeft, pTop, pToolTip
+   create widget "catcher" as "com.livecode.widget.svgpath" in pOwner
+   set the iconPath of it to "M0,0"
+   set the blendLevel of it to 100
+   set the toolTip of it to pToolTip
+   set the rect of it to pLeft, pTop, pLeft + kPopoverCellWidth, pTop + kPopoverCellHeight
+end __createPopoverCatcher
 
 # Makes one group of tools the one the popover shows, and sizes the popover
 # to it. Works on the closed stack, so nothing appears on screen.
@@ -2325,10 +2350,26 @@ command revIDEDockPopoverInvalidate pGroup
    end if
 end revIDEDockPopoverInvalidate
 
+# The popover's stack script. Scrolling is handled here and not in the cells
+# or the list, so that it works wherever the mouse is in the popover: the
+# controls under the mouse just let the messages through. scrollWheel is
+# sent on macOS and Windows; where it is not, the wheel arrives as a raw key.
 private function __popoverStackScript
    return "on closeStack" & return & \
          "   revIDEDockPopoverClosed" & return & \
-         "end closeStack" & return
+         "end closeStack" & return & return & \
+         "on scrollWheel pDeltaX, pDeltaY" & return & \
+         "   if pDeltaY is 0 then pass scrollWheel" & return & \
+         "   if pDeltaY < 0 then" & return & \
+         "      revIDEDockPopoverScroll the long id of me, 65308" & return & \
+         "   else" & return & \
+         "      revIDEDockPopoverScroll the long id of me, 65309" & return & \
+         "   end if" & return & \
+         "end scrollWheel" & return & return & \
+         "on rawKeyDown pKey" & return & \
+         "   revIDEDockPopoverScroll the long id of me, pKey" & return & \
+         "   if the result is not true then pass rawKeyDown" & return & \
+         "end rawKeyDown" & return
 end __popoverStackScript
 
 private function __popoverItemsScript
@@ -2342,21 +2383,19 @@ private function __popoverItemsScript
          "      end if" & return & \
          "      put the long owner of tCell into tCell" & return & \
          "   end repeat" & return & \
-         "end mouseUp" & return & return & \
-         "on rawKeyDown pKey" & return & \
-         "   revIDEDockPopoverScroll the long id of me, pKey" & return & \
-         "   if the result is not true then pass rawKeyDown" & return & \
-         "end rawKeyDown" & return
+         "end mouseUp" & return
 end __popoverItemsScript
 
 /**
-Sent by the popover's list for every raw key. The scroll wheel and trackpad
-arrive as raw keys aimed at whatever is under the mouse, which is a cell and
-not the scrolling group, so the list is scrolled here. The result is true if
-the key was a scroll.
+Sent by the popover to scroll the list of tools it is showing.
+
+pStack: the long id of the popover stack
+pKey: the raw key of the scroll wheel, 65308 or 65309
+
+The result is true if the key was a scroll.
 */
-command revIDEDockPopoverScroll pGroup, pKey
-   local tStep
+command revIDEDockPopoverScroll pStack, pKey
+   local tStep, tList
    switch pKey
       case 65309
          put - kPopoverScrollStep into tStep
@@ -2367,8 +2406,10 @@ command revIDEDockPopoverScroll pGroup, pKey
       default
          return false
    end switch
-   if the vScrollbar of pGroup then
-      set the vScroll of pGroup to max(0, the vScroll of pGroup + tStep)
+   put "items_" & the cDockGroup of pStack into tList
+   if there is a group tList of pStack and the vScrollbar of group tList of pStack then
+      set the vScroll of group tList of pStack to \
+            max(0, the vScroll of group tList of pStack + tStep)
    end if
    return true
 end revIDEDockPopoverScroll
