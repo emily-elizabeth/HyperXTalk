@@ -8282,7 +8282,7 @@ on revIDESaveStack pStackID
    local tSaveResult
    
    -- Synthesize a "saveStackRequest" message
-   if ideDispatchSaveStackRequest(tStackName) is not "unhandled" then
+   if ideDispatchSaveStackRequest(tStackName) is "handled" then
       put empty into tSaveResult
       
    else
@@ -8594,7 +8594,7 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    -- Synthesize a "saveStackRequest" message
    if tVersion is "project" then
       revIDESaveAsProject the long id of stack tShortName, tFilePath
-   else if ideDispatchSaveStackRequest(tShortName) is "unhandled" then
+   else if ideDispatchSaveStackRequest(tShortName) is not "handled" then
       revIDESaveStackAs the long id of stack tShortName, tFilePath, tVersion
    end if
    

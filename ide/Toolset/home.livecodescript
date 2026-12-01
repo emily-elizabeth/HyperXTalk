@@ -672,6 +672,7 @@ private command revInternal__SetupPreferences
       unlock messages
    end if
    
+	put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
    -- ensure the script of stack preferences is empty
    -- as setprops could be dangerous
    set the script of stack tPreferencesStackFile7 to empty
@@ -2500,6 +2501,12 @@ end revEnvironmentGuessRepositoryPath
 
 --------------------------------------------------------------------------------
 
+function revIDEPreferenceNames
+	local tArrayKeys
+	put the keys of sPreferenceArrayCache into tArrayKeys
+	return tArrayKeys
+end revIDEPreferenceNames
+
 /*
 Sets a preference.
 
@@ -2546,9 +2553,12 @@ end revIDEGetPreference
 Return a custompropertyset array
 */
 function hxtIDEGetPropertySet pSetName
-   local tCustomPropertySet
-   put sPreferenceArrayCache[pSetName] into tCustomPropertySet
-   return tCustomPropertySet
+	local tCustomPropertySet
+	put sPreferenceArrayCache[pSetName] into tCustomPropertySet
+	if tCustomPropertySet is empty and there is a stack "revPreferences" then
+		put the customproperties[pSetName] of stack "revPreferences" into tCustomPropertySet
+	end if
+	return tCustomPropertySet
 end hxtIDEGetPropertySet
 
 /* this is only called from revextensionlibrary.livecodescript
