@@ -2618,6 +2618,47 @@ private function __schemeContrast pFirst, pSecond
 end __schemeContrast
 
 /**
+Makes a colour stand out from the colour it is drawn on
+
+pColor (String): The colour to adjust, as "red,green,blue"
+pAgainst (String): The colour it is drawn on, as "red,green,blue"
+pMinimum (Number): The contrast ratio the two must have, from 1 to 21
+Returns (String): pColor if it already has that contrast with pAgainst (or if
+either is not a "red,green,blue" colour); otherwise pColor moved towards white
+on a dark pAgainst, or towards black on a light one, just far enough to have it
+**/
+function revIDEColorWithContrast pColor, pAgainst, pMinimum
+   if not (__schemeColorIsValid(pColor) and __schemeColorIsValid(pAgainst)) then return pColor
+   if __schemeContrast(pColor, pAgainst) >= pMinimum then return pColor
+   
+   # The colour keeps to its own side of pAgainst, unless that side has no
+   # colour with enough contrast and the other has.
+   local tTarget, tOther, tStep, tChannel, tColor, tIndex
+   if __schemeLuminance(pColor) >= __schemeLuminance(pAgainst) then
+      put "255,255,255" into tTarget
+      put "0,0,0" into tOther
+   else
+      put "0,0,0" into tTarget
+      put "255,255,255" into tOther
+   end if
+   if __schemeContrast(tTarget, pAgainst) < pMinimum \
+         and __schemeContrast(tOther, pAgainst) > __schemeContrast(tTarget, pAgainst) then
+      put tOther into tTarget
+   end if
+   
+   repeat with tStep = 1 to 20
+      put empty into tColor
+      put 0 into tIndex
+      repeat for each item tChannel in pColor
+         add 1 to tIndex
+         put round(tChannel + (item tIndex of tTarget - tChannel) * tStep / 20) into item tIndex of tColor
+      end repeat
+      if __schemeContrast(tColor, pAgainst) >= pMinimum then exit repeat
+   end repeat
+   return tColor
+end revIDEColorWithContrast
+
+/**
 The choices offered for a stack's theme in the property inspector
 
 pSlot (String): "light" or "dark"
