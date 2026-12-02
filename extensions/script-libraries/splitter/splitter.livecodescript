@@ -107,6 +107,11 @@ finished moving it.
 
 */
 
+# The docs parser takes the block above as the library's description only
+# when another doc block follows it, and this library has no public handlers
+# to document, so an empty one stands in.
+/** */
+
 constant kDefaultMinimum = 40
 constant kPullOutDistance = 4
 # The resize cursors, as PNG images in base64. The engine has none of its
