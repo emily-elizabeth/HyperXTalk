@@ -3746,23 +3746,29 @@ on findFoldables @pScriptA, @pFoldA
    
    put tWorkText into tScriptText
    
-   ## find /* */ comments
-   put 0 into tOffset
-   put 0 into tSkip
-   repeat
-      put lineOffset("/*", tScriptText, tSkip) into tOffset
-      if tOffset = 0 then exit repeat
-      add tOffset to tSkip
-      put tSkip & cr after tCommentPos
-   end repeat
+   -- PERF: index the lines once.  "line N of tScriptText" scans from the top
+   -- of the text on every call, and this handler runs on every edit; on a
+   -- large script (revidelibrary, ~15k lines) the per-line lookups below and
+   -- the lineOffset(..., tSkip) loops that used to find the comments made it
+   -- quadratic -- over a minute at 100% CPU per keystroke.
+   local tLinesA, tLineCount
+   put tScriptText into tLinesA
+   split tLinesA by return
+   put the number of lines of tScriptText into tLineCount
    
-   put 0 into tOffset
-   put 0 into tSkip
-   repeat
-      put lineOffset("*/", tScriptText, tSkip) into tOffset
-      if tOffset = 0 then exit repeat
-      add tOffset to tSkip
-      put tSkip & cr after tCommentPos
+   ## find /* */ comments
+   -- One pass instead of two lineOffset loops (each lineOffset call with a
+   -- skip rescans from line 1).  Same result: every line containing "/*",
+   -- then every line containing "*/"; the list is sorted numerically below.
+   put 0 into tCounter
+   repeat for each line aLine in tScriptText
+      add 1 to tCounter
+      if aLine contains "/*" then
+         put tCounter & cr after tCommentPos
+      end if
+      if aLine contains "*/" then
+         put tCounter & cr after tCommentPos
+      end if
    end repeat
    
    ## remove hits inside /* */ comments from list
@@ -3791,7 +3797,7 @@ on findFoldables @pScriptA, @pFoldA
       
       -- slash comments = "/* */"
       if word 1 of aLine begins with slash & "*" and not (word -1 of aLine ends with "*/") then
-         if not (line tCounter + 1 of tScriptText contains "*" & slash) then
+         if not (tLinesA[tCounter + 1] contains "*" & slash) then
             put tCounter & cr after tCollect
          end if
          next repeat
@@ -3820,7 +3826,12 @@ on findFoldables @pScriptA, @pFoldA
                put tCounter + 1 into tSubCounter
                -- except if next coding line starts with else /else if
                repeat
-                  put line tSubCounter of tScriptText into tNextNonEmptyLine
+                  if tSubCounter > tLineCount then
+                     -- ran off the end of the script (previously an endless loop)
+                     put empty into tNextNonEmptyLine
+                     exit repeat
+                  end if
+                  put tLinesA[tSubCounter] into tNextNonEmptyLine
                   if the number of tokens of tNextNonEmptyLine > 0 then exit repeat
                   add 1 to tSubCounter
                end repeat
@@ -3861,7 +3872,11 @@ on findFoldables @pScriptA, @pFoldA
                put tCounter + 1 into tSubCounter
                -- test for "then" in line after if without then
                repeat
-                  put line tSubCounter of tScriptText into tNextNonEmptyLine
+                  if tSubCounter > tLineCount then
+                     put empty into tNextNonEmptyLine
+                     exit repeat
+                  end if
+                  put tLinesA[tSubCounter] into tNextNonEmptyLine
                   if the number of tokens of tNextNonEmptyLine > 0 then exit repeat
                   add 1 to tSubCounter
                end repeat
@@ -3906,7 +3921,11 @@ on findFoldables @pScriptA, @pFoldA
             put tCounter + 1 into tSubCounter
             -- test for "case" in line after case
             repeat
-               put line tSubCounter of tScriptText into tNextNonEmptyLine
+               if tSubCounter > tLineCount then
+                  put empty into tNextNonEmptyLine
+                  exit repeat
+               end if
+               put tLinesA[tSubCounter] into tNextNonEmptyLine
                if the number of tokens of tNextNonEmptyLine > 0 then exit repeat
                add 1 to tSubCounter
             end repeat

@@ -85,6 +85,31 @@ G_GNUC_END_IGNORE_DEPRECATIONS
     return t_desc;
 }
 
+// Theme colour cache.
+//
+// MCPlatformGetControlThemePropColor() is called by field drawing for every
+// text run (fore/back/selection/border colours), and each lookup runs the GTK
+// CSS cascade -- the same cost the font cache above avoids.  A large
+// colourised script in the Script Editor has tens of thousands of runs, which
+// kept the CPU pegged for a minute on open and on every edit.
+//
+// The answer for (control type, state, property) never changes within a theme,
+// so results are cached -- including "not found", which costs a full cascade
+// walk through every fallback name.  Flushed with the font cache in
+// MCLinuxThemeFlushCache(), which reload_theme() calls on every theme change.
+struct MCLinuxThemeColorCacheEntry
+{
+    MCPlatformControlType   type;
+    MCPlatformControlState  state;
+    MCPlatformThemeProperty prop;
+    bool                    found;
+    MCColor                 color;
+};
+static const int kThemeColorCacheSize = 128;
+static MCLinuxThemeColorCacheEntry s_color_cache[kThemeColorCacheSize];
+static int s_color_cache_count = 0;   // valid entries
+static int s_color_cache_next  = 0;   // next slot to overwrite once full
+
 extern "C" int initialise_weak_link_gtk(void);
 extern "C" int initialise_weak_link_X11(void);
 
@@ -293,6 +318,10 @@ void MCLinuxThemeFlushCache(void)
         s_font_desc_cache[i] = NULL;
     }
     s_font_cache_valid = false;
+
+    // And the theme colour cache.
+    s_color_cache_count = 0;
+    s_color_cache_next  = 0;
 }
 
 
@@ -329,7 +358,51 @@ bool MCPlatformGetControlThemePropInteger(MCPlatformControlType p_type, MCPlatfo
     return true;
 }
 
+static bool getControlThemePropColorUncached(MCPlatformControlType p_type, MCPlatformControlPart p_part, MCPlatformControlState p_state, MCPlatformThemeProperty p_prop, MCColor& r_color);
+
 bool MCPlatformGetControlThemePropColor(MCPlatformControlType p_type, MCPlatformControlPart p_part, MCPlatformControlState p_state, MCPlatformThemeProperty p_prop, MCColor& r_color)
+{
+    // p_part is not used by the lookup (see getContextForControlType), so it
+    // is not part of the key.
+    for (int i = 0; i < s_color_cache_count; i++)
+    {
+        const MCLinuxThemeColorCacheEntry &e = s_color_cache[i];
+        if (e.type == p_type && e.state == p_state && e.prop == p_prop)
+        {
+            if (e.found)
+                r_color = e.color;
+            return e.found;
+        }
+    }
+
+    MCColor t_color = r_color;
+    bool t_found = getControlThemePropColorUncached(p_type, p_part, p_state, p_prop, t_color);
+
+    // Don't cache while there is no GTK context yet (no-UI mode or before the
+    // theme widgets exist): a later call may succeed.
+    if (s_widget_container != NULL)
+    {
+        int t_slot;
+        if (s_color_cache_count < kThemeColorCacheSize)
+            t_slot = s_color_cache_count++;
+        else
+        {
+            t_slot = s_color_cache_next;
+            s_color_cache_next = (s_color_cache_next + 1) % kThemeColorCacheSize;
+        }
+        s_color_cache[t_slot].type  = p_type;
+        s_color_cache[t_slot].state = p_state;
+        s_color_cache[t_slot].prop  = p_prop;
+        s_color_cache[t_slot].found = t_found;
+        s_color_cache[t_slot].color = t_color;
+    }
+
+    if (t_found)
+        r_color = t_color;
+    return t_found;
+}
+
+static bool getControlThemePropColorUncached(MCPlatformControlType p_type, MCPlatformControlPart p_part, MCPlatformControlState p_state, MCPlatformThemeProperty p_prop, MCColor& r_color)
 {
     GtkStyleContext *t_ctx = getContextForControlType(p_type, p_part);
     if (t_ctx == NULL)
@@ -466,18 +539,14 @@ bool MCPlatformGetControlThemePropString(MCPlatformControlType p_type, MCPlatfor
     if (t_ctx == NULL)
         return false;
 
-    PangoFontDescription *t_desc = NULL;
-G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gtk_style_context_get(t_ctx, GTK_STATE_FLAG_NORMAL,
-                          GTK_STYLE_PROPERTY_FONT, &t_desc, NULL);
-G_GNUC_END_IGNORE_DEPRECATIONS
+    // Cached (see getCachedFontDesc); the cache owns t_desc -- do not free.
+    PangoFontDescription *t_desc = getCachedFontDesc(t_ctx, p_type);
     if (t_desc == NULL)
         return false;
 
     const char *t_family = pango_font_description_get_family(t_desc);
     bool t_ok = (t_family != NULL) &&
                 MCStringCreateWithCString(t_family, r_string);
-    pango_font_description_free(t_desc);
     return t_ok;
 }
 
@@ -494,11 +563,8 @@ bool MCPlatformGetControlThemePropFont(MCPlatformControlType p_type, MCPlatformC
     if (t_ctx == NULL)
         return MCFontCreate(MCNAME(DEFAULT_TEXT_FONT), 0, 12, r_font);
 
-    PangoFontDescription *t_desc = NULL;
-G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gtk_style_context_get(t_ctx, GTK_STATE_FLAG_NORMAL,
-                          GTK_STYLE_PROPERTY_FONT, &t_desc, NULL);
-G_GNUC_END_IGNORE_DEPRECATIONS
+    // Cached (see getCachedFontDesc); the cache owns t_desc -- do not free.
+    PangoFontDescription *t_desc = getCachedFontDesc(t_ctx, p_type);
     if (t_desc == NULL)
         return MCFontCreate(MCNAME(DEFAULT_TEXT_FONT), 0, 12, r_font);
 
@@ -522,6 +588,5 @@ G_GNUC_END_IGNORE_DEPRECATIONS
 
     bool t_ok = MCFontCreate(t_name, 0, t_size, r_font);
     MCValueRelease(t_name);
-    pango_font_description_free(t_desc);
     return t_ok;
 }
