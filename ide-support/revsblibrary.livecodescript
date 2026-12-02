@@ -714,7 +714,7 @@ function revFolderNameMakeLegal pName
 end revFolderNameMakeLegal
 
 // List of all desktop target platforms + architecture
-constant kDesktopTargets = "Windows,Windows x86-64,MacOSX arm64,MacOSX x86-64,Linux,Linux x64,Linux armv6-hf"
+constant kDesktopTargets = "Windows,Windows x86-64,MacOSX arm64,MacOSX x86-64,Linux,Linux x64,Linux arm64,Linux armv6-hf"
 function revSBDesktopTargets
    return kDesktopTargets
 end revSBDesktopTargets
@@ -739,7 +739,7 @@ end revSBTargetToPlatform
 -- item 1 of the architectures should be the default architecture
 constant kWindowsArchitectures = "x86-32,x86-64"
 constant kMacOSXArchitectures = "arm64,x86-32,x86-64"
-constant kLinuxArchitectures =  "x86-32,x86-64,armv6-hf"
+constant kLinuxArchitectures =  "x86-32,x86-64,arm64,armv6-hf"
 
 function revSBPlatformArchitectures pPlatform
    switch pPlatform
@@ -760,6 +760,8 @@ private function __ArchitectureSynonyms pArchitecture
          return pArchitecture,"x86,i386"
       case "x86-64"
          return pArchitecture,"x64,x86_64"
+      case "arm64"
+         return pArchitecture,"aarch64"
    end switch
    
    return pArchitecture
@@ -848,7 +850,8 @@ constant kCursors                    = "false"
 -- permanently disabled.  Switching to the x86-64 entry matches what we install.
 -- Similarly, "Linux" checks for x86-32/Standalone which doesn't exist; use
 -- "Linux x64" which matches the x86-64 engine we bundle in the AppImage.
-constant kInitialTargets = "Windows x86-64,MacOSX arm64,MacOSX x86-64,Linux x64"
+-- "Linux arm64" is the engine shipped in the arm64 .deb (Raspberry Pi etc.).
+constant kInitialTargets = "Windows x86-64,MacOSX arm64,MacOSX x86-64,Linux x64,Linux arm64"
 
 on revSBDefaultStandaloneSettings pStack, @xSettingsA
    local tPlatform,tName
@@ -1067,6 +1070,12 @@ function revEngineCheck pEngine
             -- MW-2013-11-06: [[ LinuxX64 ]] Check to see if the 64-bit engine is present
          case "Linux x64"
             if there is a file (tPath & "/Linux/x86-64/Standalone") then
+               return true
+            end if
+            break
+         -- HyperXTalk: 64-bit ARM Linux (Raspberry Pi OS arm64 etc.)
+         case "Linux arm64"
+            if there is a file (tPath & "/Linux/arm64/Standalone") then
                return true
             end if
             break
@@ -3272,6 +3281,9 @@ function revSBEnginePath pPlatform
          case "Linux x64"
             return tRuntimePath & "/Linux/x86-64/Standalone"
             break
+         case "Linux arm64"
+            return tRuntimePath & "/Linux/arm64/Standalone"
+            break
             -- FG-2014-08-19: [[ RPi ]] Compute the correct path for ARMv6 Linux
          case "Linux armv6-hf"
             return tRuntimePath & "/Linux/armv6-hf/Standalone"
@@ -3557,8 +3569,16 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
       -- (contains libvlc, libvlccore, all VLC support libs, FFmpeg libs and their
       -- transitive deps).  Fall back to system paths in dev builds.
 
-      local tLinuxVLC
-      put revEnvironmentRuntimePath() & "/Linux/x86-64/vlc" into tLinuxVLC
+      -- pPlatform is the target, e.g. "Linux x64" or "Linux arm64".
+      local tLinuxVLC, tLinuxArchDir, tLinuxMultiarch
+      if word 2 of pPlatform is "arm64" then
+         put "arm64" into tLinuxArchDir
+         put "aarch64-linux-gnu" into tLinuxMultiarch
+      else
+         put "x86-64" into tLinuxArchDir
+         put "x86_64-linux-gnu" into tLinuxMultiarch
+      end if
+      put revEnvironmentRuntimePath() & "/Linux/" & tLinuxArchDir & "/vlc" into tLinuxVLC
 
       local tLibDest
       put pStandaloneDir & "/lib" into tLibDest
@@ -3580,7 +3600,7 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
       else
          -- Dev build: copy the two core libs (minimum needed to load libvlc at startup).
          local tSysLib
-         repeat for each item tDir in "/usr/lib/x86_64-linux-gnu,/usr/lib,/usr/local/lib"
+         repeat for each item tDir in "/usr/lib/" & tLinuxMultiarch & ",/usr/lib,/usr/local/lib"
             if there is a file (tDir & "/libvlc.so.5") then
                put tDir into tSysLib
                exit repeat
@@ -3595,7 +3615,7 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
          -- Copy plugins only when the project uses a player control.
          if pCopyPlugins then
             local tSysPlugins
-            repeat for each item tDir in "/usr/lib/x86_64-linux-gnu/vlc,/usr/lib/vlc,/usr/local/lib/vlc"
+            repeat for each item tDir in "/usr/lib/" & tLinuxMultiarch & "/vlc,/usr/lib/vlc,/usr/local/lib/vlc"
                if there is a folder (tDir & "/plugins") then
                   put tDir & "/plugins" into tSysPlugins
                   exit repeat
