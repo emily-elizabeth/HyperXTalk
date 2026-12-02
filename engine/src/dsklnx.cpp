@@ -2140,6 +2140,16 @@ public:
         // poll() has no FD_SETSIZE limitation; timeout in milliseconds.
         int t_poll_timeout_ms = (p_delay <= 0.0) ? 0 : (int)(p_delay * 1000.0 + 0.5);
 
+        // Honour GLib's own deadline (from g_main_context_query above).
+        // Without this, GLib timer sources -- the GTK3 frame clock,
+        // gtk_widget_queue_draw, menu/popover animations, WebKit timers and
+        // every g_timeout_add in the engine -- only fire when some unrelated
+        // X event happens to wake the poll, because the engine's p_delay can
+        // be the full wait() duration when no engine messages are pending.
+        // -1 means GLib has no timeout of its own.
+        if (t_glib_timeout >= 0 && t_glib_timeout < t_poll_timeout_ms)
+            t_poll_timeout_ms = t_glib_timeout;
+
         n = poll(t_poll_fds.Ptr(), (nfds_t)t_poll_fds.Size(), t_poll_timeout_ms);
 
         if (n <= 0)
