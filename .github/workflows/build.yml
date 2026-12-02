@@ -446,12 +446,15 @@ jobs:
         shell: cmd
         run: build-release-x64.bat
 
+      - name: Package portable Windows IDE
+        run: python packaging/windows/build-portable.py build-win-x86_64/hyperxtalk/Release dist/HyperXTalk-Windows-x86_64-Portable.zip
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: HyperXTalk-Windows-x86_64-${{ inputs.build_type || 'Release' }}
-          # Release output: HyperXTalk.exe, standalone-community.exe, externals, DB drivers
-          path: build-win-x86_64\hyperxtalk\Release\
+          path: dist/HyperXTalk-Windows-x86_64-Portable.zip
+          if-no-files-found: error
           retention-days: 30
 
   # ─────────────────────────────────────────────────────────────────────────────
@@ -480,10 +483,8 @@ jobs:
           fi
           # The AppImage is already a single file
           cp HyperXTalk-Linux-x86_64-AppImage/*.AppImage . 2>/dev/null || true
-          # Zip the Windows build
-          if [ -d "HyperXTalk-Windows-x86_64-Release" ]; then
-            (cd HyperXTalk-Windows-x86_64-Release && zip -r ../HyperXTalk-Windows-x86_64.zip .)
-          fi
+          # The Windows build is already packaged as a portable ZIP.
+          cp HyperXTalk-Windows-x86_64-Release/HyperXTalk-Windows-x86_64-Portable.zip .
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -492,4 +493,4 @@ jobs:
           files: |
             artifacts/HyperXTalk-macOS-ARM64.zip
             artifacts/HyperXTalk-*.AppImage
-            artifacts/HyperXTalk-Windows-x86_64.zip
+            artifacts/HyperXTalk-Windows-x86_64-Portable.zip
