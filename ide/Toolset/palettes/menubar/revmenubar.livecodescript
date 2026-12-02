@@ -252,6 +252,10 @@ on moveStack
    end if
    revIDESetPaletteRectPreference the short name of me
    ideSetWindowBoundingRect
+   # Docked layout: where the toolbar can be dragged, the panes follow it.
+   if the platform is not "MacOS" and revIDEDockIsOn() then
+      revIDEDockToolbarMoved
+   end if
    
    pass moveStack
 end moveStack
@@ -1688,6 +1692,11 @@ private function revMenubarToolsMenu pContext
    put "-" & return after tTools
    put toggleMenuItem("&Tools Palette/T", revIDEPaletteIsVisible("tools")) & return after tTools
    put "!i:wrench.and.screwdriver " before line -1 of tTools  -- added RK 7.4.26
+   if revIDEDockIsOn() then
+      # Docked layout: the toolbar stands in for the Tools palette, which
+      # is kept closed, so the item is disabled.
+      put "(" before line -1 of tTools
+   end if
    put toggleMenuItem("&Paint and Draw Tools", "paint" is among the items of revIDEGetPreference("revTools_show")) & return after tTools
    put "!i:paintpalette " before line -1 of tTools  -- added RK 7.4.26
    put "-" & return after tTools

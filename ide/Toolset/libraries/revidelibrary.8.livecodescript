@@ -4740,8 +4740,10 @@ function __isRect pRect
 end __isRect
 
 on revIDESetPaletteRectPreference pStackName
-   # Docked layout: the pane rects are not the floating positions.
-   if revIDEDockIsOn() and not revIDEDockIsDetached(pStackName) then
+   # Docked layout: the rect of a docked pane is not its floating position.
+   # Every other stack (the toolbar, the Dictionary, a detached pane) keeps
+   # its position as usual.
+   if revIDEDockIsOn() and revIDEDockManages(pStackName) then
       exit revIDESetPaletteRectPreference
    end if
    

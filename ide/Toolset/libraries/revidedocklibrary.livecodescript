@@ -52,6 +52,7 @@ constant kToolbarMinButtonWidth = 52
 constant kToolbarPadding = 10
 constant kToolbarDividerWidth = 2
 constant kToolbarDividerHeight = 41
+constant kToolbarToolGroups = "buttons,fields,controls,widgets,vectors,paint"
 
 constant kPopoverStack = "revIDEDockToolsPopover"
 constant kPopoverColumns = 3
@@ -1367,8 +1368,9 @@ end __relayoutMenubar
 
 # name, label and the tool whose icon stands for the group
 private function __toolbarItems
-   return "dockPointer,Edit,com.livecode.tool.Pointer" & return & \
-         "dockBrowse,Run,com.livecode.tool.Browse" & return & \
+   # Run before Edit, the order they have in the Tools palette.
+   return "dockBrowse,Run,com.livecode.tool.Browse" & return & \
+         "dockPointer,Edit,com.livecode.tool.Pointer" & return & \
          "buttons,Buttons,com.livecode.interface.classic.Button" & return & \
          "fields,Fields,com.livecode.interface.classic.Field" & return & \
          "controls,Controls,com.livecode.interface.classic.Slider" & return & \
@@ -1492,7 +1494,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
          set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + tHeight
       end if
       add tWidth to tLeft
-      if tName is "dockBrowse" then
+      if tName is "dockPointer" then
          __placeSeparator pMenuBar, 2, tLeft, pTop
          add kToolbarPadding to tLeft
       else if tName is "paint" then
@@ -1816,7 +1818,11 @@ command revIDEDockToolbarClicked pName, pButton
          revIDEDockTogglePanes
          break
       default
-         __togglePopover pName, pButton
+         # A disabled button takes no click, but the icon of the Widgets
+         # button is a widget of its own and still does.
+         if __hasUserStack() then
+            __togglePopover pName, pButton
+         end if
          break
    end switch
    revIDEDockToolbarRefresh
@@ -1832,7 +1838,21 @@ private function __userStack
 end __userStack
 
 /**
-Shows which of the Edit and Run tools is chosen.
+Sent by the toolbar when it has been moved. Where the toolbar has a title
+bar and can be dragged (Windows and Linux), the panes follow it: to another
+screen, or down if it is moved down. The layout is done once the dragging
+has paused, not for every step of it.
+*/
+command revIDEDockToolbarMoved
+   if not revIDEDockIsOn() or sLayingOut is true then exit revIDEDockToolbarMoved
+   if "revIDEDockLayout" is not in the pendingMessages then
+      send "revIDEDockLayout" to me in 250 milliseconds
+   end if
+end revIDEDockToolbarMoved
+
+/**
+Shows which of the Edit and Run tools is chosen, and disables the groups of
+tools while there is no stack to add a control to.
 */
 command revIDEDockToolbarRefresh
    local tMenuBar
@@ -1892,6 +1912,27 @@ private command __refreshToolbar pMenuBar
          set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 70
       end if
    end if
+   
+   # The groups of tools add a control to the stack being worked on, so
+   # with no stack open they are disabled.
+   local tHasStack
+   put __hasUserStack() into tHasStack
+   repeat for each item tName in kToolbarToolGroups
+      if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
+      set the enabled of button tName of group kToolbarGroup of pMenuBar to tHasStack
+      if tHasStack then
+         set the blendLevel of button tName of group kToolbarGroup of pMenuBar to 0
+      else
+         set the blendLevel of button tName of group kToolbarGroup of pMenuBar to 60
+      end if
+      if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
+         if tHasStack then
+            set the blendLevel of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to 0
+         else
+            set the blendLevel of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to 60
+         end if
+      end if
+   end repeat
    
    repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
       if there is not a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then next repeat
