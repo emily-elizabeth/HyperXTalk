@@ -45,7 +45,7 @@ on relaunch
       put param(x) into tParameters[x]
    end repeat
    dispatch command "revHookLaunchInstance" to me with tParameters
-   if it is not "unhandled" then
+   if it is "handled" then
       if the result is empty then
          pass relaunch
       else if the result is "background" then
@@ -941,6 +941,7 @@ command __revInternal_SavePreferences
    lock messages
    -- MM-2014-02-22: [[ Bug 11442 ]] Saving the prefs stack when security permissions is true is not possible.
    try
+		set the customproperties of stack "revPreferences" to sPreferenceArrayCache
       save stack "revPreferences" with format "7.0"
       local tJSON
       put serialize (sPreferenceArrayCache) into tJSON
@@ -2540,7 +2541,7 @@ function revIDEGetPreference pPreferenceName
    put __DevPreference (pPreferenceName) into tValue
    
    if tValue is empty then
-      put sPreferenceArrayCache[pPreferenceName] into tValue
+		put sPreferenceArrayCache[pPreferenceName] into tValue
       if tValue is empty and there is a stack "revPreferences" then
          put the pPreferenceName of stack "revPreferences" into tValue
       end if
@@ -2555,7 +2556,7 @@ Return a custompropertyset array
 function hxtIDEGetPropertySet pSetName
 	local tCustomPropertySet
 	put sPreferenceArrayCache[pSetName] into tCustomPropertySet
-	if tCustomPropertySet is empty and there is a stack "revPreferences" then
+	if the keys of tCustomPropertySet is empty and there is a stack "revPreferences" then
 		put the customproperties[pSetName] of stack "revPreferences" into tCustomPropertySet
 	end if
 	return tCustomPropertySet
@@ -2573,7 +2574,7 @@ end revIDEGetPreferenceOfSet
 to set the uservisible and loadOnStartup boolean values */
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
    local tArray
-   put sPreferenceArrayCache[pSetName] into tArray
+	put hxtIDEGetPropertySet(pSetName) into tArray
    put pValue into tArray[pPreferenceName]
    put tArray into sPreferenceArrayCache[pSetName]
    revInternal__SavePreferences
@@ -2584,6 +2585,19 @@ command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
    put pValue into tParams[3]
    ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
 end revIDESetPreferenceOfSet
+
+command hxtIDEDeletePreferenceOfSet pSetName, pPreferenceName
+   local tArray
+	put hxtIDEGetPropertySet(pSetName) into tArray
+   delete variable tArray[pPreferenceName]
+   put tArray into sPreferenceArrayCache[pSetName]
+   revInternal__SavePreferences
+   
+   local tParams
+   put pSetName into tParams[1]
+   put pPreferenceName into tParams[2]
+   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+end hxtIDEDeletePreferenceOfSet
 
 /* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
 command revIDEDeletePreferenceSet pSetName
@@ -2612,14 +2626,6 @@ private function __DevPreference pPreferenceName
 			end if
             break
 	end switch
-
---   if tValue is empty and sPreferenceArrayCache[pPreferenceName] is empty then
---      if pPreferenceName is "cScriptEditor,editor,font" and \
---            "Source Code Pro" is among the lines of the fontNames then
---         return "Source Code Pro"
---      end if
---   end if
-
    return tValue
 end __DevPreference
 
