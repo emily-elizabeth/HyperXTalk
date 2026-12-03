@@ -1,0 +1,31 @@
+Property : optional getter : optional setter	Label	Section	Editor	User Visible	Read Only	Group	Default	Options	Subsection	min	max	step
+type	date field											
+title	Date Field											
+svgicon	M4 22H96A4 4 0 0 1 100 26V54A4 4 0 0 1 96 58H4A4 4 0 0 1 0 54V26A4 4 0 0 1 4 22Z M6 28V52H94V28Z M12 36H52V44H12Z M70 31H74V34H82V31H86V34H90V49H66V34H70Z M70 39V45H86V39Z											
+												
+-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----
+name							Date Field					
+hxtDate:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Date	Basic	com.livecode.pi.string	true	false		no_default					
+hxtDateFormat:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Date format	Basic	com.livecode.pi.enum	true	false		no_default	medium,long,full,short,iso				
+hxtPlaceholder:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Placeholder	Basic	com.livecode.pi.string	true	false		no_default					
+hxtMinDate:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Earliest date	Basic	com.livecode.pi.string	true	false		no_default					
+hxtMaxDate:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Latest date	Basic	com.livecode.pi.string	true	false		no_default					
+hxtFirstDayOfWeek:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Week starts on	Basic	com.livecode.pi.enum	true	false		no_default	auto,Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday				
+hxtAppearance:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Appearance	Basic	com.livecode.pi.enum	true	false		no_default	auto,light,dark				
+hxtAccentColor:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Accent color	Basic	com.livecode.pi.color	true	false		no_default					
+tooltip												
+visible												
+disabled												
+layerMode												
+customProperties												
+textFont												
+textSize												
+textStyle												
+lockLoc							true					
+blendLevel												
+ink												
+dropShadow												
+innerShadow												
+outerGlow												
+innerGlow												
+colorOverlay												
