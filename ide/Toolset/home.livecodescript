@@ -1,6 +1,8 @@
 ﻿script "home"
 constant kImportantTextColor = "#569e54"
 
+local sPreferenceArrayCache
+
 on startup
 //     revSetTestEnvironment($TRAVIS is true)
 
@@ -352,6 +354,7 @@ private command revInternal__SetupPaths
          --            put the folder & slash & ".hyperxtalk/hyperxtalk/media/preferences" into sOldPreferencesPath
          --         end if
          
+         put the folder & slash & ".runrev/preferences" into sOldPreferencesPath
          put the folder & slash & ".hyperxtalk/preferences" into sPreferencesPath
          put the folder & slash & ".hyperxtalk/cache" into sCachePath
          put the folder & slash & ".hyperxtalk/crashlogs" into sCrashLogPath
@@ -446,7 +449,7 @@ command revInternal__SetupCustomizationPath
   # If there is a customization path set in the preferences, and it exists, then use it, otherwise
   # revert to old behavior.
   local tUserCustomizationPath
-  put the cCustomizationPath of stack "revPreferences" into tUserCustomizationPath
+	put revIDEGetPreference("cCustomizationPath") into tUserCustomizationPath
   if tUserCustomizationPath is not empty then
     put tUserCustomizationPath into sCustomizationPath
   else
@@ -596,19 +599,34 @@ function revInternal__StackFiles
    return tStackFiles
 end revInternal__StackFiles
 
+private function legacyPreferencesFile
+	local tLegacyFile
+	local tLegacyPreferencesStackFile # "revpreferences.rev"
+	local tLegacyEnterprisePreferencesStackFile # "reventerprise.rev"
+
+	put sOldPreferencesPath & "/livecode7.rev" into tLegacyPreferencesStackFile
+	--put sPreferencesPath & "/reventerprise.rev" into tLegacyEnterprisePreferencesStackFile
+	if there is a file tLegacyPreferencesStackFile then
+		put tLegacyPreferencesStackFile into tLegacyFile
+	--else if there is a file tLegacyEnterprisePreferencesStackFile then
+		--put tLegacyEnterprisePreferencesStackFile into tLegacyFile
+	end if
+
+	return tLegacyFile
+end legacyPreferencesFile
+
 private command revInternal__SetupPreferences
    revInternal__Log "Enter", "Preferences Setup"
    
-   local tOldPreferencesStackFile, tOldNewPreferencesStackFile
-   put sOldPreferencesPath & "/revpreferences.rev" into tOldPreferencesStackFile
-   put sPreferencesPath & "/reventerprise.rev" into tOldNewPreferencesStackFile
-   
-   local tPreferencesStackFile
-   put sPreferencesPath & "/" & toLower(kProductName) & ".rev" into tPreferencesStackFile
-   
+	local tLegacyFile
+	put legacyPreferencesFile() into tLegacyFile
+
    local tPreferencesStackFile7
    put sPreferencesPath & "/" & toLower(kProductName) & "7.rev" into tPreferencesStackFile7
    
+   --local tPreferencesStackFile7TxT
+   --put PrefsTxtFile(sPreferencesPath) into tPreferencesStackFile7TxT
+
    local tIndex, tStackFiles
    -- First check to see if we have a preferences stack file in the new location that
    -- will not load.
@@ -627,26 +645,21 @@ private command revInternal__SetupPreferences
    
    -- Next check to see that if there is a preferences file in the old location, if there
    -- there is no preferences stackfile in the new location.
-   if there is no file tPreferencesStackFile7 and there is a file tPreferencesStackFile then
-      revInternal__Log "Message", "Found 2.7 preferences file, copying to new location."
-      put url ("binfile:" & tPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
-   end if
+   --if there is no file tPreferencesStackFile7 and there is a file tPreferencesStackFile then
+   --   revInternal__Log "Message", "Found 2.7 preferences file, copying to new location."
+   --   put url ("binfile:" & tPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
+   --end if
    
-   if there is no file tPreferencesStackFile7 and there is a file tOldNewPreferencesStackFile then
+   if there is no file tPreferencesStackFile7 and tLegacyFile is not empty then
       revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
       -- MM-2012-05-03: Fixed typo - changed tOldPreferencesStackFile to tOldNewPreferencesStackFile
-      put url ("binfile:" & tOldNewPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
-   end if
-   
-   -- Next check to see if there is a preferences file in the new location under the
-   -- name 'reventerprise'.
-   if there is no file tPreferencesStackFile7 and there is a file tOldNewPreferencesStackFile then
-      revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
-      -- MM-2012-05-03: Fixed typo - changed tOldPreferencesStackFile to tOldNewPreferencesStackFile
-      put url ("binfile:" & tOldNewPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
+      put url ("binfile:" & tLegacyFile) into url ("binfile:" & tPreferencesStackFile7)
+		put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
+		#revInternal__SavePreferences
    end if
    
    if there is no file tPreferencesStackFile7 then
+		# build a new preferences file from scratch
       revInternal__Log "Message", "No Existing Preferences Stack Found"
       revInternal__Log "Message", "Copying template preferences to '" & tPreferencesStackFile7 & "'"
       
@@ -657,17 +670,18 @@ private command revInternal__SetupPreferences
       set the filename of stack "revpreferences" to tPreferencesStackFile7
       revInternal__ResetPreferences
       unlock messages
-      
    end if
    
+	put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
    -- ensure the script of stack preferences is empty
    -- as setprops could be dangerous
    set the script of stack tPreferencesStackFile7 to empty
    
    put the stackFiles of stack "Home" into tStackFiles
-   put return & "revPreferences", tPreferencesStackFile7 after tStackFiles
+   put cr & "revPreferences", tPreferencesStackFile7 after tStackFiles
    set the stackFiles of stack "Home" to tStackFiles
    
+		revInternal__SavePreferences
    revInternal__Log "Message", "Mapping Stack 'revpreferences.rev' to stackfile '" & tPreferencesStackFile7 & "'"
    
    revInternal__Log "Leave", "Preferences Setup"
@@ -870,6 +884,7 @@ command revInternal__ResetPreferences
    put "true" into tPropsArray["cShowAudioclips"]
    put "filtering" into tPropsArray["revHelpListMethod"]
    set the customProperties[""] of stack "revPreferences" to tPropsArray
+	put tPropsArray into sPreferenceArrayCache
    delete variable tPropsArray
    
    -- cABDoubleClick
@@ -879,6 +894,7 @@ command revInternal__ResetPreferences
    put "Play" into tPropsArray["audioclips"]
    put "Go" into tPropsArray["cards"]
    set the customProperties["cABDoubleClick"] of stack "revPreferences" to tPropsArray
+	put tPropsArray into sPreferenceArrayCache["cABDoubleClick"]
    delete variable tPropsArray
    
    -- cABCommandDoubleClick
@@ -888,6 +904,7 @@ command revInternal__ResetPreferences
    put "Edit Script" into tPropsArray["audioclips"]
    put "Edit Script" into tPropsArray["cards"]
    set the customProperties["cABCommandDoubleClick"] of stack "revPreferences" to tPropsArray
+	put tPropsArray into sPreferenceArrayCache["cABCommandDoubleClick"]
    delete variable tPropsArray
    
    -- cABOptionDoubleClick
@@ -897,6 +914,7 @@ command revInternal__ResetPreferences
    put "Property Inspector" into tPropsArray["audioclips"]
    put "Property Inspector" into tPropsArray["cards"]
    set the customProperties["cABOptionDoubleClick"] of stack "revPreferences" to tPropsArray
+	put tPropsArray into sPreferenceArrayCache["cABOptionDoubleClick"]
    delete variable tPropsArray
    
    revInternal__SavePreferences
@@ -906,11 +924,16 @@ end revInternal__ResetPreferences
 -- Internal Utility Functions
 --
 --
+
+private function PrefsTxtFile pPath
+   return pPath & "/" & toLower(kProductName) & ".txt"
+end PrefsTxtFile
+
 local sSavePreferencesMessage
 
 command revInternal__SavePreferences
    cancel sSavePreferencesMessage
-   send "__revInternal_SavePreferences" to me in 30 seconds
+   send "__revInternal_SavePreferences" to me in 20 seconds
    put the result into sSavePreferencesMessage
 end revInternal__SavePreferences
 
@@ -918,11 +941,29 @@ command __revInternal_SavePreferences
    lock messages
    -- MM-2014-02-22: [[ Bug 11442 ]] Saving the prefs stack when security permissions is true is not possible.
    try
+		set the customproperties of stack "revPreferences" to sPreferenceArrayCache
       save stack "revPreferences" with format "7.0"
+      local tJSON
+      put serialize (sPreferenceArrayCache) into tJSON
+      
+      if tJSON is not empty then
+         -- write tJSON out to a text file
+         local tPreferencesStackFileTxt
+         put PrefsTxtFile(revEnvironmentUserPreferencesPath()) into tPreferencesStackFileTxt
+         put tJSON into url ("file:" & tPreferencesStackFileTxt)
+      end if
    catch tError
+--answer tError
    end try
    unlock messages
 end __revInternal_SavePreferences
+
+private function serialize pArray
+   # convert pArray to a JSON object
+   local tJSON
+   put JSONExport(pArray) into tJSON
+   return tJSON
+end serialize
 
 private command revInternal__EnsureFolder pFolder
   revInternal__Log "Enter", "Ensuring Folder '" & pFolder & "'"
@@ -1119,7 +1160,8 @@ command revInternal__InitialiseSystem
    
    put true into tSuccess
    
-   get the cCrashReportStyle of stack "revPreferences"
+   --get the cCrashReportStyle of stack "revPreferences"
+	get revIDEGetPreference("cCrashReportStyle")
    if it is empty then
       get "Small"
    end if
@@ -1147,6 +1189,7 @@ command revInternal__InitialiseSystem
    -- property, so the set goes through "do" inside try and is simply skipped.
    local tAppearance
    put the cAppearance of stack "revPreferences" into tAppearance
+	put revIDEGetPreference("cAppearance") into tAppearance
    if tAppearance is not among the items of "system,light,dark" then
       put "system" into tAppearance
    end if
@@ -1385,7 +1428,8 @@ private command revInternal__SetupExternals
    
    # OK-2007-09-24 : Support for legacy drivers. If the legacy drivers are in use, then the revdb
    # external should come from the user legacy externals folder rather than the main externals folder.
-   if the cREVUseLegacyDrivers of stack "revPreferences" then
+   --if the cREVUseLegacyDrivers of stack "revPreferences" then
+	if revIDEGetPreference("cREVUseLegacyDrivers") then
       local tOffset
       put lineOffset("/revdb.", tExternals) into tOffset
       if tOffset is not 0 then
@@ -1511,7 +1555,7 @@ command revInternal__InitialiseDefaults
          break
    end switch
    
-   set the traceDelay to the cTraceDelay of stack "revPreferences"
+	set the traceDelay to revIDEGetPreference("cTraceDelay")
    
    revInternal__Log "Leave", "Defaults Initialisation"
    
@@ -1521,67 +1565,67 @@ end revInternal__InitialiseDefaults
 command revInternal__InitialiseOptions
    revInternal__Log "Enter", "Options Initialisation"
    
-   set the selectGroupedControls to the cSelectGrouped of stack "revPreferences"
-   set the tooltipDelay to the cREVToolTipDelay of stack "revPreferences"
-   set the grid to the cGrid of stack "revPreferences"
-   set the scriptTextFont to the cREVScriptFont of stack "revPreferences"
-   set the scriptTextSize to the cREVScriptSize of stack "revPreferences"
+   set the selectGroupedControls to revIDEGetPreference ("cSelectGrouped")
+   set the tooltipDelay to revIDEGetPreference ("cREVToolTipDelay")
+   set the grid to revIDEGetPreference ("cGrid")
+   set the scriptTextFont to revIDEGetPreference ("cREVScriptFont")
+   set the scriptTextSize to revIDEGetPreference ("cREVScriptSize")
    
-   if the cHttpProxy of stack "revPreferences" is not empty then
-      set the httpProxy to the cHttpProxy of stack "revPreferences"
+   if revIDEGetPreference ("cHttpProxy") is not empty then
+      set the httpProxy to revIDEGetPreference ("cHttpProxy")
    end if
+
+   set the gridSize to revIDEGetPreference ("cGridSize")
    
-   set the gridSize to the cGridSize of stack "revPreferences"
-   
-   if the cSelectionHandleColor of stack "revPreferences" is empty then
+   if revIDEGetPreference ("cSelectionHandleColor") is empty then
       set the selectionHandleColor to "Gray50"
    else
-      set the selectionHandleColor to the cSelectionHandleColor of stack "revPreferences"
+      set the selectionHandleColor to revIDEGetPreference ("cSelectionHandleColor")
    end if
    
-   set the navigationArrows to the cNavigationArrows of stack "revPreferences"
+   set the navigationArrows to revIDEGetPreference ("cNavigationArrows")
    
    global gREVShowStacks, gREVDevelopment
    if gREVDevelopment then
       put true into gREVShowStacks
-   else if the cShowRevolutionStacks of stack "revPreferences" is empty then
+   else if revIDEGetPreference ("cShowRevolutionStacks") is empty then
       put false into gREVShowStacks
    else
-      put the cShowRevolutionStacks of stack "revPreferences" into gREVShowStacks
+      put revIDEGetPreference ("cShowRevolutionStacks") into gREVShowStacks
    end if
    
    global gREVLanguageNames
-   put the cLanguageNames of card 1 of stack "revPreferences" into gREVLanguageNames
+   put revIDEGetPreference ("cLanguageNames") into gREVLanguageNames
    
    revInternal__Log "Message", "Obtained preference languageNames = " & gREVLanguageNames
    
    global gREVPopups
-   put the cRevPopups of stack "revPreferences" into gREVPopups
+   put revIDEGetPreference ("cRevPopups") into gREVPopups
    
    global gREVAutoFormat
-   put the cAutoFormat of stack "revPreferences" into gREVAutoFormat
+   put revIDEGetPreference ("cAutoFormat") into gREVAutoFormat
    
    global gREVUIScriptShortcut
-   put the cREVUIScriptShortcut of stack "revPreferences" into gREVUIScriptShortcut
+   put revIDEGetPreference ("cREVUIScriptShortcut") into gREVUIScriptShortcut
    
    global gREVScriptShortcut
-   put the cREVScriptShortcut of stack "revPreferences" into gREVScriptShortcut
+   put revIDEGetPreference ("cREVScriptShortcut") into gREVScriptShortcut
    
    global gREVCommentCharacter
-   if the cCommentCharacter of stack "revPreferences" is not empty then
-      put the cCommentCharacter of stack "revPreferences" into gREVCommentCharacter
+   if revIDEGetPreference ("cCommentCharacter") is not empty then
+      put revIDEGetPreference ("cCommentCharacter") into gREVCommentCharacter
    else
       put "--" into gREVCommentCharacter
    end if
    
    global gREVTemplateMasterName
-   put the cREVTemplateMasterName of stack "revPreferences" into gREVTemplateMasterName
+   put revIDEGetPreference ("cREVTemplateMasterName") into gREVTemplateMasterName
    
    global gREVAutoCreateProfiles
-   put the cREVAutoCreateProfiles of stack "revPreferences" into gREVAutoCreateProfiles
+   put revIDEGetPreference ("cREVAutoCreateProfiles") into gREVAutoCreateProfiles
    
    global gREVProfileReadOnly
-   put the cREVProfileReadOnly of stack "revPreferences" into gREVProfileReadOnly
+   put revIDEGetPreference ("cREVProfileReadOnly") into gREVProfileReadOnly
    
    revInternal__Log "Leave", "Options Initialisation"
    
@@ -1726,14 +1770,14 @@ end revInternal__InitialiseMenus
 command revInternal__InitialiseProjectBrowser
    revInternal__Log "Enter", "Project Browser Initialisation"
 
-   if the cAppOverview of stack "revPreferences" and there is a stack "revApplicationOverview" then
+   if revIDEGetPreference ("cAppOverview") and there is a stack "revApplicationOverview" then
       set the _ideoverride of stack "revApplicationOverview" to true
       toplevel "revApplicationOverview"
    end if
 
    // EJB
    if there is a stack "revProjectBrowser" then
-      if the cIDEProjectBrowserOpen of stack "revPreferences" is not false then
+      if revIDEGetPreference ("cIDEProjectBrowserOpen") is not false then
          modeless "revProjectBrowser"
       end if
    end if
@@ -1797,11 +1841,11 @@ command revInternal__InitialiseFinalSteps
    set the cREVGeneral["handlerlist"] of stack "revShortCutsLibrary" to revInternal__FilterHandlerList(the revAvailableHandlers of stack "revShortCutsLibrary")
    
    revInternal__Log "Message", "Setting up verbose debugging"
-   send "revVerboseDebug" && the cVerboseDebug of stack "revPreferences" to stack "revFrontScriptLibrary"
+   dispatch "revVerboseDebug" to stack "revFrontScriptLibrary" with revIDEGetPreference ("cVerboseDebug")
    
-   if the cBackDrop of stack "revPreferences" is not "none" then
+   if revIDEGetPreference ("cBackDrop") is not "none" then
       revInternal__Log "Message", "Setting up backdrop"
-      set the backdrop to the cBackDropColor of stack "revPreferences"
+      set the backdrop to revIDEGetPreference ("cBackDropColor")
    end if
    
    revInternal__Log "Message", "Closing Splash"
@@ -2394,7 +2438,7 @@ end revEnvironmentDistributionPath
 
 private function hookToolsPath pPath, pDefault
    dispatch function "revHookGetToolsPath" to me with pPath
-   if it is "handled" then
+   if it is not "unhandled" then
       return the result
    end if
    return pDefault
@@ -2457,6 +2501,135 @@ private function revEnvironmentGuessRepositoryPath pEnginePath
 end revEnvironmentGuessRepositoryPath
 
 --------------------------------------------------------------------------------
+
+function revIDEPreferenceNames
+	local tArrayKeys
+	put the keys of sPreferenceArrayCache into tArrayKeys
+	return tArrayKeys
+end revIDEPreferenceNames
+
+/*
+Sets a preference.
+
+pPreferenceName (String): The name of the preference to set
+pValue (Any): The value to set the preference to
+tags: preferences
+Example: revIDESetPreference "text size", 12
+*/
+command revIDESetPreference pPreferenceName, pValue
+   if sPreferenceArrayCache[pPreferenceName] is not pValue then
+      set the pPreferenceName of stack "revpreferences" to pValue
+      put pValue into sPreferenceArrayCache[pPreferenceName]
+      revInternal__SavePreferences
+      ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
+   end if
+end revIDESetPreference
+
+/*
+Gets a preference.
+
+pPreferenceName (String): The name of the preference to set
+pValue (Any): The value to set the preference to
+tags: preferences
+Example: put revIDEGetPreference("text size") into tTextSize
+Returns (Any): The value of the preference
+*/
+function revIDEGetPreference pPreferenceName
+   local tValue
+   
+   # see if we should use default values
+   put __DevPreference (pPreferenceName) into tValue
+   
+   if tValue is empty then
+		put sPreferenceArrayCache[pPreferenceName] into tValue
+      if tValue is empty and there is a stack "revPreferences" then
+         put the pPreferenceName of stack "revPreferences" into tValue
+      end if
+   end if
+   
+   return tValue
+end revIDEGetPreference
+
+/*
+Return a custompropertyset array
+*/
+function hxtIDEGetPropertySet pSetName
+	local tCustomPropertySet
+	put sPreferenceArrayCache[pSetName] into tCustomPropertySet
+	if the keys of tCustomPropertySet is empty and there is a stack "revPreferences" then
+		put the customproperties[pSetName] of stack "revPreferences" into tCustomPropertySet
+	end if
+	return tCustomPropertySet
+end hxtIDEGetPropertySet
+
+/* this is only called from revextensionlibrary.livecodescript
+to check the uservisible and loadOnStartup boolean values */
+function revIDEGetPreferenceOfSet pSetName, pPreferenceName
+   local tCustomPropertySet
+   put hxtIDEGetPropertySet(pSetName) into tCustomPropertySet
+   return tCustomPropertySet[pPreferenceName]
+end revIDEGetPreferenceOfSet
+
+/* this is only called from revextensionlibrary.livecodescript
+to set the uservisible and loadOnStartup boolean values */
+command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
+   local tArray
+	put hxtIDEGetPropertySet(pSetName) into tArray
+   put pValue into tArray[pPreferenceName]
+   put tArray into sPreferenceArrayCache[pSetName]
+   revInternal__SavePreferences
+   
+   local tParams
+   put pSetName into tParams[1]
+   put pPreferenceName into tParams[2]
+   put pValue into tParams[3]
+   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+end revIDESetPreferenceOfSet
+
+command hxtIDEDeletePreferenceOfSet pSetName, pPreferenceName
+   local tArray
+	put hxtIDEGetPropertySet(pSetName) into tArray
+   delete variable tArray[pPreferenceName]
+   put tArray into sPreferenceArrayCache[pSetName]
+   revInternal__SavePreferences
+   
+   local tParams
+   put pSetName into tParams[1]
+   put pPreferenceName into tParams[2]
+   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+end hxtIDEDeletePreferenceOfSet
+
+/* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
+command revIDEDeletePreferenceSet pSetName
+   delete variable sPreferenceArrayCache[pSetName]
+   revInternal__SavePreferences
+end revIDEDeletePreferenceSet
+
+private function __DevPreference pPreferenceName
+	local tValue
+	if not revEnvironmentIsInstalled() then
+		switch pPreferenceName
+			case "cScriptEditor,editor,commentchar"
+				put "--" into tValue
+				break
+			case "cScriptEditor,editor,tabdepth"
+				put 3 into tValue
+				break
+		end switch
+	end if
+	switch pPreferenceName
+		case "cScriptEditor,editor,font"
+			if sPreferenceArrayCache[pPreferenceName] is empty then
+				if "Source Code Pro" is among the lines of the fontNames then
+            		put "Source Code Pro" into tValue
+				end if
+			end if
+            break
+	end switch
+   return tValue
+end __DevPreference
+
+--------------------------------------------------------------------------------
 -- Global Environment Functions - General Support
 --
 
@@ -2483,4 +2656,4 @@ function revEnvironmentPlatform
    return tPlatform
 end revEnvironmentPlatform
 */
-                                                                                                                                                                                                                                                                
+
