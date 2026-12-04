@@ -1,0 +1,57 @@
+Property : optional getter : optional setter	Label	Section	Editor	User Visible	Read Only	Group	Default	Options	Subsection	min	max	step
+type	splitter											
+title	Splitter											
+svgicon	M0 0H40V80H0Z M6 6V74H34V6Z M47 0H53V80H47Z M60 0H100V80H60Z M66 6V74H94V6Z											
+												
+-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----
+name							Splitter					
+splitOrientation:revIDEGetSplitterProperty:revIDESetSplitterProperty	Orientation	Basic	com.livecode.pi.enum	true	false		no_default	vertical,horizontal				
+splitFirst:revIDEGetSplitterProperty:revIDESetSplitterProperty	First control	Basic	com.livecode.pi.enum	true	false		no_default	execute:put revIDESplitterControlOptions() into it				
+splitSecond:revIDEGetSplitterProperty:revIDESetSplitterProperty	Second control	Basic	com.livecode.pi.enum	true	false		no_default	execute:put revIDESplitterControlOptions() into it				
+splitPosition:revIDEGetSplitterProperty:revIDESetSplitterProperty	Position	Basic	com.livecode.pi.number	true	false		no_default			0		1
+splitMinFirst:revIDEGetSplitterProperty:revIDESetSplitterProperty	Minimum size of first	Basic	com.livecode.pi.number	true	false		no_default			0		1
+splitMinSecond:revIDEGetSplitterProperty:revIDESetSplitterProperty	Minimum size of second	Basic	com.livecode.pi.number	true	false		no_default			0		1
+splitGapFirst:revIDEGetSplitterProperty:revIDESetSplitterProperty	Gap to first control	Basic	com.livecode.pi.number	true	false		no_default			0		1
+splitGapSecond:revIDEGetSplitterProperty:revIDESetSplitterProperty	Gap to second control	Basic	com.livecode.pi.number	true	false		no_default			0		1
+splitKeep:revIDEGetSplitterProperty:revIDESetSplitterProperty	On resize keep	Basic	com.livecode.pi.enum	true	false		no_default	first,second,fraction				
+splitShrink:revIDEGetSplitterProperty:revIDESetSplitterProperty	Second when squeezed	Basic	com.livecode.pi.enum	true	false		no_default	resize,displace				
+splitCollapsible:revIDEGetSplitterProperty:revIDESetSplitterProperty	Double-click hides	Basic	com.livecode.pi.enum	true	false		no_default	none,first,second				
+splitCollapsed:revIDEGetSplitterProperty:revIDESetSplitterProperty	Collapsed	Basic	com.livecode.pi.boolean	true	false		no_default					
+label
+tooltip												
+style							rectangle	rectangle,roundrect,line,oval,regular,line,curve,polygon				
+opaque							true					
+visible												
+disabled												
+showName							false					
+antialiased							true					
+lineSize							0					
+dashes												
+layerMode												
+behavior												
+foregroundColor						Border fill						
+foregroundPattern						Border fill						
+backgroundColor							150,150,150					
+backgroundPattern												
+fillGradient												
+strokeGradient												
+topColor												
+topPattern												
+bottomColor												
+bottomPattern												
+customProperties												
+blendLevel							0	0,100				
+ink												
+textFont												
+textSize												
+textStyle												
+textAlign							center					
+margins							8					
+lockLoc							false					
+width							6					
+height							200					
+dropShadow												
+innerShadow												
+outerGlow												
+innerGlow												
+colorOverlay												

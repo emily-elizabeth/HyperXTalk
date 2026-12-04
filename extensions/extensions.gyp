@@ -87,6 +87,8 @@
 				'script-libraries/shakecontrol/shakecontrol.livecodescript',
 				'script-libraries/hxtpm/hxtpm.livecodescript',
 				'script-libraries/photonjson/photonjson.livecodescript',
+				'script-libraries/splitter/splitter.livecodescript',
+				'script-libraries/datepicker/datepicker.livecodescript',
 			],
 			'conditions':
 			[
