@@ -201,6 +201,7 @@ command revIDEDockSet pOn
          end repeat
       end if
       revIDESetPreference kDockPreference, true
+      __hidePanesInBackground true
       __closeToolsPalette
       __relayoutMenubar
       revIDEDockEnsurePanes
@@ -212,6 +213,7 @@ command revIDEDockSet pOn
       __closePopover
       __showPanesHiddenForRun
       revIDESetPreference kDockPreference, false
+      __hidePanesInBackground false
       put empty into sWellRect
       put empty into sColumnWidth
       __closeDivider
@@ -235,6 +237,26 @@ command revIDEDockSet pOn
       __refreshPaneFrames
    end if
 end revIDEDockSet
+
+# On Linux a palette is kept above every window on the screen, those of
+# other applications included, so the panes covered the edges of whatever
+# application was in front. The engine hides palettes while another
+# application is in front if "the hidePalettes" is set (as it is on macOS
+# by default), so it is set while the layout is on and put back after.
+local sHidePalettesWas
+
+private command __hidePanesInBackground pOn
+   if the platform is not "Linux" then exit __hidePanesInBackground
+   if pOn then
+      if sHidePalettesWas is empty then
+         put the hidePalettes into sHidePalettesWas
+      end if
+      set the hidePalettes to true
+   else if sHidePalettesWas is not empty then
+      set the hidePalettes to sHidePalettesWas
+      put empty into sHidePalettesWas
+   end if
+end __hidePanesInBackground
 
 # The panes' headers have a detach button only while the layout is on, so
 # they are drawn again when it is switched.
@@ -274,6 +296,7 @@ command revIDEDockLayout pWhen
    put sWellRect into tOldWell
    try
       if pWhen is "startup" then
+         __hidePanesInBackground true
          __closeToolsPalette
          __relayoutMenubar
          send "revIDEDockEnsurePanes" to me in 500 milliseconds
@@ -464,6 +487,9 @@ has the whole screen.
 */
 command revIDEDockEnsurePanes
    if not revIDEDockIsOn() then exit revIDEDockEnsurePanes
+   # Here as well as where the layout is switched on: at start-up the
+   # property is set back to its default after the first layout is done.
+   __hidePanesInBackground true
    
    local tStack
    if __panesWanted() then
