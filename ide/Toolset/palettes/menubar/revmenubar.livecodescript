@@ -1699,6 +1699,10 @@ private function revMenubarToolsMenu pContext
    end if
    put toggleMenuItem("&Paint and Draw Tools", "paint" is among the items of revIDEGetPreference("revTools_show")) & return after tTools
    put "!i:paintpalette " before line -1 of tTools  -- added RK 7.4.26
+   if revIDEDockIsOn() then
+      # Docked layout: this item only changes the Tools palette.
+      put "(" before line -1 of tTools
+   end if
    put "-" & return after tTools
    
    put toggleMenuItem("Project Browser/Cmd Shift P", revIDEPaletteIsVisible("project browser")) & return after tTools
