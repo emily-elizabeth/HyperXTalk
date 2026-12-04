@@ -132,8 +132,9 @@ thirdparty/libzip
 thirdparty/libcairo
 thirdparty/libgif
 thirdparty/libjpeg
-thirdparty/libpng
-thirdparty/libzip
+thirdparty/libpng/*
+thirdparty/libzip/*
+thirdparty/*
 
 # Windows build artifacts
 *.idb
