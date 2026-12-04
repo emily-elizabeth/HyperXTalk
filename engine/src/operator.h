@@ -129,6 +129,119 @@ public:
     }
 };
 
+// A comparison of two values. This is MCBinaryOperatorCtxt<MCValueRef, bool>
+// with one addition: if both sides turn out to be numbers already (or text
+// whose numeric value is known), they are compared as such straight away by
+// EvalNumbersMethod, rather than each being turned into a value first only
+// for EvalMethod to turn it back into a number.
+template<void (*EvalMethod)(MCExecContext&, MCValueRef, MCValueRef, bool&),
+         bool (*EvalNumbersMethod)(real64_t, real64_t),
+         Exec_errors EvalLeftError,
+         Exec_errors EvalRightError,
+         Factor_rank Rank>
+class MCComparisonOperatorCtxt: public MCBinaryOperator
+{
+public:
+    MCComparisonOperatorCtxt()
+    {
+        rank = Rank;
+    }
+
+    virtual void eval_ctxt(MCExecContext &ctxt, MCExecValue &r_value)
+    {
+        MCExecValue t_left;
+        left -> eval_ctxt(ctxt, t_left);
+        if (ctxt . HasError())
+        {
+            ctxt . LegacyThrow(EvalLeftError);
+            return;
+        }
+
+        // A value which is not a number is made into a valueref now, as it
+        // always has been before the right-hand side is evaluated; a number
+        // is left as it is until it is known whether it needs to be.
+        real64_t t_left_number;
+        bool t_left_is_number;
+        t_left_is_number = MCExecTypeFetchKnownNumber(t_left, t_left_number);
+        if (!t_left_is_number &&
+            !converttovalueref(ctxt, t_left, EvalLeftError))
+            return;
+
+        MCExecValue t_right;
+        right -> eval_ctxt(ctxt, t_right);
+        if (ctxt . HasError())
+        {
+            MCExecTypeRelease(t_left);
+            ctxt . LegacyThrow(EvalRightError);
+            return;
+        }
+
+        // Two references to one and the same value are left to EvalMethod,
+        // which treats that case specially.
+        real64_t t_right_number;
+        if (t_left_is_number &&
+            MCExecTypeFetchKnownNumber(t_right, t_right_number) &&
+            !(MCExecTypeIsValueRef(t_left . type) &&
+              MCExecTypeIsValueRef(t_right . type) &&
+              t_left . valueref_value == t_right . valueref_value))
+        {
+            bool t_result;
+            t_result = EvalNumbersMethod(t_left_number, t_right_number);
+
+            MCExecTypeRelease(t_left);
+            MCExecTypeRelease(t_right);
+
+            MCExecValueTraits<bool>::set(r_value, t_result);
+            return;
+        }
+
+        if (!converttovalueref(ctxt, t_left, EvalLeftError))
+        {
+            MCExecTypeRelease(t_right);
+            return;
+        }
+
+        if (!converttovalueref(ctxt, t_right, EvalRightError))
+        {
+            MCValueRelease(t_left . valueref_value);
+            return;
+        }
+
+        bool t_result;
+        EvalMethod(ctxt, t_left . valueref_value, t_right . valueref_value, t_result);
+
+        MCValueRelease(t_left . valueref_value);
+        MCValueRelease(t_right . valueref_value);
+
+        if (!ctxt . HasError())
+            MCExecValueTraits<bool>::set(r_value, t_result);
+    }
+
+private:
+    // Turn x_value into a valueref if it is not one already, as evaluating
+    // the operand as an MCValueRef does. On failure the value has been
+    // released and p_error thrown.
+    static bool converttovalueref(MCExecContext& ctxt, MCExecValue& x_value, Exec_errors p_error)
+    {
+        if (MCExecTypeIsValueRef(x_value . type))
+            return true;
+
+        MCValueRef t_valueref;
+        MCExecTypeConvertAndReleaseAlways(ctxt, x_value . type, &x_value, kMCExecValueTypeValueRef, &t_valueref);
+        if (ctxt . HasError())
+        {
+            ctxt . LegacyThrow(p_error);
+            return false;
+        }
+
+        // The value is recorded as a plain valueref whatever it holds, so
+        // that it is recognised as already converted.
+        x_value . type = kMCExecValueTypeValueRef;
+        x_value . valueref_value = t_valueref;
+        return true;
+    }
+};
+
 template<void (*Eval)(MCExecContext&, real64_t, real64_t, real64_t&),
          void (*EvalArrayByNumber)(MCExecContext&, MCArrayRef, real64_t, MCArrayRef&),
          void (*EvalArrayByArray)(MCExecContext&, MCArrayRef, MCArrayRef, MCArrayRef&),
@@ -323,13 +436,13 @@ class MCDiv : public MCMultiBinaryOperatorCtxt<
         FR_MULDIV>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_IntDiv; } };
 
-class MCEqual : public MCBinaryOperatorCtxt<MCValueRef, bool, MCLogicEvalIsEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_EQUAL>
+class MCEqual : public MCComparisonOperatorCtxt<MCLogicEvalIsEqualTo, MCLogicIsNumberEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_EQUAL>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_Equal; } };
 
-class MCGreaterThan : public MCBinaryOperatorCtxt<MCValueRef, bool, MCLogicEvalIsGreaterThan, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
+class MCGreaterThan : public MCComparisonOperatorCtxt<MCLogicEvalIsGreaterThan, MCLogicIsNumberGreaterThan, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_Greater; } };
 
-class MCGreaterThanEqual : public MCBinaryOperatorCtxt<MCValueRef, bool, MCLogicEvalIsGreaterThanOrEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
+class MCGreaterThanEqual : public MCComparisonOperatorCtxt<MCLogicEvalIsGreaterThanOrEqualTo, MCLogicIsNumberGreaterThanOrEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_GreaterEq; } };
 
 class MCGrouping : public MCExpression
@@ -365,10 +478,10 @@ public:
 class MCItem : public MCBinaryOperatorCtxt<MCStringRef, MCStringRef, MCStringsEvalConcatenateWithComma, EE_CONCAT_BADLEFT, EE_CONCAT_BADRIGHT, FR_CONCAT>
 {};
 
-class MCLessThan : public MCBinaryOperatorCtxt<MCValueRef, bool, MCLogicEvalIsLessThan, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
+class MCLessThan : public MCComparisonOperatorCtxt<MCLogicEvalIsLessThan, MCLogicIsNumberLessThan, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_Less; } };
 
-class MCLessThanEqual : public MCBinaryOperatorCtxt<MCValueRef, bool, MCLogicEvalIsLessThanOrEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
+class MCLessThanEqual : public MCComparisonOperatorCtxt<MCLogicEvalIsLessThanOrEqualTo, MCLogicIsNumberLessThanOrEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_COMPARISON>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_LessEq; } };
 
 class MCMinus : public MCMultiBinaryOperator
@@ -428,7 +541,7 @@ public:
 class MCNotBits : public MCUnaryOperatorCtxt<uinteger_t, MCMathEvalBitwiseNot, EE_NOTBITS_BADRIGHT, FR_UNARY>
 {};
 
-class MCNotEqual : public MCBinaryOperatorCtxt<MCValueRef, bool, MCLogicEvalIsNotEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_EQUAL>
+class MCNotEqual : public MCComparisonOperatorCtxt<MCLogicEvalIsNotEqualTo, MCLogicIsNumberNotEqualTo, EE_FACTOR_BADLEFT, EE_FACTOR_BADRIGHT, FR_EQUAL>
 { public: HXTExprType hxt_expr_type() const override { return kHXTExpr_NotEqual; } };
 
 class MCOr : public MCExpression

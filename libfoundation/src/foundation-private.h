@@ -176,7 +176,9 @@ enum
     // If set, the string has been converted to a number
     kMCStringFlagHasNumber = 1 << 6,
     // If set, indicates that the string can be losslessly nativized
-    kMCStringFlagCanBeNative = 1 << 7
+    kMCStringFlagCanBeNative = 1 << 7,
+    // If set, converting the string to a number has been tried and failed
+    kMCStringFlagIsNotNumber = 1 << 8
 };
 
 enum
