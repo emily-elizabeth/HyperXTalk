@@ -127,8 +127,9 @@ prebuilt/bin
 prebuilt/share
 prebuilt/build
 prebuilt/fetched
+prebuilt/include/unicode
 
-# Windows build artefacts
+# Windows build artifacts
 *.idb
 *.pdb
 # ide/Runtime/Windows/x86-64/Standalone is now tracked (needed for building Windows standalones on Mac)
@@ -139,4 +140,5 @@ prebuilt/fetched
 *.cer
 *.mobileprovision
 codesign.cfg
-/thirdparty
+thirdparty/
+
