@@ -2076,10 +2076,39 @@ function ideUserMainStacks
    return __ideRemoveIDEStackNamesFromList(the mainstacks)
 end ideUserMainStacks
 
-private function __ideRemoveIDEStackNamesFromList pStackNames
+# Some of the IDE's own stacks have names that do not mark them as such
+# ("Color Chooser", "Print Dialog", script libraries installed as
+# extensions). They are loaded whenever the dictionary is rebuilt, and then
+# showed up in the Project Browser as if they were the user's. Tell them by
+# where their file is: inside the IDE itself or one of the extensions,
+# libraries or plugins folders.
+private function __ideStackFileIsPartOfIDE pStackName
+   local tFile, tFolder, tFolders
+   if there is not a stack pStackName then return false
+   put the effective filename of stack pStackName into tFile
+   if tFile is empty then return false
+   
+   put revIDESpecialFolderPath("IDE") into tFolders
+   put return & revIDESpecialFolderPath("extensions") after tFolders
+   put return & revIDESpecialFolderPath("user extensions") after tFolders
+   put return & revIDESpecialFolderPath("user libraries") after tFolders
+   put return & revIDESpecialFolderPath("user plugins") after tFolders
+   if not revEnvironmentIsInstalled() then
+      put return & revEnvironmentRepositoryPath() & "/extensions" after tFolders
+   end if
+   repeat for each line tFolder in tFolders
+      if tFolder is empty then next repeat
+      if tFile begins with (tFolder & slash) then return true
+   end repeat
+   return false
+end __ideStackFileIsPartOfIDE
+
+private function __ideRemoveIDEStackNamesFromList pStackNames, pByNameOnly
    local tFiltered
    repeat for each line tName in pStackNames
       if revIDEStackNameIsIDEStack(tName) then next repeat
+      if __ideStackIsAutoCompletePopup(tName) then next repeat
+      if pByNameOnly is not true and __ideStackFileIsPartOfIDE(tName) then next repeat
       if tFiltered is empty then
          put tName into tFiltered
       else
@@ -2089,7 +2118,10 @@ private function __ideRemoveIDEStackNamesFromList pStackNames
    return tFiltered
 end __ideRemoveIDEStackNamesFromList
 
-private function __ideFilterStackNameListWithPreference pStackNames
+# pByNameOnly: true to leave out only the stacks whose names mark them as
+# the IDE's, as this always did. Otherwise stacks are also left out by where
+# their file is: see __ideStackFileIsPartOfIDE.
+private function __ideFilterStackNameListWithPreference pStackNames, pByNameOnly
    # Are IDE stacks required
    local tShowIDEStacks
    put revIDEGetPreference("cShowRevolutionStacks") into tShowIDEStacks
@@ -2098,8 +2130,28 @@ private function __ideFilterStackNameListWithPreference pStackNames
       return pStackNames
    end if
    
-   return __ideRemoveIDEStackNamesFromList(pStackNames)
+   return __ideRemoveIDEStackNamesFromList(pStackNames, pByNameOnly)
 end __ideFilterStackNameListWithPreference
+
+/**
+Returns true if the named stack belongs to the IDE or to something installed
+alongside it (an extension, library or plugin), as opposed to being a stack
+the user is working on.
+*/
+function revIDEStackIsPartOfIDE pStackName
+   if __ideStackIsAutoCompletePopup(pStackName) then return true
+   return revIDEStackNameIsIDEStack(pStackName) or __ideStackFileIsPartOfIDE(pStackName)
+end revIDEStackIsPartOfIDE
+
+# The Script Editor's autocomplete popups are made at run time, so they have
+# no file to go by, and their names do not mark them as the IDE's. They are
+# recognised here by name, for the lists only. They must NOT be made IDE
+# stacks in the full sense (the _ideoverride property): the Script Editor
+# hides the IDE's palettes while it is in front, and the popup would then be
+# hidden the moment it appeared.
+private function __ideStackIsAutoCompletePopup pStackName
+   return pStackName begins with "ideAutoCompletePopup"
+end __ideStackIsAutoCompletePopup
 
 private function __ideRemoveIDEObjectIDsFromList pObjectList
    local tFiltered
@@ -2243,7 +2295,9 @@ returns (array): A numerically keyed (for ordering) array with property:value pa
 function revIDEStacksInUse
    # Get the list of frontscripts
    local tStacksInUse
-   put __ideFilterStackNameListWithPreference(the stacksInUse) into tStacksInUse
+   # By name only: the user's own libraries live in the libraries and
+   # extensions folders, and this section is where they are asked for.
+   put __ideFilterStackNameListWithPreference(the stacksInUse, true) into tStacksInUse
    
    # Create the list of properties to retrieve
    local tProperties
@@ -5105,6 +5159,10 @@ If the palette is being opened for the first time, it is placed in a predetermin
 on revIDEPositionPalette pStackName
    if there is not a stack pStackName then exit revIDEPositionPalette
    
+   # Docked layout: a pane is placed by the docked layout, not put back at
+   # the position it had when it was a floating palette.
+   if revIDEDockIsOn() and revIDEDockManages(pStackName) then exit revIDEPositionPalette
+   
    local tRect
    put revIDEGetPaletteRectPreference(pStackName) into tRect
    
@@ -5214,6 +5272,13 @@ function __isRect pRect
 end __isRect
 
 on revIDESetPaletteRectPreference pStackName
+   # Docked layout: the rect of a docked pane is not its floating position.
+   # Every other stack (the toolbar, the Dictionary, a detached pane) keeps
+   # its position as usual.
+   if revIDEDockIsOn() and revIDEDockManages(pStackName) then
+      exit revIDESetPaletteRectPreference
+   end if
+   
    # If the stack is iconic its topleft is -32000,-32000, so don't store the rect
    if the iconic of stack pStackName then
       exit revIDESetPaletteRectPreference
@@ -5273,6 +5338,9 @@ command revIDEOpenPalette pPaletteName
    if there is not a stack tStackName then return __revIDEError("No such palette:" && pPaletteName)
    
    hide stack tStackName
+   # Docked layout: put a pane where it belongs before it is shown, or it
+   # appears at its floating position for a moment and then jumps.
+   revIDEDockPlaceBeforeShowing tStackName
    switch pPaletteName
       case "message box"
          -- The message box needs to be brought to the front as it takes keyboard focus
@@ -5294,7 +5362,13 @@ command revIDEOpenPalette pPaletteName
       case "plugin preferences"
       case "about"
          // HXT      case "resource center"
-         modeless stack tStackName
+         if pPaletteName is "project browser" and revIDEDockIsOn() and revIDEDockManages(tStackName) then
+            # Docked layout: every pane is a palette, the Project Browser
+            # included. The dock library says why.
+            palette stack tStackName
+         else
+            modeless stack tStackName
+         end if
          break
       case "dictionary"
       case "guide"
@@ -5322,6 +5396,7 @@ command revIDEOpenPalette pPaletteName
    end switch
    show stack tStackName
    revIDEMessageSend "ideOpenPalette", pPaletteName
+   revIDEDockLayout
 end revIDEOpenPalette
 
 function revIDEPaletteIsVisible pPaletteName
@@ -12085,6 +12160,7 @@ on revIDETogglePalette pPaletteName
       revIDEOpenPalette pPaletteName
    else
       close stack tStackName
+      revIDEDockLayout
    end if
 end revIDETogglePalette
 
@@ -13003,7 +13079,11 @@ command revIDERestoreDevelopmentTools
    set the defaultMenuBar to the long id of group "revMenuBar" of stack revIDEPaletteToStackName("menubar")
    set the width of stack "revMenuBar" to the width of stack "revMenuBar" + 1 -- bug 1806
    set the width of stack "revMenuBar" to the width of stack "revMenuBar" - 1
-   ideSetWindowBoundingRect
+   if revIDEDockIsOn() then
+      revIDEDockLayout "startup"
+   else
+      ideSetWindowBoundingRect
+   end if
    choose gREVRestore["tool"]
    
    -- Restore the script debug mode
@@ -15576,7 +15656,11 @@ private function hasConnection
 end hasConnection
 
 on ideDesktopChanged
-   ideSetWindowBoundingRect
+   if revIDEDockIsOn() then
+      revIDEDockLayout
+   else
+      ideSetWindowBoundingRect
+   end if
 end ideDesktopChanged
 
 /**
@@ -15586,6 +15670,12 @@ Update the window bounding rect for the current IDE palette layout
 */
 
 command ideSetWindowBoundingRect
+   # Docked layout: the space between the panes is the bounding rect.
+   if revIDEDockIsOn() then
+      revIDEDockSetBoundingRect
+      exit ideSetWindowBoundingRect
+   end if
+   
    local tMenuBar
    put revIDEPaletteToStackName("menubar") into tMenuBar
    
