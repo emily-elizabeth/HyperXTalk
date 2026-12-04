@@ -955,6 +955,12 @@ private command __placeDivider pLeft, pTop, pRight, pBottom, pStack
       set the mainStack of stack pStack to the short name of me
       set the decorations of stack pStack to kDockDecorations
       set the resizable of stack pStack to false
+      # A divider is thinner than a stack's default minimum size (32).
+      # On Linux the engine then asks the window manager, on every
+      # geometry event, to make the window that big; under Mutter that
+      # never settles, and the IDE could not quit.
+      set the minWidth of stack pStack to 1
+      set the minHeight of stack pStack to 1
       set the script of stack pStack to __dividerScript(pStack)
       __addDividerCursor pStack
       # Creating a stack opens it as an ordinary (toplevel) window. Close
