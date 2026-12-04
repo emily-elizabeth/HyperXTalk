@@ -23,6 +23,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "foundation-private.h"
 
+#include <mutex>
+
 ////////////////////////////////////////////////////////////////////////////////
 
 static bool __MCValueInter(__MCValue *value, bool release, MCValueRef& r_unique_value);
@@ -130,8 +132,10 @@ MCValueRef MCValueRetain(MCValueRef p_value)
 	MCAssert(self != nil);
     __MCAssertIsValue(self);
     
-	MCAssert(self -> references != UINT32_MAX);
-	self -> references += 1;
+	// Use an atomic increment so concurrent retain/release from worker threads
+	// cannot race on the reference count.
+	MCAssert(__atomic_load_n(&self -> references, __ATOMIC_RELAXED) != UINT32_MAX);
+	__atomic_fetch_add(&self -> references, 1u, __ATOMIC_RELAXED);
 
 	return self;
 }
@@ -146,15 +150,15 @@ void MCValueRelease(MCValueRef p_value)
     
     __MCAssertIsValue(self);
         
-    uint32_t t_new_references;
-    t_new_references = self -> references - 1;
-    if (t_new_references == 0)
+    // Atomically decrement the reference count with release ordering so that
+    // any writes this thread has made to the object are visible to whichever
+    // thread performs the final release.  An acquire fence before the
+    // destructor ensures we see all writes from every prior releaser.
+    if (__atomic_fetch_sub(&self -> references, 1u, __ATOMIC_RELEASE) == 1)
     {
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
         __MCValueDestroy(self);
-        return;
     }
-    
-    self -> references = t_new_references;
     return;
 }
 
@@ -754,6 +758,12 @@ const uindex_t __kMCValueHashTableCapacities[] = {
 static uindex_t s_unique_value_count = 0;
 static uint8_t s_unique_value_capacity_idx = 0;
 static __MCUniqueValueBucket *s_unique_values = nil;
+// Protects all accesses to s_unique_values, s_unique_value_count, and
+// s_unique_value_capacity_idx.  std::recursive_mutex is used because
+// __MCValueInter can release values (via __MCValueImmutableCopy) that
+// are themselves interred, which calls __MCValueUninter re-entrantly
+// on the same thread.
+static std::recursive_mutex s_unique_values_mutex;
 
 static uindex_t __MCValueFindUniqueValueBucket(__MCValue *p_value, hash_t p_hash)
 {
@@ -979,6 +989,8 @@ static bool __MCValueRehashUniqueValues(index_t p_new_item_count)
 
 static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique_self)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+
 	// Compute the hash code for the value.
 	hash_t t_hash;
 	t_hash = MCValueHash(self);
@@ -1035,6 +1047,8 @@ static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique
 
 static void __MCValueUninter(__MCValue *self)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+
 	// Compute the hash code for the value.
 	hash_t t_hash;
 	t_hash = MCValueHash(self);

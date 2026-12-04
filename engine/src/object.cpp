@@ -80,6 +80,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "platform.h"
 #endif
 
+#include "mcworker.h"
+
 ////////////////////////////////////////////////////////////////////////////////
 
 uint1 MCObject::dashlist[2] = {4, 4};
@@ -1178,6 +1180,21 @@ Exec_stat MCObject::handle(Handler_type htype, MCNameRef mess, MCParameter *para
 	{
 		if (stat == ES_PASS || stat == ES_NOT_HANDLED)
 		{
+			// Guard: on a worker thread, never propagate a message beyond
+			// the worker's own backing stack.  The worker's MCStack has
+			// its parent set to the home stack so that the !parent guard
+			// at the top of MCObject::message() is satisfied, but actually
+			// executing main-thread handlers from a worker thread would
+			// crash the engine (MCscreen calls, debug hooks, UI access).
+			// Allow propagation within the worker's own object hierarchy
+			// (e.g. group → card → stack); only block the upward leap
+			// from the worker's backing stack to a main-thread parent.
+			if (MCWorkerGetCurrent() != nullptr)
+			{
+				MCWorker *t_worker = MCWorkerGetCurrent();
+				if (parent->getstack() != t_worker->GetStack()->getstack())
+					return stat;
+			}
 			Exec_stat oldstat = stat;
 			stat = parent->handle(htype, mess, params, this);
 			if (oldstat == ES_PASS && stat == ES_NOT_HANDLED)
@@ -2117,9 +2134,15 @@ Exec_stat MCObject::dispatch(Handler_type p_type, MCNameRef p_message, MCParamet
     MCtargetptr = MCObjectPartHandle(this);
 
 
-	// Dispatch the message
+	// Dispatch the message.
+	// Skip frontscripts when running on a worker thread: frontscripts are
+	// IDE-inserted main-thread scripts, and running them on the worker's
+	// thread would access global IDE state without protection.
 	Exec_stat t_stat;
-	t_stat = MCU_dofrontscripts(p_type, p_message, p_params);
+	if (MCWorkerGetCurrent() == nullptr)
+		t_stat = MCU_dofrontscripts(p_type, p_message, p_params);
+	else
+		t_stat = ES_NOT_HANDLED;
 	Boolean olddynamic = MCdynamicpath;
 	MCdynamicpath = MCdynamiccard.IsValid();
 	if (t_stat == ES_PASS || t_stat == ES_NOT_HANDLED)
@@ -2195,7 +2218,11 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
 
 		MCS_alarm(CHECK_INTERVAL);
 		MCdebugcontext = MAXUINT2;
-		stat = MCU_dofrontscripts(HT_MESSAGE, mess, paramptr);
+		// Skip frontscripts on worker threads (see MCObject::dispatch).
+		if (MCWorkerGetCurrent() == nullptr)
+			stat = MCU_dofrontscripts(HT_MESSAGE, mess, paramptr);
+		else
+			stat = ES_NOT_HANDLED;
 		
 		if (t_stack.IsValid())
 		{
@@ -5530,16 +5557,18 @@ void MCObjectProxyBase::Clear()
 
 void MCObjectProxyBase::Retain()
 {
-    m_refcount += 1;
+    m_refcount.fetch_add(1, std::memory_order_relaxed);
 }
 
 void MCObjectProxyBase::Release()
 {
     // Sanity check to prevent over-releases (which implies a bug in the Handle
     // RAII class) as there shouldn't be another way to get a reference.
-    MCAssert(m_refcount > 0);
-    
-    if (--m_refcount <= 0)
+    // fetch_sub returns the value *before* the decrement; if it was 1, refcount
+    // has now hit 0 and we are the last owner -- safe to delete.
+    uint32_t t_prev = m_refcount.fetch_sub(1, std::memory_order_acq_rel);
+    MCAssert(t_prev > 0);
+    if (t_prev == 1)
     {
         delete this;
     }

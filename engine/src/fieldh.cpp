@@ -609,8 +609,12 @@ static bool export_formatted_text(void *p_context, MCFieldExportEventType p_even
 // MW-2012-02-20: [[ FieldExport ]] This method exports the content of the
 //   field as either native or unicode.
 
-/* UNSAFE */ bool MCField::exportastext(uint32_t p_part_id, int32_t p_start_index, int32_t p_finish_index, MCStringRef& r_string)
+/* UNSAFE -> SAFE with m_paragraphs_mutex */ bool MCField::exportastext(uint32_t p_part_id, int32_t p_start_index, int32_t p_finish_index, MCStringRef& r_string)
 {
+	// Hold m_paragraphs_mutex so we don't walk a paragraph list that a
+	// worker thread is simultaneously freeing in setparagraphs().
+	std::lock_guard<std::recursive_mutex> t_lock(m_paragraphs_mutex);
+
 	uint32_t t_char_count;
 	t_char_count = 0;
 	doexport(kMCFieldExportParagraphs | kMCFieldExportRuns, p_part_id, p_start_index, p_finish_index, estimate_char_count, &t_char_count);

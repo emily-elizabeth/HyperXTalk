@@ -1376,11 +1376,12 @@ bool MCStringCopyAndRelease(MCStringRef self, MCStringRef& r_new_string)
     if (!__MCStringMakeIndirect(self))
         return false;
     
-    // Reduce reference count
-    self -> references -= 1;
-    
-    // And return a copy of the string
+    // Release our reference to self.  Use MCValueRelease (atomic fetch_sub)
+    // rather than a plain decrement: another thread may have released its own
+    // reference concurrently, bringing the count lower than we observed above.
+    // MCValueRelease handles the destroy case correctly.
     r_new_string = MCValueRetain(self -> string);
+    MCValueRelease(self);
     return true;
 }
 
@@ -1426,7 +1427,8 @@ bool MCStringMutableCopyAndRelease(MCStringRef self, MCStringRef& r_new_string)
 	if (!MCStringMutableCopy(self, r_new_string))
 		return false;
     
-	self -> references -= 1;
+	// Release our reference (see the CopyAndRelease comment above).
+	MCValueRelease(self);
 	return true;
 }
 

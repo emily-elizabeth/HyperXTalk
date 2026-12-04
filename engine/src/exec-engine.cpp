@@ -42,6 +42,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "exec.h"
 #include "util.h"
+#include "mcworker.h"
+#include "notify.h"
 
 #include "express.h"
 #include "variable.h"
@@ -887,9 +889,19 @@ void MCEngineExecRemoveScriptOfObjectFrom(MCExecContext& ctxt, MCObject *p_scrip
 void MCEngineExecWaitFor(MCExecContext& ctxt, double p_delay, int p_units, bool p_messages)
 {
 	MCU_play();
+
+	// Signal to the notification system that this is a deliberate cooperative
+	// yield, so safe notifications (worker callbacks) may be delivered even if
+	// another safe notification is already on the call stack.  Worker threads
+	// have their own message queue and must not affect the main-thread counter.
+	bool t_explicit = p_messages && MCWorkerGetCurrent() == nullptr;
+
 	if (p_units == F_UNDEFINED)
 	{
-		if (MCscreen->wait(p_delay, p_messages, p_messages) || MCabortscript)
+		if (t_explicit) MCNotifyBeginExplicitWait();
+		bool t_abort = MCscreen->wait(p_delay, p_messages, p_messages) || MCabortscript;
+		if (t_explicit) MCNotifyEndExplicitWait();
+		if (t_abort)
 			ctxt . LegacyThrow(EE_WAIT_ABORT);
 		return;
 	}
@@ -906,7 +918,10 @@ void MCEngineExecWaitFor(MCExecContext& ctxt, double p_delay, int p_units, bool 
 		break;
 	}
 
-	if (MCscreen->wait(p_delay, p_messages, False))
+	if (t_explicit) MCNotifyBeginExplicitWait();
+	bool t_abort = MCscreen->wait(p_delay, p_messages, False);
+	if (t_explicit) MCNotifyEndExplicitWait();
+	if (t_abort)
 	{
 		ctxt . LegacyThrow(EE_WAIT_ABORT);
 		return;
@@ -1104,15 +1119,25 @@ Exec_stat _MCEngineExecDoDispatch(MCExecContext &ctxt, int p_handler_type, MCNam
 	MCECptr = &ctxt;
 	Exec_stat t_stat;
 	t_stat = ES_NOT_HANDLED;
+	// Only add scripted-handler frames to the debug context list.  Wrapper
+	// contexts (e.g. the MCExecContext created by MCWorkerDeliverCallbackNow
+	// to dispatch a callback) carry no handler pointer; including them makes
+	// MCdebugcontext potentially point at a null-handler frame and crash in
+	// MCDebuggingGetDebugContext / MCDebuggingGetExecutionContexts.
 	Boolean added = False;
-	if (MCnexecutioncontexts < MAX_CONTEXTS)
+	if (MCnexecutioncontexts < MAX_CONTEXTS && ctxt.GetHandler() != NULL)
 	{
 		MCexecutioncontexts[MCnexecutioncontexts++] = &ctxt;
 		added = True;
 	}
 
 	// Dispatch the message
-	t_stat = MCU_dofrontscripts((Handler_type)p_handler_type, p_message, p_parameters);
+	// Worker threads must not run frontscripts — those are main-thread UI
+	// glue (IDE libraries, debugger hooks, etc.) and are not safe to execute
+	// on a worker. The MCObject::handle path already has a guard for the
+	// object hierarchy; this guard covers the frontscript chain.
+	if (MCWorkerGetCurrent() == nullptr)
+		t_stat = MCU_dofrontscripts((Handler_type)p_handler_type, p_message, p_parameters);
 	Boolean olddynamic = MCdynamicpath;
 	MCdynamicpath = MCdynamiccard.IsValid();
 	if (t_stat == ES_PASS || t_stat == ES_NOT_HANDLED)

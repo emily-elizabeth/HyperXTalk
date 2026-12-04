@@ -98,6 +98,15 @@ static MCNotification *s_safe_notifications = nil;
 // execution context.
 static int s_safe_dispatch_depth = 0;
 
+// Depth counter for deliberate 'wait with messages' script waits on the main
+// thread.  Incremented / decremented by MCNotifyBeginExplicitWait /
+// MCNotifyEndExplicitWait, which are called by MCEngineExecWaitFor (main
+// thread only).  When > 0, MCNotifyDispatch allows safe-notification delivery
+// even when s_safe_dispatch_depth > 0, because the script explicitly yielded
+// to process pending work.  Modal event loops (e.g. 'answer') do not touch
+// this counter, so the original re-entrancy guard still applies to them.
+static int s_explicit_wait_depth = 0;
+
 // The notification system has been initialized.
 static bool s_initialized = false;
 
@@ -524,7 +533,15 @@ bool MCNotifyDispatch(bool p_safe)
 	// logic tries to reschedule itself — an infinite loop.  By skipping the
 	// safe list when depth > 0, we leave pending safe notifications in place
 	// for the outer MCNotifyDispatch call to deliver once the modal loop exits.
-	if (p_safe && s_safe_dispatch_depth == 0)
+	//
+	// Exception: a deliberate 'wait with messages' in script (signalled by
+	// s_explicit_wait_depth > 0) is an intentional cooperative yield and
+	// MUST be allowed to drain the safe list even when another safe callback
+	// is already on the call stack.  This enables chained worker callbacks:
+	// worker A's reply handler dispatches to worker B and waits for B's reply.
+	// Modal loops (e.g. 'answer') do not set s_explicit_wait_depth, so the
+	// original re-entrancy protection is fully preserved for them.
+	if (p_safe && (s_safe_dispatch_depth == 0 || s_explicit_wait_depth > 0))
 	{
 		s_safe_dispatch_depth++;
 		if (MCNotifyDispatchList(s_safe_notifications))
@@ -533,6 +550,16 @@ bool MCNotifyDispatch(bool p_safe)
 	}
 
 	return t_dispatched;
+}
+
+void MCNotifyBeginExplicitWait(void)
+{
+	s_explicit_wait_depth++;
+}
+
+void MCNotifyEndExplicitWait(void)
+{
+	s_explicit_wait_depth--;
 }
 
 // MW-2013-06-25: [[ DesktopPingWait ]] Wake up the event loop.

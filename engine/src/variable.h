@@ -17,6 +17,19 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #ifndef	__MC_VARIABLE__
 #define	__MC_VARIABLE__
 
+#include <mutex>
+
+// RAII wrapper used by MCVariable methods: locks m_value_mutex only when it
+// is non-null (i.e. for global variables).  For locals the guard is a no-op
+// and compiles down to nothing.
+struct MCVariableOptionalLock {
+    std::recursive_mutex* const m;
+    explicit MCVariableOptionalLock(std::recursive_mutex* p) : m(p) { if (m) m->lock(); }
+    ~MCVariableOptionalLock() { if (m) m->unlock(); }
+    MCVariableOptionalLock(const MCVariableOptionalLock&) = delete;
+    MCVariableOptionalLock& operator=(const MCVariableOptionalLock&) = delete;
+};
+
 #ifndef __MC_EXPRESSION__
 #include "express.h"
 #endif
@@ -57,6 +70,14 @@ protected:
 	// If set, this means that the variable has been parsed as an 'unquoted-
 	// literal'. Such variables get cleared when referenced as an l-value.
 	bool is_uql = false;
+
+	// Protects the 'value' field when this variable is a global (is_global ==
+	// true) and may be accessed from multiple threads.  nullptr for locals,
+	// which are single-threaded; allocated exactly once in the global-creation
+	// path, so the pointer is effectively const after that point.
+	// Recursive to allow public methods that call each other (give_value →
+	// setvalueref → converttomutablearray) without deadlocking.
+	mutable std::recursive_mutex* m_value_mutex = nullptr;
 
 	// The correct way to create variables is with the static 'create' methods
 	// which can catch a failure.
