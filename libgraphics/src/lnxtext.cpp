@@ -296,8 +296,13 @@ bool MCGContextMeasurePlatformTextImageBounds(MCGContextRef self, const unichar_
 	bool t_success;
 	t_success = true;
 	
+	// The Pango objects are created once in MCGPlatformInitialize (s_has_text_support
+	// is only true if that succeeded).  This used to call
+	// lnx_pango_objects_initialize() again on every call, which leaked a font
+	// map, context and layout each time and replaced the shared ones -- throwing
+	// away Pango's font cache, so every later measurement had to reload fonts.
 	if (t_success)
-		t_success = lnx_pango_objects_initialize();
+		t_success = s_layout != NULL;
 	
 	char *t_text;
 	t_text = nil;
