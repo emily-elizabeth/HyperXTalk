@@ -918,6 +918,12 @@ have both regenerated.
 */
 command revIDEExtensionPackageBareScriptLibrary pFolder
    local tHasManifest, tHasDocs
+   # A compiled extension (an LCB widget or library installed from a
+   # package) has a manifest and often no api.lcdoc. It is not a script
+   # library, so there is nothing to generate or to warn about.
+   if there is a file (pFolder & slash & "module.lcm") then
+      return empty
+   end if
    put there is a file (pFolder & slash & "manifest.xml") into tHasManifest
    put there is a file (pFolder & slash & "api.lcdoc") into tHasDocs
    if tHasManifest and tHasDocs then
