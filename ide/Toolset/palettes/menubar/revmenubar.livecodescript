@@ -322,10 +322,22 @@ on idePreferenceChanged pPreference
       case "cToolbarIcons"
          lock screen
          show me
+         # Docked layout, where the toolbar has a title bar: it stays where
+         # it is. Sent back to the corner of the screen, the window manager
+         # moves it down again to keep the title bar on screen, but only
+         # after the panes have been laid out against the wrong place.
+         local tKeepTopLeft
+         if the platform is not "MacOS" and revIDEDockIsOn() then
+            put the topLeft of me into tKeepTopLeft
+         end if
          updateMenubarPreference
          layoutMenu
          ideSetWindowBoundingRect
-         dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         if tKeepTopLeft is empty then
+            dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         else if the topLeft of me is not tKeepTopLeft then
+            set the topLeft of me to tKeepTopLeft
+         end if
          # Docked layout: the panes start below the toolbar, so they
          # move with a change in its height.
          if revIDEDockIsOn() then
