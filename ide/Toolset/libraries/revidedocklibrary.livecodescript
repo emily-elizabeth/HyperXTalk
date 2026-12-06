@@ -1875,12 +1875,65 @@ bar and can be dragged (Windows and Linux), the panes follow it: to another
 screen, or down if it is moved down. The layout is done once the dragging
 has paused, not for every step of it.
 */
+local sToolbarDragLaidOut
+
 command revIDEDockToolbarMoved
    if not revIDEDockIsOn() or sLayingOut is true then exit revIDEDockToolbarMoved
-   if "revIDEDockLayout" is not in the pendingMessages then
-      send "revIDEDockLayout" to me in 250 milliseconds
+   put false into sToolbarDragLaidOut
+   if "revIDEDockToolbarSettled" is not in the pendingMessages then
+      send "revIDEDockToolbarSettled" to me in 250 milliseconds
    end if
 end revIDEDockToolbarMoved
+
+/**
+The toolbar has stopped moving. While the mouse button is still held, the
+panes are laid out where the toolbar has paused. Once it is let go, the
+toolbar is put at the left edge of the screen it was dropped on, so that it
+never lies across two screens, and takes that screen's width.
+*/
+command revIDEDockToolbarSettled
+   if not revIDEDockIsOn() then exit revIDEDockToolbarSettled
+   if the mouse is down then
+      if sToolbarDragLaidOut is not true then
+         put true into sToolbarDragLaidOut
+         revIDEDockLayout
+      end if
+      if "revIDEDockToolbarSettled" is not in the pendingMessages then
+         send "revIDEDockToolbarSettled" to me in 250 milliseconds
+      end if
+      exit revIDEDockToolbarSettled
+   end if
+   __snapToolbarToScreen
+   revIDEDockLayout
+end revIDEDockToolbarSettled
+
+# The screen is the one under the pointer when the toolbar was dropped by
+# its title bar. A toolbar wider than the screen it is being brought back
+# to would otherwise count as still on the wider one, having most of its
+# width there. Moved some other way, it is the screen most of it is on.
+private command __snapToolbarToScreen
+   local tMenuBar, tScreen, tMouse, tIndex, tRect
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if not __isShowing(tMenuBar) then exit __snapToolbarToScreen
+   put the screen of stack tMenuBar into tScreen
+   put the screenMouseLoc into tMouse
+   if item 1 of tMouse >= the left of stack tMenuBar \
+         and item 1 of tMouse <= the right of stack tMenuBar \
+         and item 2 of tMouse >= the top of stack tMenuBar - 60 \
+         and item 2 of tMouse <= the bottom of stack tMenuBar then
+      repeat with tIndex = 1 to the number of lines of the screenRects
+         if tMouse is within line tIndex of the screenRects then
+            put tIndex into tScreen
+            exit repeat
+         end if
+      end repeat
+   end if
+   put line tScreen of the working screenRects into tRect
+   if tRect is empty then exit __snapToolbarToScreen
+   if the left of stack tMenuBar is not item 1 of tRect then
+      set the left of stack tMenuBar to item 1 of tRect
+   end if
+end __snapToolbarToScreen
 
 /**
 Shows which of the Edit and Run tools is chosen, and disables the groups of
