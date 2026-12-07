@@ -2074,11 +2074,31 @@ bool MCChunk::set(MCExecContext &ctxt, Preposition_type p_type, MCValueRef p_val
     }
     else if (destvar != nil)
     {
-        MCVariableChunkPtr t_var_chunk;
-        if (!evalvarchunk(ctxt, false, true, t_var_chunk))
-            return false;
+        if (getlastchunktype() == CT_UNDEFINED)
+        {
+            // The destination is a variable as a whole rather than a chunk of
+            // one, so there is no text to mark: store the value as
+            // MCEngineExecPutIntoVariable does for this case. (The check for
+            // an existing error is the one evalvarchunk makes.)
+            if (ctxt . HasError())
+            {
+                ctxt . LegacyThrow(EE_CHUNK_CANTMARK);
+                return false;
+            }
+            
+            destvar -> clearuql();
+            destvar -> set(ctxt, p_value, p_type == PT_INTO ? kMCVariableSetInto :
+                                          p_type == PT_AFTER ? kMCVariableSetAfter :
+                                          kMCVariableSetBefore);
+        }
+        else
+        {
+            MCVariableChunkPtr t_var_chunk;
+            if (!evalvarchunk(ctxt, false, true, t_var_chunk))
+                return false;
 
-        MCEngineExecPutIntoVariable(ctxt, p_value, p_type, t_var_chunk);
+            MCEngineExecPutIntoVariable(ctxt, p_value, p_type, t_var_chunk);
+        }
     }
     else if (isurlchunk())
     {
@@ -2163,11 +2183,31 @@ bool MCChunk::set(MCExecContext &ctxt, Preposition_type p_type, MCExecValue p_va
     }
     else if (destvar != nil)
     {
-        MCVariableChunkPtr t_var_chunk;
-        if (!evalvarchunk(ctxt, false, true, t_var_chunk))
-            return false;
+        if (getlastchunktype() == CT_UNDEFINED)
+        {
+            // The destination is a variable as a whole rather than a chunk of
+            // one, so there is no text to mark: store the value as
+            // MCEngineExecPutIntoVariable does for this case. (The check for
+            // an existing error is the one evalvarchunk makes.)
+            if (ctxt . HasError())
+            {
+                ctxt . LegacyThrow(EE_CHUNK_CANTMARK);
+                return false;
+            }
+            
+            destvar -> clearuql();
+            destvar -> give_value(ctxt, p_value, p_type == PT_INTO ? kMCVariableSetInto :
+                                                 p_type == PT_AFTER ? kMCVariableSetAfter :
+                                                 kMCVariableSetBefore);
+        }
+        else
+        {
+            MCVariableChunkPtr t_var_chunk;
+            if (!evalvarchunk(ctxt, false, true, t_var_chunk))
+                return false;
 
-        MCEngineExecPutIntoVariable(ctxt, p_value, p_type, t_var_chunk);
+            MCEngineExecPutIntoVariable(ctxt, p_value, p_type, t_var_chunk);
+        }
     }
     else if (isurlchunk())
     {
