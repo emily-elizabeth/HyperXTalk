@@ -167,6 +167,7 @@
 				'libraries/objectrepository/objectrepository.lcb',
 				'libraries/ini/ini.lcb',
 				'libraries/timezone/timezone.lcb',
+				'libraries/pdf/pdf.lcb',
 
 #				'libraries/macstatusmenu/macstatusmenu.lcb',
 #				'libraries/macoswindowresizeanimation/macoswindowresizeanimation.lcb',
@@ -201,6 +202,7 @@
 				'widgets/gradientrampeditor/gradientrampeditor.lcb',
 				'widgets/tile/tile.lcb',
 				'widgets/spinner/spinner.lcb',
+				'widgets/pdfviewer/pdfviewer.lcb',
 			],
 
 			'conditions':

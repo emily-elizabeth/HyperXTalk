@@ -48,6 +48,12 @@ util/perfect/perfect.linux-*
 !ide/Runtime/Windows/x86-64/Externals/*.dll
 !ide/Runtime/Windows/x86-64/Externals/Database Drivers/*.dll
 
+# Allow PDFium, which the PDF Viewer widget and the PDF library load
+!extensions/widgets/pdfviewer/code/*/pdfium.dll
+!extensions/widgets/pdfviewer/code/*/pdfium.so
+!extensions/libraries/pdf/code/*/pdfium.dll
+!extensions/libraries/pdf/code/*/pdfium.so
+
 # Packages #
 ############
 # it's better to unpack these files and commit the raw source
