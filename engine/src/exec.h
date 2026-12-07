@@ -92,6 +92,12 @@ void MCExecTypeRelease(MCExecValue &self);
 void MCExecTypeSetValueRef(MCExecValue &self, MCValueRef p_value);
 bool MCExecTypeIsValueRef(MCExecValueType p_type);
 bool MCExecTypeIsNumber(MCExecValueType p_type);
+
+// If the value is a number, or is text whose numeric value has already been
+// worked out, return that number. Nothing is converted and nothing is cached:
+// false means only that the number is not immediately to hand, not that the
+// value could not be converted to one.
+bool MCExecTypeFetchKnownNumber(const MCExecValue& p_value, real64_t& r_number);
 void MCExecTypeCopy(const MCExecValue &self, MCExecValue &r_dest);
 
 // Defined for convenience in exec-interface-field-chunk.cpp
@@ -1827,6 +1833,14 @@ void MCLogicEvalIsGreaterThan(MCExecContext& ctxt, MCValueRef p_left, MCValueRef
 void MCLogicEvalIsGreaterThanOrEqualTo(MCExecContext& ctxt, MCValueRef p_left, MCValueRef p_right, bool& r_result);
 void MCLogicEvalIsLessThan(MCExecContext& ctxt, MCValueRef p_left, MCValueRef p_right, bool& r_result);
 void MCLogicEvalIsLessThanOrEqualTo(MCExecContext& ctxt, MCValueRef p_left, MCValueRef p_right, bool& r_result);
+
+// The comparisons above as they apply when both sides are numbers.
+bool MCLogicIsNumberEqualTo(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberNotEqualTo(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberGreaterThan(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberGreaterThanOrEqualTo(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberLessThan(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberLessThanOrEqualTo(real64_t p_left, real64_t p_right);
 
 void MCLogicEvalAnd(MCExecContext& ctxt, bool p_a, bool p_b, bool& r_result);
 void MCLogicEvalOr(MCExecContext& ctxt, bool p_a, bool p_b, bool& r_result);

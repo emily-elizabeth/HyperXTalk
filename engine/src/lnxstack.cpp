@@ -1579,6 +1579,64 @@ void MCX11PutImage(GdkDisplay *p_dpy, GdkWindow* d, cairo_region_t* p_clip_regio
     }
 }
 
+// Fast-path blit: paint an already-converted cairo image surface into the
+// window.  Same draw-frame dance as MCX11PutImage, minus the per-frame
+// gdk_cairo_set_source_pixbuf() conversion (which allocates a fresh surface
+// and runs a premultiply loop over every pixel).
+static void MCX11PutSurface(GdkWindow *d, cairo_region_t *p_clip_region,
+                            cairo_surface_t *p_surface, int2 dx, int2 dy)
+{
+    if (d == nil || p_surface == nil ||
+        cairo_surface_status(p_surface) != CAIRO_STATUS_SUCCESS)
+        return;
+
+    GdkDrawingContext *t_drawing_context = gdk_window_begin_draw_frame(d, p_clip_region);
+    if (t_drawing_context == NULL)
+        return;
+
+    cairo_t *t_cr = gdk_drawing_context_get_cairo_context(t_drawing_context);
+    if (t_cr != NULL)
+    {
+        cairo_set_operator(t_cr, CAIRO_OPERATOR_SOURCE);
+        cairo_set_source_surface(t_cr, p_surface, dx, dy);
+        cairo_paint(t_cr);
+    }
+
+    gdk_window_end_draw_frame(d, t_drawing_context);
+}
+
+// The engine renders in kMCGPixelFormatNative, which is RGBA byte order on
+// Linux; cairo's RGB24/ARGB32 are BGRA in memory on little-endian.  Swap R and
+// B in place.  One AND/OR/shift per pixel, no allocation, no premultiply --
+// stack windows are opaque, so the alpha byte is ignored (CAIRO_FORMAT_RGB24).
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("tree-vectorize")))
+#endif
+static void hxt_swap_red_blue(uint8_t *p_pixels, int p_stride, int p_width, int p_height)
+{
+    for (int y = 0; y < p_height; y++)
+    {
+        uint32_t *t_row = (uint32_t *)(p_pixels + (size_t)y * p_stride);
+        for (int x = 0; x < p_width; x++)
+        {
+            uint32_t v = t_row[x];
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            t_row[x] = (v & 0x00FF00FFu) | ((v >> 16) & 0xFF00u) | ((v & 0xFF00u) << 16);
+#else
+            t_row[x] = (v & 0xFF00FF00u) | ((v >> 16) & 0xFFu) | ((v & 0xFFu) << 16);
+#endif
+        }
+    }
+}
+
+// Reusable frame buffer for the fast path in MCLinuxStackSurface.  Rendering
+// is synchronous on Linux, so one buffer normally suffices; if a second
+// surface is locked while it is in use (shouldn't happen) we fall back to a
+// one-off malloc.  The buffer only grows, to the largest update seen.
+static uint8_t *s_frame_buffer        = nullptr;
+static size_t   s_frame_buffer_size   = 0;
+static bool     s_frame_buffer_in_use = false;
+
 // -- tperry 12-11-2025: GTK3 uses cairo_region_t instead of GdkRegion
 bool MCLinuxMCGRegionToRegion(MCGRegionRef p_region, cairo_region_t* &r_region);
 void MCLinuxRegionDestroy(cairo_region_t* p_region);
@@ -1591,7 +1649,11 @@ class MCLinuxStackSurface: public MCStackSurface
 	MCStack *m_stack;
 	MCGRegionRef m_region;
 
-	MCBitmap *m_bitmap;
+	MCBitmap *m_bitmap;          // slow path only (popover / alpha-masked windows)
+	uint8_t *m_pixels;           // render target (fast path buffer or pixbuf data)
+	bool m_owns_pixels;          // fast path: m_pixels was malloc'd, not s_frame_buffer
+	bool m_fast;                 // true = render into cairo-compatible buffer
+	bool m_locked;
 	MCGIntegerRectangle m_area;
     MCGRaster m_raster;
 
@@ -1601,11 +1663,24 @@ public:
 		m_stack = p_stack;
 		m_region = p_region;
 		m_bitmap = nil;
+		m_pixels = nullptr;
+		m_owns_pixels = false;
+		m_fast = false;
+		m_locked = false;
     }
 
+	// Fast path (normal opaque windows): render straight into a reusable
+	// buffer laid out for cairo, swap R/B in place on Unlock, and blit it with
+	// cairo_set_source_surface.  Previously every update allocated a new
+	// GdkPixbuf, then gdk_cairo_set_source_pixbuf allocated a second surface
+	// and ran a per-pixel premultiply/convert loop before painting.
+	//
+	// Slow path (unchanged behaviour): popovers, which hand the pixbuf to the
+	// GtkDrawingArea draw handler, and windows with a non-sharp alpha mask,
+	// whose alpha must survive to the blit.
 	bool Lock(void)
 	{
-		if (m_bitmap != nil)
+		if (m_locked)
 			return false;
 
 		MCGIntegerRectangle t_actual_area;
@@ -1613,30 +1688,67 @@ public:
 		if (MCGIntegerRectangleIsEmpty(t_actual_area))
 			return false;
 
-        //fprintf(stderr, "MCLinuxStackSurface::lock(): %d,%d,%d,%d\n", t_actual_area.x, t_actual_area.y, t_actual_area.width, t_actual_area.height);
+		uint32_t t_width = t_actual_area.size.width;
+		uint32_t t_height = t_actual_area.size.height;
 
-		bool t_success = true;
+		MCWindowShape *t_mask = m_stack -> getwindowshape();
+		m_fast = !(m_stack->getmode() == WM_POPOVER && s_popover_da != nullptr) &&
+		         !(t_mask != nil && !t_mask -> is_sharp);
 
-		if (t_success)
-			t_success = nil != (m_bitmap = ((MCScreenDC*)MCscreen)->createimage(32, t_actual_area.size.width, t_actual_area.size.height, false, 0x00));
+		m_pixels = nullptr;
+		m_owns_pixels = false;
 
-		if (t_success)
+		if (m_fast)
 		{
-			m_raster . format = kMCGRasterFormat_ARGB;
-			m_raster . width = t_actual_area.size.width;
-			m_raster . height = t_actual_area.size.height;
-			m_raster . stride = gdk_pixbuf_get_rowstride(m_bitmap);
-			m_raster . pixels = gdk_pixbuf_get_pixels(m_bitmap);
-			m_area = t_actual_area;
+			int t_stride = cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, t_width);
+			if (t_stride <= 0)
+				return false;
+			size_t t_needed = (size_t)t_stride * t_height;
 
-			return true;
+			if (!s_frame_buffer_in_use)
+			{
+				if (s_frame_buffer_size < t_needed)
+				{
+					free(s_frame_buffer);
+					s_frame_buffer = (uint8_t *)malloc(t_needed);
+					s_frame_buffer_size = (s_frame_buffer != nullptr) ? t_needed : 0;
+				}
+				if (s_frame_buffer != nullptr)
+				{
+					m_pixels = s_frame_buffer;
+					s_frame_buffer_in_use = true;
+				}
+			}
+
+			if (m_pixels == nullptr)
+			{
+				m_pixels = (uint8_t *)malloc(t_needed);
+				m_owns_pixels = true;
+			}
+
+			if (m_pixels == nullptr)
+				return false;
+
+			m_raster . stride = t_stride;
+		}
+		else
+		{
+			m_bitmap = ((MCScreenDC*)MCscreen)->createimage(32, t_width, t_height, false, 0x00);
+			if (m_bitmap == nil)
+				return false;
+
+			m_pixels = gdk_pixbuf_get_pixels(m_bitmap);
+			m_raster . stride = gdk_pixbuf_get_rowstride(m_bitmap);
 		}
 
-		if (m_bitmap != nil)
-			((MCScreenDC*)MCscreen)->destroyimage(m_bitmap);
-		m_bitmap = nil;
+		m_raster . format = kMCGRasterFormat_ARGB;
+		m_raster . width = t_width;
+		m_raster . height = t_height;
+		m_raster . pixels = m_pixels;
+		m_area = t_actual_area;
+		m_locked = true;
 
-		return false;
+		return true;
 	}
 
 	void Unlock(void)
@@ -1646,10 +1758,28 @@ public:
 
 	void Unlock(bool p_update)
 	{
-		if (m_bitmap == nil)
+		if (!m_locked)
 			return;
 
-		if (p_update)
+		if (p_update && m_fast)
+		{
+			hxt_swap_red_blue(m_pixels, m_raster.stride, m_area.size.width, m_area.size.height);
+
+			cairo_surface_t *t_surface =
+				cairo_image_surface_create_for_data(m_pixels, CAIRO_FORMAT_RGB24,
+				                                    m_area.size.width, m_area.size.height,
+				                                    m_raster.stride);
+
+			cairo_region_t* t_region;
+			t_region = nil;
+			/* UNCHECKED */ MCLinuxMCGRegionToRegion(m_region, t_region);
+
+			MCX11PutSurface(m_stack->getwindow(), t_region, t_surface, m_area.origin.x, m_area.origin.y);
+
+			MCLinuxRegionDestroy(t_region);
+			cairo_surface_destroy(t_surface);
+		}
+		else if (p_update)
 		{
 			MCWindowShape *t_mask;
 			t_mask = m_stack -> getwindowshape();
@@ -1700,8 +1830,20 @@ public:
 		}
 		}
 
-		((MCScreenDC*)MCscreen)->destroyimage(m_bitmap);
+		if (m_bitmap != nil)
+			((MCScreenDC*)MCscreen)->destroyimage(m_bitmap);
 		m_bitmap = nil;
+
+		if (m_fast && m_pixels != nullptr)
+		{
+			if (m_owns_pixels)
+				free(m_pixels);
+			else
+				s_frame_buffer_in_use = false;
+		}
+		m_pixels = nullptr;
+		m_owns_pixels = false;
+		m_locked = false;
 	}
 
 	bool LockGraphics(MCGIntegerRectangle p_area, MCGContextRef& r_context, MCGRaster &r_raster)
@@ -1743,7 +1885,7 @@ public:
 
 	bool LockPixels(MCGIntegerRectangle p_area, MCGRaster &r_raster, MCGIntegerRectangle &r_locked_area)
 	{
-		if (m_bitmap == nil)
+		if (!m_locked)
 			return false;
 
         MCGIntegerRectangle t_bounds;

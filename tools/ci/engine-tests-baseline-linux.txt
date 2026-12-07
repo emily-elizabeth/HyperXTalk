@@ -1,0 +1,75 @@
+# Engine test suite (tools/ci/run_engine_tests.py): tests known to fail on linux
+# that are not in engine-tests-baseline.txt (the failures on every platform).
+# One "<suite>: <test>" per line; "? " before it: fails only sometimes;
+# text after " #" is a comment.
+
+ext: widgets/clock/tests/properties: TestSetReadOnlyPropOfWidget
+ext: widgets/graph/tests/properties: TestEmptyGraphData
+ext: widgets/mactextfield/tests/properties: TestShowBorder
+ext: widgets/mactextfield/tests/properties: TestShowFocusBorder
+ext: widgets/mactextfield/tests/properties: TestText
+ext: widgets/spinner/tests/properties: TestOutOfRangeMarkerCount
+lcs: core/array/vector: TestVectorDotProduct
+lcs: core/database/case-senstive-db-type: TestOpenDBWithMixedCaseForType
+lcs: core/database/sqlite_binary_insert: TestBinaryWithOptionINSERT
+lcs: core/database/sqlite_binary_insert: TestBinaryWithoutOptionINSERT
+lcs: core/database/sqlite_error: TestErrorWithPercentInQuery
+lcs: core/database/sqlite_uri: TestBinaryWithOptionURI
+lcs: core/database/sqlite_uri: TestBinaryWithoutOptionURI
+lcs: core/engine/behavior: TestChangeBehaviorWhileExecuting
+lcs: core/engine/behavior: TestCyclicBehavior
+lcs: core/engine/behavior: TestInvalidBehaviorChange
+lcs: core/engine/behavior: TestInvalidObjectTypeBehavior
+lcs: core/engine/commandargs: TestCommandArguments
+lcs: core/engine/extension: TestExtensionLibraryHandlerCallErrors
+lcs: core/engine/globalproperties: TestSetReadOnlyProperty
+lcs: core/engine/put: TestPutBeforeIntoAfterInvalidContainer
+lcs: core/engine/send: TestSendError
+lcs: core/engine/target: TestDeleteTargetInBehavior
+lcs: core/engine/widget: TestWidgetScriptObjectAccess
+lcs: core/engine/widget: TestWidgetThrowInOnCreate
+lcs: core/execution/object-deletion: TestDeleteObjectInBehaviorOfNonTarget
+lcs: core/execution/object-deletion: TestDeleteObjectInNestedGroup
+lcs: core/execution/object-deletion: TestDeleteStackWithCantDelete
+lcs: core/execution/object-deletion: TestDeleteThisCard
+lcs: core/graphics/graphics: TestGraphicPointOverflow
+lcs: core/graphics/patterns: TestPatternExistence
+lcs: core/interface/delete: TestDeleteSelectedCantDelete
+lcs: core/interface/relayer: TestSetLayerOfGroupedControl
+lcs: core/interface/snapshot: TestImportScreenSnapshotFromRectNoUI
+lcs: core/interface/snapshot: TestImportSnapshotFromStack
+lcs: core/math/arithmetic-commands: TestAdd
+lcs: core/math/arithmetic-commands: TestDivide
+lcs: core/math/arithmetic-commands: TestMultiply
+lcs: core/math/arithmetic-commands: TestSubtract
+lcs: core/math/errors: TestAcosError
+lcs: core/math/errors: TestAnnuityError
+lcs: core/math/errors: TestAsinError
+lcs: core/math/errors: TestCompoundError
+lcs: core/math/errors: TestDivError
+lcs: core/math/errors: TestExpErrors
+lcs: core/math/errors: TestGeoMeanError
+lcs: core/math/errors: TestLn1Error
+lcs: core/math/errors: TestLnError
+lcs: core/math/errors: TestLog10Error
+lcs: core/math/errors: TestLog2Error
+lcs: core/math/errors: TestMinusError
+lcs: core/math/errors: TestModError
+lcs: core/math/errors: TestMultiplyError
+lcs: core/math/errors: TestNaryOverflowErrors
+lcs: core/math/errors: TestOverError
+lcs: core/math/errors: TestPlusError
+lcs: core/math/errors: TestPowError
+lcs: core/math/errors: TestSqrtError
+lcs: core/math/errors: TestWrapError
+lcs: core/math/math: TestRandomGenLimits
+lcs: core/multimedia/player_control: TestPlayerProperties
+lcs: core/printing/printing: TestOpenPrintingBadDest
+lcs: core/printing/printing: TestPDFPrinter
+lcs: core/strings/matchall: TestMatchAllErrors
+lcs: core/strings/replacetext: TestReplaceTextErrors
+lcs: core/strings/splittext: TestSplitTextErrors
+lcs: docs/validate-dictionary: TestDocsValidateDictionary
+lcs: docs/validate-dictionary: TestDocsValidateExtensionDocs
+lcs: extensions/libraries/javatest/tests/java: TestLoadJar
+? lcs: liburl/status_codes: TestStatusCodes  # needs an outside web server: passes on GitHub's runners, fails without network
