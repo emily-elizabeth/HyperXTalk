@@ -19,6 +19,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include <foundation-unicode.h>
 
 #include "foundation-chunk.h"
+#include "foundation-private.h"
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -286,6 +287,41 @@ bool MCChunkOffsetOfChunkInRange(MCStringRef p_string, MCStringRef p_needle, MCS
     return true;
 }
 
+// Whether a char of the native encoding is whitespace. The ASCII range is the
+// same in every native encoding, so it is answered directly; the few other
+// chars are mapped to Unicode and tested as the chars of any string are.
+static inline bool __MCChunkNativeCharIsWhitespace(char_t p_char)
+{
+    if (p_char < 0x80)
+        return (p_char >= 0x09 && p_char <= 0x0D) || p_char == 0x20;
+    
+    return MCUnicodeIsWhitespace(MCUnicodeCharMapFromNative(p_char));
+}
+
+// Move x_offset on from where it is to the first char which is whitespace
+// (if p_to_whitespace is true) or is not whitespace (if it is false), or to
+// p_length if there is no such char.
+static void __MCChunkSkipToWhitespaceChange(MCStringRef p_string, uindex_t p_length, bool p_to_whitespace, uindex_t& x_offset)
+{
+    // The chars of an immutable native string can be looked at directly.
+    if (MCStringIsNative(p_string) && !MCStringIsMutable(p_string))
+    {
+        const char_t *t_chars;
+        t_chars = MCStringGetNativeCharPtr(p_string);
+        if (t_chars != nil)
+        {
+            while (x_offset < p_length &&
+                   __MCChunkNativeCharIsWhitespace(t_chars[x_offset]) != p_to_whitespace)
+                x_offset++;
+            return;
+        }
+    }
+    
+    while (x_offset < p_length &&
+           MCUnicodeIsWhitespace(MCStringGetCharAtIndex(p_string, x_offset)) != p_to_whitespace)
+        x_offset++;
+}
+
 void MCChunkSkipWord(MCStringRef p_string, MCStringRef p_line_delimiter, MCStringOptions p_options, bool p_skip_spaces, uindex_t& x_offset)
 {
     uindex_t t_length = MCStringGetLength(p_string);
@@ -310,14 +346,12 @@ void MCChunkSkipWord(MCStringRef p_string, MCStringRef p_line_delimiter, MCStrin
     }
     else
     {
-        while (!MCUnicodeIsWhitespace(MCStringGetCharAtIndex(p_string, x_offset)) && x_offset < t_length)
-            x_offset++;
+        __MCChunkSkipToWhitespaceChange(p_string, t_length, true, x_offset);
     }
     
     if (p_skip_spaces)
     {
-        while (MCUnicodeIsWhitespace(MCStringGetCharAtIndex(p_string, x_offset)) && x_offset < t_length)
-            x_offset++;
+        __MCChunkSkipToWhitespaceChange(p_string, t_length, false, x_offset);
     }
 }
 
@@ -805,8 +839,7 @@ bool MCTextChunkIterator_Word::Next()
     m_range . offset = t_offset;
     
     // if there are consecutive spaces at the beginning, skip them
-    while (t_offset < m_length && MCUnicodeIsWhitespace(MCStringGetCharAtIndex(m_text, t_offset)))
-        t_offset++;
+    __MCChunkSkipToWhitespaceChange(m_text, m_length, false, t_offset);
     
     if (t_offset >= m_length)
         return false;
