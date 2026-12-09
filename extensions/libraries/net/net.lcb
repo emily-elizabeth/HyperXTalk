@@ -1415,38 +1415,112 @@ end handler
 -- Requests
 
 /**
-Summary: Starts a request and returns at once.
+Summary: Starts a request with any HTTP method and returns at once.
+
+Example:
+on mouseUp
+   get hxtNetRequest("PATCH", "https://example.com/api/items/42", \
+         "Content-Type: application/json", field "JSON", "itemPatched")
+end mouseUp
+
+on itemPatched pId, pStatus, pHeaders, pBody, pError
+   if pError is not empty then
+      answer "Failed:" && pError
+   else if pStatus is 200 then
+      put textDecode(pBody, "utf8") into field "Result"
+   else
+      answer "The server answered" && pStatus
+   end if
+end itemPatched
 
 Parameters:
 pMethod: The HTTP method: "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" or any other.
 pURL: The URL, starting with http:// or https://.
-pHeaders: Request headers, one "Name: value" per line, or empty.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
 pBody: The request body, or empty. Text is sent as UTF-8 and binary data as it is.
-pCallback: The message to send when the request finishes.
+pCallback: The name of the message to send when the request finishes.
 
-Returns: The connection id, an integer.
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
 
 Description:
-The callback is sent to the object whose script called <hxtNetRequest>, with
-the parameters pId, pStatus, pHeaders, pBody and pError.  pBody is binary
-data: use textDecode for text.  pError is empty unless the transfer failed.
+The request is made in the background: the handler carries on at once and
+the user interface stays responsive.  Any number of requests can be under
+way together.
 
-A body is sent with the Content-Type application/x-www-form-urlencoded unless
-pHeaders gives another.
+The callback message is sent to the object whose script made the request,
+with these parameters:
+
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array of further details; see <hxtNetSend>
+
+A status such as 404 or 500 is an answer from the server, not a failure:
+pError is empty and pStatus has the code.
+
+A body is sent with the Content-Type application/x-www-form-urlencoded
+unless pHeaders gives another.
+
+For the usual methods there are the shorter <hxtNetGet>, <hxtNetPost>,
+<hxtNetPut>, <hxtNetDelete> and <hxtNetHead>.  For a download to a file, a
+progress message, settings for one request alone, or FTP, SFTP and mail,
+use <hxtNetSend>.  To wait for the answer instead, use <hxtNetRequestSync>.
+
+References: hxtNetSend (handler), hxtNetGet (handler), hxtNetPost (handler), hxtNetPut (handler), hxtNetDelete (handler), hxtNetHead (handler), hxtNetRequestSync (handler), hxtNetCancel (handler), hxtNetProgress (handler)
 */
 public handler hxtNetRequest(in pMethod as String, in pURL as String, in pHeaders as String, in pBody as optional any, in pCallback as String) returns Integer
    return StartRequest(the caller, pMethod, pURL, pHeaders, pBody, pCallback, the empty array)
 end handler
 
 /**
-Summary: Starts a request described by an array, which can carry settings for that request alone.
+Summary: Starts a request described by an array and returns at once.
+
+Example:
+on mouseUp
+   local tRequest
+   put "https://example.com/files/manual.pdf" into tRequest["url"]
+   put specialFolderPath("documents") & "/manual.pdf" into tRequest["file"]
+   put "downloadProgress" into tRequest["progress"]
+   put "downloadDone" into tRequest["callback"]
+   get hxtNetSend(tRequest)
+end mouseUp
+
+on downloadProgress pId, pBytesReceived, pBytesExpected
+   if pBytesExpected > 0 then
+      set the thumbPosition of scrollbar "Progress" to 100 * pBytesReceived / pBytesExpected
+   end if
+end downloadProgress
+
+on downloadDone pId, pStatus, pHeaders, pBody, pError, pInfo
+   if pError is not empty then
+      answer "Failed:" && pError
+   else
+      answer "Saved to" && pInfo["file"]
+   end if
+end downloadDone
+
+Example:
+-- upload a file by SFTP
+local tRequest
+put "sftp://files.example.com/reports/june.csv" into tRequest["url"]
+put specialFolderPath("documents") & "/june.csv" into tRequest["uploadFile"]
+put "reports" into tRequest["username"]
+put specialFolderPath("home") & "/.ssh/id_ed25519" into tRequest["privateKeyFile"]
+put "uploadDone" into tRequest["callback"]
+get hxtNetSend(tRequest)
 
 Parameters:
-pRequest: An array. "url" is needed; the rest are optional.
+pRequest: An array describing the request, with the keys listed below. "url" is needed; the rest are optional. The names of the keys are not case-sensitive.
 
-Returns: The connection id, an integer.
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
 
 Description:
+This is the full form of a request: everything <hxtNetRequest> does, and
+also a download to a file or an upload from one, a progress message,
+settings for this request alone, and FTP, FTPS, SFTP, SCP and mail.
+
 The request itself:
 
 - "method": the HTTP method; the default is GET, or POST if there is a body
@@ -1526,12 +1600,24 @@ message, headers and all, with lines ending CRLF.
 - "mailFrom": the sender's address
 - "mailTo": the recipients' addresses, one per line or separated by commas
 
-If a transfer fails, pInfo["curlCode"] is libcurl's number for the failure.
+The callback message is sent to the object whose script made the request,
+with these parameters:
 
-The callback is sent to the object whose script called <hxtNetSend>, with
-the parameters pId, pStatus, pHeaders, pBody, pError and pInfo.
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404, or for FTP and mail
+  the server's last reply code; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array with "file" (the path the response was written to),
+  "sentHeaders" (the headers that were sent) and "curlCode" (libcurl's
+  number for a failure), each present only where it applies
 
 A file to upload is read into memory before it is sent.
+
+To wait for the answer instead, use <hxtNetSendSync>.
+
+References: hxtNetRequest (handler), hxtNetSendSync (handler), hxtNetCancel (handler), hxtNetProgress (handler), hxtNetSetProxy (handler), hxtNetSetTimeout (handler), hxtNetSetCertificateFile (handler)
 */
 public handler hxtNetSend(in pRequest as Array) returns Integer
    variable tRequest as Array
@@ -1584,61 +1670,338 @@ private handler StartRequest(in pCaller as ScriptObject, in pMethod as String, i
 end handler
 
 /**
-Summary: Starts a GET request. See <hxtNetRequest>.
+Summary: Starts a GET request and returns at once.
+
+Example:
+on mouseUp
+   get hxtNetGet("https://example.com/api/items/42", "Accept: application/json", "requestDone")
+end mouseUp
+
+on requestDone pId, pStatus, pHeaders, pBody, pError
+   if pError is not empty then
+      answer "Failed:" && pError
+   else
+      put pStatus && textDecode(pBody, "utf8") into field "Result"
+   end if
+end requestDone
+
+Parameters:
+pURL: The URL, starting with http:// or https://.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
+pCallback: The name of the message to send when the request finishes.
+
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
+
+Description:
+The request is made in the background: the handler carries on at once and
+the user interface stays responsive.
+
+The callback message is sent to the object whose script made the request,
+with these parameters:
+
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array of further details; see <hxtNetSend>
+
+A status such as 404 or 500 is an answer from the server, not a failure:
+pError is empty and pStatus has the code.
+
+This is hxtNetRequest with the method "GET".
+
+References: hxtNetRequest (handler), hxtNetSend (handler), hxtNetCancel (handler), hxtNetProgress (handler)
 */
 public handler hxtNetGet(in pURL as String, in pHeaders as String, in pCallback as String) returns Integer
    return hxtNetRequest("GET", pURL, pHeaders, nothing, pCallback)
 end handler
 
 /**
-Summary: Starts a POST request. See <hxtNetRequest>.
+Summary: Starts a POST request and returns at once.
+
+Example:
+on mouseUp
+   local tJSON
+   put "{" & quote & "name" & quote & ":" & quote & "tea" & quote & "}" into tJSON
+   get hxtNetPost("https://example.com/api/items", "Content-Type: application/json", tJSON, "requestDone")
+end mouseUp
+
+on requestDone pId, pStatus, pHeaders, pBody, pError
+   if pError is not empty then
+      answer "Failed:" && pError
+   else
+      put pStatus && textDecode(pBody, "utf8") into field "Result"
+   end if
+end requestDone
+
+Parameters:
+pURL: The URL, starting with http:// or https://.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
+pBody: The request body, or empty. Text is sent as UTF-8 and binary data as it is.
+pCallback: The name of the message to send when the request finishes.
+
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
+
+Description:
+The body is sent with the Content-Type application/x-www-form-urlencoded
+unless pHeaders gives another.
+
+The request is made in the background: the handler carries on at once and
+the user interface stays responsive.
+
+The callback message is sent to the object whose script made the request,
+with these parameters:
+
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array of further details; see <hxtNetSend>
+
+A status such as 404 or 500 is an answer from the server, not a failure:
+pError is empty and pStatus has the code.
+
+This is hxtNetRequest with the method "POST".
+
+References: hxtNetRequest (handler), hxtNetSend (handler), hxtNetCancel (handler), hxtNetProgress (handler)
 */
 public handler hxtNetPost(in pURL as String, in pHeaders as String, in pBody as optional any, in pCallback as String) returns Integer
    return hxtNetRequest("POST", pURL, pHeaders, pBody, pCallback)
 end handler
 
 /**
-Summary: Starts a PUT request. See <hxtNetRequest>.
+Summary: Starts a PUT request and returns at once.
+
+Example:
+on mouseUp
+   local tJSON
+   put "{" & quote & "name" & quote & ":" & quote & "tea" & quote & "}" into tJSON
+   get hxtNetPut("https://example.com/api/items", "Content-Type: application/json", tJSON, "requestDone")
+end mouseUp
+
+on requestDone pId, pStatus, pHeaders, pBody, pError
+   if pError is not empty then
+      answer "Failed:" && pError
+   else
+      put pStatus && textDecode(pBody, "utf8") into field "Result"
+   end if
+end requestDone
+
+Parameters:
+pURL: The URL, starting with http:// or https://.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
+pBody: The request body, or empty. Text is sent as UTF-8 and binary data as it is.
+pCallback: The name of the message to send when the request finishes.
+
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
+
+Description:
+The body is sent with the Content-Type application/x-www-form-urlencoded
+unless pHeaders gives another.
+
+The request is made in the background: the handler carries on at once and
+the user interface stays responsive.
+
+The callback message is sent to the object whose script made the request,
+with these parameters:
+
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array of further details; see <hxtNetSend>
+
+A status such as 404 or 500 is an answer from the server, not a failure:
+pError is empty and pStatus has the code.
+
+This is hxtNetRequest with the method "PUT".
+
+References: hxtNetRequest (handler), hxtNetSend (handler), hxtNetCancel (handler), hxtNetProgress (handler)
 */
 public handler hxtNetPut(in pURL as String, in pHeaders as String, in pBody as optional any, in pCallback as String) returns Integer
    return hxtNetRequest("PUT", pURL, pHeaders, pBody, pCallback)
 end handler
 
 /**
-Summary: Starts a DELETE request. See <hxtNetRequest>.
+Summary: Starts a DELETE request and returns at once.
+
+Example:
+on mouseUp
+   get hxtNetDelete("https://example.com/api/items/42", "Accept: application/json", "requestDone")
+end mouseUp
+
+on requestDone pId, pStatus, pHeaders, pBody, pError
+   if pError is not empty then
+      answer "Failed:" && pError
+   else
+      put pStatus && textDecode(pBody, "utf8") into field "Result"
+   end if
+end requestDone
+
+Parameters:
+pURL: The URL, starting with http:// or https://.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
+pCallback: The name of the message to send when the request finishes.
+
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
+
+Description:
+The request is made in the background: the handler carries on at once and
+the user interface stays responsive.
+
+The callback message is sent to the object whose script made the request,
+with these parameters:
+
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array of further details; see <hxtNetSend>
+
+A status such as 404 or 500 is an answer from the server, not a failure:
+pError is empty and pStatus has the code.
+
+This is hxtNetRequest with the method "DELETE".
+
+References: hxtNetRequest (handler), hxtNetSend (handler), hxtNetCancel (handler), hxtNetProgress (handler)
 */
 public handler hxtNetDelete(in pURL as String, in pHeaders as String, in pCallback as String) returns Integer
    return hxtNetRequest("DELETE", pURL, pHeaders, nothing, pCallback)
 end handler
 
 /**
-Summary: Starts a HEAD request, which asks for the headers alone. See <hxtNetRequest>.
+Summary: Starts a HEAD request and returns at once.
+
+Example:
+on mouseUp
+   get hxtNetHead("https://example.com/api/items/42", "Accept: application/json", "requestDone")
+end mouseUp
+
+on requestDone pId, pStatus, pHeaders, pBody, pError
+   if pError is not empty then
+      answer "Failed:" && pError
+   else
+      put pStatus && textDecode(pBody, "utf8") into field "Result"
+   end if
+end requestDone
+
+Parameters:
+pURL: The URL, starting with http:// or https://.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
+pCallback: The name of the message to send when the request finishes.
+
+Returns: The connection id, a whole number from 1 up. It is the pId the callback is given, and what hxtNetCancel and hxtNetProgress take.
+
+Description:
+A HEAD request asks the server for the headers it would send with a GET,
+without the body.  It is a quick way to learn a file's size or type, or
+whether a URL exists: the callback's pBody is empty and pHeaders has the
+answer.
+
+The request is made in the background: the handler carries on at once and
+the user interface stays responsive.
+
+The callback message is sent to the object whose script made the request,
+with these parameters:
+
+- pId: the connection id the request returned
+- pStatus: the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- pHeaders: the response headers as text, one per line
+- pBody: the response body as binary data; use textDecode for text
+- pError: empty, or a description of why the transfer failed
+- pInfo: an array of further details; see <hxtNetSend>
+
+A status such as 404 or 500 is an answer from the server, not a failure:
+pError is empty and pStatus has the code.
+
+This is hxtNetRequest with the method "HEAD".
+
+References: hxtNetRequest (handler), hxtNetSend (handler), hxtNetCancel (handler), hxtNetProgress (handler)
 */
 public handler hxtNetHead(in pURL as String, in pHeaders as String, in pCallback as String) returns Integer
    return hxtNetRequest("HEAD", pURL, pHeaders, nothing, pCallback)
 end handler
 
 /**
-Summary: Makes a request and waits for it to finish.
+Summary: Makes a request and waits for the answer.
 
-Returns: An array with the keys "status", "headers", "body" and "error".
+Example:
+local tAnswer
+put hxtNetRequestSync("GET", "https://example.com/api/items", "Accept: application/json", empty) into tAnswer
+if tAnswer["error"] is not empty then
+   answer "Failed:" && tAnswer["error"]
+else if tAnswer["status"] is 200 then
+   put textDecode(tAnswer["body"], "utf8") into field "Result"
+end if
+
+Parameters:
+pMethod: The HTTP method: "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" or any other.
+pURL: The URL, starting with http:// or https://.
+pHeaders: Request headers as text, one "Name: value" per line, or empty.
+pBody: The request body, or empty. Text is sent as UTF-8 and binary data as it is.
+
+Returns: An array with these keys:
+
+- "status": the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- "headers": the response headers as text, one per line
+- "body": the response body as binary data; use textDecode for text
+- "error": empty, or a description of why the transfer failed
+- "curlCode": libcurl's number for the failure; present only if the transfer failed
 
 Description:
-This blocks the calling handler, and no messages are handled meanwhile. Use
-it in a server script or a command-line tool; in an app with a window use
-<hxtNetRequest>.
+The handler does not carry on until the answer has arrived or the request
+has failed, and no messages are handled meanwhile, so an app with a window
+does not respond until then.  Use it in a server script or a command-line
+tool, where there is nothing else to keep going; in an app with a window
+use <hxtNetRequest>.
+
+The settings made with <hxtNetSetTimeout>, <hxtNetSetConnectTimeout> and
+the others apply.  For settings for this request alone, or a download to a
+file, use <hxtNetSendSync>.
+
+References: hxtNetRequest (handler), hxtNetSendSync (handler), hxtNetSetTimeout (handler), hxtNetSetConnectTimeout (handler)
 */
 public handler hxtNetRequestSync(in pMethod as String, in pURL as String, in pHeaders as String, in pBody as optional any) returns Array
    return RunRequest(pMethod, pURL, pHeaders, pBody, the empty array)
 end handler
 
 /**
-Summary: Makes a request described by an array and waits for it to finish.
+Summary: Makes a request described by an array and waits for the answer.
+
+Example:
+local tRequest, tAnswer
+put "https://example.com/files/manual.pdf" into tRequest["url"]
+put specialFolderPath("documents") & "/manual.pdf" into tRequest["file"]
+put 120 into tRequest["timeout"]
+put hxtNetSendSync(tRequest) into tAnswer
+if tAnswer["error"] is not empty then
+   answer "Failed:" && tAnswer["error"]
+end if
 
 Parameters:
-pRequest: An array, as for <hxtNetSend>. "callback" and "progress" are not used.
+pRequest: An array describing the request, with the keys listed under hxtNetSend. "url" is needed; "callback" and "progress" are not used.
 
-Returns: An array with the keys "status", "headers", "body" and "error", and "file" or "sentHeaders" if the request asked for them.
+Returns: An array with these keys:
+
+- "status": the HTTP status code, such as 200 or 404; 0 if no answer arrived
+- "headers": the response headers as text, one per line
+- "body": the response body as binary data; use textDecode for text
+- "error": empty, or a description of why the transfer failed
+- "curlCode": libcurl's number for the failure; present only if the transfer failed
+- "file": the path the response was written to, if the request gave "file"
+- "sentHeaders": the headers that were sent, if the request asked for them
+
+Description:
+This is <hxtNetSend> without the callback: the handler does not carry on
+until the answer has arrived or the request has failed, and no messages
+are handled meanwhile.  Use it in a server script or a command-line tool;
+in an app with a window use <hxtNetSend>.
+
+References: hxtNetSend (handler), hxtNetRequestSync (handler)
 */
 public handler hxtNetSendSync(in pRequest as Array) returns Array
    variable tRequest as Array
@@ -1719,12 +2082,25 @@ end handler
 /**
 Summary: Moves the active requests along and sends the callbacks of those that have finished.
 
-Returns: True if any request is still active.
+Example:
+-- in a command-line script, where no timer runs
+get hxtNetGet("https://example.com/", empty, "pageLoaded")
+repeat while hxtNetPoll()
+   wait 10 milliseconds with messages
+end repeat
+
+Returns: A boolean: true if any request is still under way, false if there is none.
 
 Description:
-The library calls this itself, from a timer, while requests are active.
-Call it from script only to drive requests where timers do not run, for
-example in a loop in a command-line script.
+There is normally no need to call this.  While requests are under way the
+library calls it itself from a timer, every 10 milliseconds.
+
+Call it from script only where timers do not run, for example in a loop in
+a command-line script, to keep the requests moving until all are done.
+The callbacks are sent as messages, so the loop must let messages through,
+as "wait ... with messages" does.
+
+References: hxtNetConnections (handler), hxtNetRequest (handler)
 */
 public handler hxtNetPoll() returns Boolean
    if not mInitialised then
@@ -1792,9 +2168,32 @@ public handler hxtNetPoll() returns Boolean
 end handler
 
 /**
-Summary: Abandons a request. Its callback is not sent.
+Summary: Abandons a request that is under way.
 
-Returns: True if the request was active.
+Example:
+local sDownload
+
+on mouseUp
+   put hxtNetGet("https://example.com/big.zip", empty, "downloadDone") into sDownload
+end mouseUp
+
+on cancelDownload
+   if hxtNetCancel(sDownload) then
+      put "Cancelled" into field "Status"
+   end if
+end cancelDownload
+
+Parameters:
+pId: The connection id the request returned.
+
+Returns: A boolean: true if the request was under way and has been abandoned, false if there is no such request (it has finished already, or the id is not one that was given out).
+
+Description:
+The connection is closed and the request's callback is not sent.  Nothing
+that had arrived is kept; if the response was going to a file, the part
+file is removed unless the request gave "resumeFrom".
+
+References: hxtNetRequest (handler), hxtNetSend (handler), hxtNetConnections (handler)
 */
 public handler hxtNetCancel(in pId as Integer) returns Boolean
    if not mInitialised then
@@ -1817,9 +2216,31 @@ public handler hxtNetCancel(in pId as Integer) returns Boolean
 end handler
 
 /**
-Summary: The number of body bytes a request has received so far.
+Summary: How many bytes of its response body a request has received so far.
 
-Returns: The byte count, or -1 if the request is not active.
+Example:
+on showProgress
+   local tBytes
+   put hxtNetProgress(sDownload) into tBytes
+   if tBytes >= 0 then
+      put tBytes div 1024 && "KB" into field "Status"
+      send "showProgress" to me in 200 milliseconds
+   end if
+end showProgress
+
+Parameters:
+pId: The connection id the request returned.
+
+Returns: A whole number of bytes, or -1 if there is no such request under way (it has finished, was cancelled, or the id is not one that was given out).
+
+Description:
+The count is of the body as it is handed over, after any gzip or deflate
+compression has been undone, and does not include the headers.
+
+To be told as the transfer goes on rather than ask, and to learn the size
+expected, give a "progress" message in a request made with <hxtNetSend>.
+
+References: hxtNetSend (handler), hxtNetConnections (handler)
 */
 public handler hxtNetProgress(in pId as Integer) returns Integer
    if not mInitialised then
@@ -1834,7 +2255,25 @@ public handler hxtNetProgress(in pId as Integer) returns Integer
 end handler
 
 /**
-Summary: The ids of the active requests, one per line.
+Summary: Lists the requests that are under way.
+
+Example:
+-- cancel everything
+repeat for each line tId in hxtNetConnections()
+   get hxtNetCancel(tId)
+end repeat
+
+Returns: Text: the connection ids of the requests under way, one per line, in no particular order. Empty if there are none.
+
+Description:
+A connection id is the whole number a request returned when it was
+started.  A request is listed from the moment it is started until its
+callback has been sent or it has been cancelled.
+
+Use the number of lines to tell how many requests are under way, and the
+ids with <hxtNetProgress> or <hxtNetCancel>.
+
+References: hxtNetProgress (handler), hxtNetCancel (handler), hxtNetRequest (handler)
 */
 public handler hxtNetConnections() returns String
    if not mInitialised then
@@ -1856,13 +2295,31 @@ end handler
 -- Settings, applied to requests started afterwards
 
 /**
-Summary: Sets a proxy for requests to go through, or empty for none.
+Summary: Sets the proxy that requests go through.
+
+Example:
+hxtNetSetProxy "http://proxy.example.com:8080", "localhost,intranet.example.com", empty, empty
+
+Example:
+-- no proxy
+hxtNetSetProxy empty, empty, empty, empty
 
 Parameters:
-pProxy: The proxy, for example "http://proxy.example.com:8080", or empty.
-pNoProxy: Hosts to reach directly, separated by commas, or empty.
-pUsername: The name to give the proxy, or empty.
+pProxy: The proxy, for example "http://proxy.example.com:8080" or "socks5://127.0.0.1:1080", or empty for none.
+pNoProxy: Hosts to reach directly, not through the proxy, separated by commas, or empty.
+pUsername: The name to give the proxy if it asks for one, or empty.
 pPassword: The password to give the proxy, or empty.
+
+Description:
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  The default is no
+proxy set here, in which case libcurl follows the http_proxy, https_proxy
+and no_proxy environment variables where they are set.
+
+A single request can have a proxy of its own: see the "proxy" keys of
+<hxtNetSend>.
+
+References: hxtNetSend (handler)
 */
 public handler hxtNetSetProxy(in pProxy as String, in pNoProxy as String, in pUsername as String, in pPassword as String) returns nothing
    EnsureInitialised()
@@ -1873,7 +2330,26 @@ public handler hxtNetSetProxy(in pProxy as String, in pNoProxy as String, in pUs
 end handler
 
 /**
-Summary: Sets the longest a request may take to reach the server, in seconds. The default is 30; 0 is no limit.
+Summary: Sets how long a request may take to reach the server.
+
+Example:
+hxtNetSetConnectTimeout 10
+
+Parameters:
+pSeconds: The limit in seconds; fractions are allowed. 0 is no limit. The default is 30.
+
+Description:
+This limits the time to find the server, connect to it and, for HTTPS,
+agree the encryption.  A request that has not got that far in the time
+fails, and its callback's pError says the connection timed out.  It does
+not limit the transfer that follows: see <hxtNetSetStallTimeout> and
+<hxtNetSetTimeout>.
+
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  A single request
+can have its own: see <hxtNetSend>.
+
+References: hxtNetSetStallTimeout (handler), hxtNetSetTimeout (handler), hxtNetSend (handler)
 */
 public handler hxtNetSetConnectTimeout(in pSeconds as Number) returns nothing
    EnsureInitialised()
@@ -1881,12 +2357,26 @@ public handler hxtNetSetConnectTimeout(in pSeconds as Number) returns nothing
 end handler
 
 /**
-Summary: Sets how long a request may go without any data moving before it is given up, in whole seconds. The default is 30; 0 is no limit.
+Summary: Sets how long a request may go with no data moving before it is given up.
+
+Example:
+hxtNetSetStallTimeout 60
+
+Parameters:
+pSeconds: The limit in whole seconds. 0 is no limit. The default is 30.
 
 Description:
 This covers a server that accepts the request and then says nothing, and a
-transfer that stops part way.  A long download is not affected as long as
-data keeps arriving.
+transfer that stops part way.  The request fails once fewer than 1 byte a
+second has moved for that long.  A long download is not affected as long
+as data keeps arriving, which makes this the limit to rely on for large
+files, where <hxtNetSetTimeout> would cut a healthy transfer short.
+
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  A single request
+can have its own: see <hxtNetSend>.
+
+References: hxtNetSetTimeout (handler), hxtNetSetConnectTimeout (handler), hxtNetSend (handler)
 */
 public handler hxtNetSetStallTimeout(in pSeconds as Number) returns nothing
    EnsureInitialised()
@@ -1894,7 +2384,28 @@ public handler hxtNetSetStallTimeout(in pSeconds as Number) returns nothing
 end handler
 
 /**
-Summary: Sets the longest a whole request may take, in seconds. 0, the default, is no limit.
+Summary: Sets the longest a whole request may take, from start to finish.
+
+Example:
+hxtNetSetTimeout 20
+
+Parameters:
+pSeconds: The limit in seconds; fractions are allowed. 0, the default, is no limit.
+
+Description:
+The time covers everything: connecting, sending and receiving the whole
+response.  A request that is not finished in the time fails, however well
+it was going, and its callback's pError says it timed out.
+
+That suits calls to an API, where an answer is small and a slow one is no
+use.  For downloads leave it at 0 and rely on <hxtNetSetStallTimeout>,
+which gives up only when the data stops moving.
+
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  A single request
+can have its own: see <hxtNetSend>.
+
+References: hxtNetSetStallTimeout (handler), hxtNetSetConnectTimeout (handler), hxtNetSend (handler)
 */
 public handler hxtNetSetTimeout(in pSeconds as Number) returns nothing
    EnsureInitialised()
@@ -1902,7 +2413,26 @@ public handler hxtNetSetTimeout(in pSeconds as Number) returns nothing
 end handler
 
 /**
-Summary: Sets whether redirects are followed. The default is true.
+Summary: Sets whether a request follows a redirect to another address.
+
+Example:
+hxtNetSetFollowRedirects false
+
+Parameters:
+pFollow: A boolean: true to follow redirects, false not to. The default is true.
+
+Description:
+A server can answer with a status from 301 to 308 and a Location header
+naming another address.  When this is true the library goes on to that
+address by itself, and the callback is given the final answer.  When it is
+false the callback is given the redirect itself: pStatus is the 3xx code
+and pHeaders has the Location header.
+
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  A single request
+can have its own: see <hxtNetSend>.
+
+References: hxtNetSend (handler)
 */
 public handler hxtNetSetFollowRedirects(in pFollow as Boolean) returns nothing
    EnsureInitialised()
@@ -1910,10 +2440,32 @@ public handler hxtNetSetFollowRedirects(in pFollow as Boolean) returns nothing
 end handler
 
 /**
-Summary: Sets whether the server's certificate is checked on HTTPS. The default is true.
+Summary: Sets whether an encrypted connection checks the server's certificate.
+
+Example:
+-- for a test server with a self-signed certificate only
+hxtNetSetVerifyCertificates false
+
+Parameters:
+pVerify: A boolean: true to check certificates, false not to. The default is true.
 
 Description:
-Turn this off only to test against a server with a self-signed certificate.
+When this is true, an HTTPS, FTPS or SMTPS connection is made only if the
+server's certificate was issued by an authority that is trusted, is in
+date and is for that server's name; otherwise the request fails and pError
+says why.
+
+Turning it off leaves the connection encrypted but with no proof of who is
+at the other end, so anyone able to intercept it can read and change what
+is sent.  Turn it off only to test against a server with a self-signed
+certificate.  To trust a certificate of your own instead, use
+<hxtNetSetCertificateFile>.
+
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  A single request
+can have its own: see <hxtNetSend>.
+
+References: hxtNetSetCertificateFile (handler), hxtNetSend (handler)
 */
 public handler hxtNetSetVerifyCertificates(in pVerify as Boolean) returns nothing
    EnsureInitialised()
@@ -1921,12 +2473,33 @@ public handler hxtNetSetVerifyCertificates(in pVerify as Boolean) returns nothin
 end handler
 
 /**
-Summary: Sets the file of certificate authorities to trust on HTTPS, or empty for the default.
+Summary: Sets the file of certificate authorities that encrypted connections trust.
+
+Example:
+hxtNetSetCertificateFile specialFolderPath("resources") & "/company-ca.pem"
+
+Example:
+-- back to the default
+hxtNetSetCertificateFile empty
+
+Parameters:
+pPath: The path of a file of certificates in PEM format, or empty for the default.
 
 Description:
-The file is a list of certificates in PEM format. The default is the
-system's own list on macOS and Linux, and on Windows the list that comes
-with the extension together with the certificates Windows has.
+A server's certificate is accepted only if it was issued by one of the
+authorities in the list in use.  The default list is the system's own on
+macOS and Linux; on Windows it is the list that comes with the extension
+(Mozilla's) together with the certificates Windows itself trusts.
+
+Give a file to trust something else, such as a company's own authority
+or a self-signed certificate.  Only the authorities in the file are then
+trusted, so it needs to hold every one the app will meet.
+
+The setting applies to every request started afterwards, until it is
+changed; requests already under way are not affected.  A single request
+can have its own: see <hxtNetSend>.
+
+References: hxtNetCertificateFile (handler), hxtNetSetVerifyCertificates (handler), hxtNetSend (handler)
 */
 public handler hxtNetSetCertificateFile(in pPath as String) returns nothing
    EnsureInitialised()
@@ -1936,7 +2509,26 @@ public handler hxtNetSetCertificateFile(in pPath as String) returns nothing
 end handler
 
 /**
-Summary: The file of certificate authorities set with <hxtNetSetCertificateFile>, or the one that comes with the extension where that is in use, or empty.
+Summary: The path of the file of certificate authorities that encrypted connections trust.
+
+Example:
+if hxtNetCertificateFile() is empty then
+   put "Using the system's certificates" into field "Status"
+end if
+
+Returns: Text: the path of a file of certificates in PEM format, or empty.
+
+Description:
+The answer is one of three things:
+
+- the path given to <hxtNetSetCertificateFile>, if one has been set
+- otherwise, on Windows, the path of the cacert.pem that comes with the
+  extension, which is used there together with the certificates Windows
+  itself trusts
+- otherwise, on macOS and Linux, empty: no file is used and the system's
+  own list of authorities is trusted
+
+References: hxtNetSetCertificateFile (handler), hxtNetSetVerifyCertificates (handler)
 */
 public handler hxtNetCertificateFile() returns String
    EnsureInitialised()
@@ -1950,7 +2542,31 @@ public handler hxtNetCertificateFile() returns String
 end handler
 
 /**
-Summary: The version of libcurl in use, with the features it was built with.
+Summary: The version of libcurl in use and of the libraries it was built with.
+
+Example:
+put hxtNetVersion()
+-- libcurl/8.17.0 OpenSSL/3.6.0 zlib/1.3.1 libssh2/1.11.1 nghttp2/1.68.0
+
+Example:
+if hxtNetVersion() contains "libssh" then
+   -- SFTP and SCP are there
+end if
+
+Returns: Text on one line: "libcurl/" and its version, then each library it was built with as "name/version", separated by spaces.
+
+Description:
+The library does its work with libcurl: the copy that comes with the
+extension on macOS and Windows, and the system's own on Linux.  What a
+copy can do depends on how it was built, and this says which one is in
+use.
+
+The entries after libcurl's own name the libraries for encryption (OpenSSL,
+LibreSSL, Schannel and so on), for compression (zlib, brotli, zstd), for
+SFTP and SCP (libssh2 or libssh) and for HTTP/2 (nghttp2).  A libcurl with
+no SSH library in the list cannot do SFTP or SCP.
+
+It is the first thing to put in a report of a problem.
 */
 public handler hxtNetVersion() returns String
    variable tVersion as String

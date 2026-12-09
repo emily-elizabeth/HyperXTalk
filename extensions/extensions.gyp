@@ -87,7 +87,6 @@
 				'script-libraries/shakecontrol/shakecontrol.livecodescript',
 				'script-libraries/hxtpm/hxtpm.livecodescript',
 				'script-libraries/photonjson/photonjson.livecodescript',
-				'script-libraries/tsnet/tsnet.livecodescript',
 			],
 			'conditions':
 			[
