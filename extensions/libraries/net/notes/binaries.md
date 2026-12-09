@@ -1,6 +1,6 @@
 # The files in `code` and `resources`
 
-The Net library binds libcurl directly from LCB; there is no C code of its
+The hxtNet library binds libcurl directly from LCB; there is no C code of its
 own. The engine loads `libcurl` from the folder in `code` for the platform it
 runs on.
 

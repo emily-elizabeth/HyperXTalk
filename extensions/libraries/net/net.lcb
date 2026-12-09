@@ -27,6 +27,11 @@ transfer itself failed (no connection, timeout and so on).  An HTTP error
 such as 404 is not a transfer failure: check pStatus.
 
 Request headers are given as text, one "Name: value" per line.
+
+These hxtNet handlers are the ones to use in new code.  The separate tsNet
+Compatibility Library offers the handlers of the tsNet external on top of
+this library.  It is there only so that an existing project written for
+tsNet runs without being rewritten, and is not meant for new work.
 */
 
 library com.hyperxtalk.library.net
@@ -38,7 +43,7 @@ use com.livecode.typeconvert
 use com.livecode.byte
 use com.livecode.math
 
-metadata title is "Net"
+metadata title is "hxtNet"
 metadata author is "Stam Kapetanakis"
 metadata version is "0.3.4"
 
