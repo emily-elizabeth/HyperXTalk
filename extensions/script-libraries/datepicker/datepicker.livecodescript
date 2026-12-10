@@ -68,15 +68,23 @@ The properties are handled by getProp and setProp, so they do nothing while
 messages are locked. Send hxtRefresh to a control to have it drawn again.
 */
 
-# Loading the stack is all it takes to use it as a behaviour. These two let
-# it also be loaded as a script library extension, which looks for them.
+# Loaded as a script library extension, the stack puts itself in the
+# message path, as the other script libraries do.
 on extensionInitialize
-   if the target is me and the environment contains "development" then
+   if the target is not me then pass extensionInitialize
+   joinMessagePath
+   if the environment contains "development" then
       set the _ideoverride of me to true
    end if
 end extensionInitialize
 
 on extensionFinalize
+   local tLibrary
+   if the target is not me then pass extensionFinalize
+   put the long id of this me into tLibrary
+   if tLibrary is among the lines of the backScripts then
+      remove the script of tLibrary from back
+   end if
 end extensionFinalize
 
 /**
@@ -113,6 +121,7 @@ constant kMaxSerial = 2932896
 local sNames
 local sOrder
 local sLastMove
+local sJoined
 
 /**
 Summary: Makes a date field: a text field with a calendar button
@@ -218,6 +227,20 @@ end hxtCreateCalendar
 --------------------------------------------------------------------------------
 -- Which control this is
 --------------------------------------------------------------------------------
+
+# The library has to be in the message path to hear that the system has
+# changed between light and dark: the engine tells the card, not the
+# controls on it. A stack that was only loaded, to be a behaviour, is not,
+# so it goes in the back the first time one of its controls is drawn.
+private command joinMessagePath
+   local tLibrary
+   if sJoined is true then exit joinMessagePath
+   put true into sJoined
+   put the long id of this me into tLibrary
+   if the short name of tLibrary is among the lines of the stacksInUse then exit joinMessagePath
+   if tLibrary is among the lines of the backScripts then exit joinMessagePath
+   insert the script of tLibrary into back
+end joinMessagePath
 
 # The script runs both as a library, where me is this stack, and as the
 # behaviour of the groups it makes. Every handler of a message the engine
@@ -799,6 +822,7 @@ end contextOf
 
 private command render
    local tContext, tTheme, tIndex, tDays, tName
+   joinMessagePath
    if the cFocus of me is empty then resetView
    put contextOf() into tContext
    put tContext["theme"] into tTheme
@@ -1366,6 +1390,7 @@ end resizeControl
 
 private command styleField
    local tTheme, tIcon, tName, tHint
+   joinMessagePath
    put themeOf(the long id of me) into tTheme
    lock screen
    set the backgroundColor of graphic "frame" of me to tTheme["field"]
@@ -1773,9 +1798,9 @@ Summary: Draws a date field or calendar again
 Syntax: dispatch "hxtRefresh" to <control>
 
 Description:
-Send it after something the control cannot see for itself has changed:
-the system's appearance when the library is not in use (a library in use
-does this for you), or the date, when a calendar should show a new today.
+Send it after something the control cannot see for itself has changed,
+such as the date, when a calendar should show a new today. A change of
+the system's appearance needs nothing: the library sees to it.
 */
 on hxtRefresh
    local tPopup
@@ -1795,24 +1820,37 @@ on hxtRefresh
    end switch
 end hxtRefresh
 
-# As a library in use this hears of a change to dark or light mode after
-# the card has, and has every date field and calendar in sight redrawn.
+# In the message path this hears, after the card has, that the system
+# changed between light and dark or that the stack was given another
+# theme, and has every date field and calendar of that stack drawn again.
 on systemAppearanceChanged
-   local tStack, tCard, tIndex, tControl
-   if word 1 of the name of me is "stack" then
-      repeat for each line tStack in the openStacks
-         try
-            put the long id of this card of stack tStack into tCard
-            repeat with tIndex = 1 to the number of groups of tCard
-               put the long id of group tIndex of tCard into tControl
-               if the cHxtKind of tControl is not empty then dispatch "hxtRefresh" to tControl
-            end repeat
-         catch tError
-         end try
-      end repeat
-   end if
+   if word 1 of the name of me is "stack" then refreshStackOf the long id of the target
    pass systemAppearanceChanged
 end systemAppearanceChanged
+
+on themeChanged
+   if word 1 of the name of me is "stack" then refreshStackOf the long id of the target
+   pass themeChanged
+end themeChanged
+
+private command refreshStackOf pCard
+   local tStack, tCard, tIndex, tControl, tError
+   if word 1 of pCard is not "card" then exit refreshStackOf
+   put stackOf(pCard) into tStack
+   try
+      repeat with tCard = 1 to the number of cards of tStack
+         repeat with tIndex = 1 to the number of controls of card tCard of tStack
+            put the long id of control tIndex of card tCard of tStack into tControl
+            if word 1 of tControl is "group" then
+               if the cHxtKind of tControl is among the items of "field,calendar" then
+                  dispatch "hxtRefresh" to tControl
+               end if
+            end if
+         end repeat
+      end repeat
+   catch tError
+   end try
+end refreshStackOf
 
 --------------------------------------------------------------------------------
 -- Properties
