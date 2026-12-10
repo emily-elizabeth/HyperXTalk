@@ -376,6 +376,8 @@ Boolean MCScreenDC::getmouseclick(uint2 button, Boolean& r_abort)
 	return value;
 }
 
+extern bool MCLinuxFocusCheckPending(void);
+
 Boolean MCScreenDC::wait(real8 duration, Boolean dispatch, Boolean anyevent)
 {
     MCDeletedObjectsEnterWait(dispatch);
@@ -431,6 +433,10 @@ Boolean MCScreenDC::wait(real8 duration, Boolean dispatch, Boolean anyevent)
             t_sleep = eventtime - curtime;
             if (HasRunloopActions())
                 t_sleep = MCMin(t_sleep, 0.016);
+
+            // A focus change is still to be confirmed: see MCScreenDC::handle.
+            if (MCLinuxFocusCheckPending())
+                t_sleep = MCMin(t_sleep, 0.2);
             
             // Use gdk_display_flush (non-blocking XFlush) instead of
             // gdk_display_sync (blocking XSync round-trip). XSync blocks
