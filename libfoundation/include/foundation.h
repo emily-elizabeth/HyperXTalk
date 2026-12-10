@@ -2743,6 +2743,13 @@ MC_DLLEXPORT bool MCStringNormalizedCopyNFKD(MCStringRef, MCStringRef&);
 MC_DLLEXPORT bool MCStringSetNumericValue(MCStringRef self, double p_value);
 MC_DLLEXPORT bool MCStringGetNumericValue(MCStringRef self, double &r_value);
 
+// The counterpart of the above for a string which has been found not to be a
+// number: once marked, the conversion need not be attempted again. As with the
+// numeric value, only an immutable string can be marked (false is returned
+// for a mutable one) and the mark goes when the string's contents change.
+MC_DLLEXPORT bool MCStringSetIsNotNumeric(MCStringRef self);
+MC_DLLEXPORT bool MCStringIsNotNumeric(MCStringRef self);
+
 enum MCStringLineEndingStyle
 {
     kMCStringLineEndingStyleLF,

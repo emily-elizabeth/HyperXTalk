@@ -124,8 +124,18 @@ bool MCExecContext::ConvertToNumber(MCValueRef p_value, MCNumberRef& r_number)
             if (MCStringGetLength(MCNameGetString((MCNameRef)p_value)) != 0 &&
                     !MCStringGetNumericValue(MCNameGetString((MCNameRef)p_value), t_number))
             {
-                if (!MCTypeConvertStringToReal(MCNameGetString((MCNameRef)p_value), t_number, m_convertoctals))
+                // A string which has already failed to convert is not parsed
+                // again. As with the numeric value, this is only relied on
+                // when octals are not being converted.
+                if (!m_convertoctals && MCStringIsNotNumeric(MCNameGetString((MCNameRef)p_value)))
                     break;
+                
+                if (!MCTypeConvertStringToReal(MCNameGetString((MCNameRef)p_value), t_number, m_convertoctals))
+                {
+                    if (!m_convertoctals)
+                        MCStringSetIsNotNumeric(MCNameGetString((MCNameRef)p_value));
+                    break;
+                }
 
                 // Converting to octals doesn't generate the 10-based number stored in the string
                 if (!m_convertoctals)
@@ -142,8 +152,16 @@ bool MCExecContext::ConvertToNumber(MCValueRef p_value, MCNumberRef& r_number)
             // Fetches the numeric value in case it exists, or stores the one therefore computed otherwise
             if (MCStringGetLength((MCStringRef)p_value) != 0 && !MCStringGetNumericValue((MCStringRef)p_value, t_number))
             {
-                if (!MCTypeConvertStringToReal((MCStringRef)p_value, t_number, m_convertoctals))
+                // As above: do not parse a string again once it has failed.
+                if (!m_convertoctals && MCStringIsNotNumeric((MCStringRef)p_value))
                     break;
+                
+                if (!MCTypeConvertStringToReal((MCStringRef)p_value, t_number, m_convertoctals))
+                {
+                    if (!m_convertoctals)
+                        MCStringSetIsNotNumeric((MCStringRef)p_value);
+                    break;
+                }
 
                 // Converting to octals doesn't generate the 10-based number stored in the string
                 if (!m_convertoctals)
@@ -3662,6 +3680,59 @@ bool MCExecTypeIsValueRef(MCExecValueType p_type)
 bool MCExecTypeIsNumber(MCExecValueType p_type)
 {
     return p_type > kMCExecValueTypeNumberRef && p_type < kMCExecValueTypeChar && p_type != kMCExecValueTypeBool;
+}
+
+bool MCExecTypeFetchKnownNumber(const MCExecValue& p_value, real64_t& r_number)
+{
+    switch(p_value . type)
+    {
+        case kMCExecValueTypeDouble:
+            r_number = p_value . double_value;
+            return true;
+            
+        case kMCExecValueTypeInt:
+            r_number = p_value . int_value;
+            return true;
+            
+        case kMCExecValueTypeUInt:
+            r_number = p_value . uint_value;
+            return true;
+            
+        case kMCExecValueTypeFloat:
+            r_number = p_value . float_value;
+            return true;
+            
+        default:
+            break;
+    }
+    
+    if (!MCExecTypeIsValueRef(p_value . type) ||
+        p_value . valueref_value == nil)
+        return false;
+    
+    // The cases here are those for which MCExecContext::ConvertToNumber
+    // produces a number without having to parse anything.
+    MCStringRef t_string;
+    switch(MCValueGetTypeCode(p_value . valueref_value))
+    {
+        case kMCValueTypeCodeNumber:
+            r_number = MCNumberFetchAsReal((MCNumberRef)p_value . valueref_value);
+            return true;
+            
+        case kMCValueTypeCodeString:
+            t_string = (MCStringRef)p_value . valueref_value;
+            break;
+            
+        case kMCValueTypeCodeName:
+            t_string = MCNameGetString((MCNameRef)p_value . valueref_value);
+            break;
+            
+        default:
+            return false;
+    }
+    
+    return MCStringGetLength(t_string) != 0 &&
+            MCStringGetNumericValue(t_string, r_number);
 }
 
 
