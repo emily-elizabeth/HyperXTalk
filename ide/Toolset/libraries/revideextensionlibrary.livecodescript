@@ -912,9 +912,9 @@ treated as a script library in the raw: the same generators the build and
 the Extension Builder use produce its api.lcdoc from the doc comments and
 its manifest.xml from the library-level block. A folder that already has a
 manifest, holds no script, more than one, or an LCB source, is left alone.
-A script library folder with one of the two files but not the other is left
-alone as well, and named in the result, so the developer can delete the one
-present and have both regenerated.
+A script library folder with one of the two files but not the other has
+the missing one generated: the api.lcdoc from the script, or the
+manifest.xml from the api.lcdoc. The file already there is not touched.
 */
 command revIDEExtensionPackageBareScriptLibrary pFolder
    local tHasManifest, tHasDocs
@@ -930,8 +930,7 @@ command revIDEExtensionPackageBareScriptLibrary pFolder
       return empty
    end if
    -- Only a folder holding exactly one script and no LCB source is a script
-   -- library. Check that before the lone-file warning, so that a compiled
-   -- widget (manifest.xml and module.lcm, no api.lcdoc) is left alone.
+   -- library; any other folder is left alone.
    local tFiles, tScripts, tModules
    put files(pFolder) into tFiles
    put tFiles into tScripts
@@ -941,27 +940,20 @@ command revIDEExtensionPackageBareScriptLibrary pFolder
    if the number of lines in tScripts is not 1 or tModules is not empty then
       return empty
    end if
-   if tHasManifest or tHasDocs then
-      local tPresent, tMissing
-      if tHasManifest then
-         put "manifest.xml" into tPresent
-         put "api.lcdoc" into tMissing
-      else
-         put "api.lcdoc" into tPresent
-         put "manifest.xml" into tMissing
-      end if
-      return "The script library folder" && pFolder && "has" && tPresent && \
-            "but no" && tMissing & ". Delete" && tPresent && "(keep the script)" && \
-            "and both" && tPresent && "and" && tMissing && "will be regenerated" && \
-            "from the script at the next launch."
-   end if
    __revIDEEnsureDocsParser
    if there is no stack "revDocsParser" then
       return "The docs parser is not available"
    end if
+   -- Generate whichever of the two files is missing, and leave one that is
+   -- already there as it is: the api.lcdoc comes from the script, the
+   -- manifest.xml from the api.lcdoc.
    try
-      extensionExtractDocs "revDocsParser", pFolder, pFolder & slash & tScripts
-      extensionGenerateManifestForLCSExtension "revDocsParser", pFolder
+      if not tHasDocs then
+         extensionExtractDocs "revDocsParser", pFolder, pFolder & slash & tScripts
+      end if
+      if not tHasManifest then
+         extensionGenerateManifestForLCSExtension "revDocsParser", pFolder
+      end if
    catch tError
       return tError
    end try
