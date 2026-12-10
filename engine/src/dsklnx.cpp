@@ -1586,6 +1586,7 @@ public:
                 MCprocesses[MCnprocesses].mode = OM_NEITHER;
                 MCprocesses[MCnprocesses].ohandle = NULL;
                 MCprocesses[MCnprocesses].ihandle = NULL;
+                MCprocesses[MCnprocesses].retcode = 0;
                 if ((MCprocesses[MCnprocesses++].pid = fork()) == 0)
                 {
                     close(tochild[1]);
@@ -1676,18 +1677,38 @@ public:
         //  that MCScreen->wait can bring, and which was avoided in
         //  MCPosixSystem::Shell
 #ifdef _SERVER
-        pid_t t_wait_result;
-        int t_wait_stat;
-        t_wait_result = waitpid(MCprocesses[index].pid, &t_wait_stat, WNOHANG);
-        if (t_wait_result == 0)
+        // If CheckProcesses (or the SIGCHLD handler) has already reaped the
+        // child, it has stored the exit code and emptied the slot, and there
+        // is nothing to wait for: waitpid and kill with a pid of zero would
+        // act on the whole process group.
+        pid_t t_pid = MCprocesses[index].pid;
+        if (t_pid != 0)
         {
-            Kill(MCprocesses[index].pid, SIGKILL);
-            waitpid(MCprocesses[index].pid, &t_wait_stat, 0);
-        }
-        else
-            t_wait_stat = 0;
+            int t_wait_stat = 0;
+            pid_t t_wait_result;
+            t_wait_result = waitpid(t_pid, &t_wait_stat, WNOHANG);
+            if (t_wait_result == 0)
+            {
+                // It has closed its output but has not gone yet. Do not wait
+                // for it to finish in its own time (bug 14441).
+                Kill(t_pid, SIGKILL);
+                do
+                {
+                    t_wait_result = waitpid(t_pid, &t_wait_stat, 0);
+                }
+                while (t_wait_result == -1 && errno == EINTR);
+            }
 
-        MCprocesses[index].retcode = WEXITSTATUS(t_wait_stat);
+            // If the signal handler reached the child first, it has stored
+            // the exit code already. Otherwise the status is ours to store.
+            if (t_wait_result == t_pid)
+                MCprocesses[index].retcode = WEXITSTATUS(t_wait_stat);
+
+            // The child is gone, so forget its pid. Left in the table it made
+            // every later CheckProcesses call waitpid for a process that is
+            // no longer a child.
+            MCprocesses[index].pid = 0;
+        }
 #else
 
         if (MCprocesses[index].pid != 0)
