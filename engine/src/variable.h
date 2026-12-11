@@ -115,10 +115,13 @@ protected:
 
 	// Protects the 'value' field of a variable that can be reached from more
 	// than one thread (globals, server CGI variables).  nullptr for locals,
-	// which are single-threaded.  Allocated by makethreadshared() while the
-	// variable is being created, before any worker exists, so the pointer is
-	// effectively const afterwards.  Only taken once a worker has been started
-	// (see g_MCVariableThreadingActive).
+	// which are single-threaded.  Allocated by makethreadshared() when the
+	// variable is created, which can happen on any thread at any time: before
+	// the first worker, after it, or on a worker itself (a worker declaring a
+	// new global).  That is safe because it is allocated before the variable is
+	// linked into MCglobals, i.e. before any other thread can find it, and is
+	// never changed afterwards.  The mutex is only actually taken once a worker
+	// has been started (see g_MCVariableThreadingActive).
 	// Recursive to allow public methods that call each other (give_value →
 	// setvalueref → converttomutablearray) without deadlocking.
 	mutable std::recursive_mutex* m_value_mutex = nullptr;

@@ -1031,8 +1031,17 @@ MCVariable *MCVariable::lookupglobal_cstring(const char *p_name)
 	return lookupglobal(t_name);
 }
 
+// Serialises lookup, creation and insertion on the MCglobals list.  A worker
+// can declare a global (ensureglobal) at the same moment as the main script or
+// another worker, so the list needs protecting once workers exist.  Used via
+// MCVariableOptionalLock, so it costs nothing until the first worker starts.
+// Recursive because ensureglobal calls lookupglobal.
+static std::recursive_mutex s_globals_list_mutex;
+
 MCVariable *MCVariable::lookupglobal(MCNameRef p_name)
 {
+	MCVariableOptionalLock t_list_lock(&s_globals_list_mutex);
+
 	// See if the global already exists.
 	for(MCVariable *t_var = MCglobals; t_var != nil; t_var = t_var -> next)
 		if (t_var -> hasname(p_name))
@@ -1043,6 +1052,10 @@ MCVariable *MCVariable::lookupglobal(MCNameRef p_name)
 
 bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
 {
+	// Hold the list lock across check-then-create-then-insert, so two threads
+	// declaring the same new global end up sharing one variable.
+	MCVariableOptionalLock t_list_lock(&s_globals_list_mutex);
+
 	// First check to see if the global variable already exists
 	MCVariable *t_var;
 	t_var = lookupglobal(p_name);
