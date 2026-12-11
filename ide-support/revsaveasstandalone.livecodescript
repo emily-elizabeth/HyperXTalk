@@ -484,6 +484,9 @@ private function revStandalonePlatformDetails pTarget
             -- MW-2013-11-06: [[ LinuxX64 ]] Compute the correct path for 64-bit linux.
             put "Linux/x86-64" into tArchFolder
             put "x86-64" into tDetailsA["architecture"]
+         else if pTarget is "Linux arm64" then
+            put "Linux/arm64" into tArchFolder
+            put "arm64" into tDetailsA["architecture"]
          else -- if pPlatform is "Linux armv6-hf" then
             -- FG-2014-08-19: [[ RPi ]] Compute the correct path for 64-bit Linux
             put "Linux/armv6-hf" into tArchFolder
@@ -1459,7 +1462,8 @@ command revSaveAsLinuxStandalone pStack, pRestoreFileName, pFolder, @xStandalone
       -- (NEEDED entry in the ELF) and will fail to start without it, even when no
       -- player control is used.  This matches the Windows behaviour.
       -- tDirectory ends with a path separator; strip it before passing to the helper.
-      revSBCopyVLCToStandalone "Linux", char 1 to -2 of tDirectory, tStandalonePath, tNeedsVLC
+      -- Pass the target (e.g. "Linux arm64") so the right architecture's VLC libs are used.
+      revSBCopyVLCToStandalone tTarget, char 1 to -2 of tDirectory, tStandalonePath, tNeedsVLC
 
       --Restore stack to its post-savingStandalone message state
       __RestoreStackFromTemporaryLocation pStack, pRestoreFileName, tOriginalFileName
