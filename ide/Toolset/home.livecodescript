@@ -1,5 +1,7 @@
 ﻿script "home"
 constant kImportantTextColor = "#569e54"
+# in case we want to change the name some day
+constant kPreferencesStack="revPreferences"
 
 local sPreferenceArrayCache
 
@@ -461,7 +463,7 @@ function revInternal__StackFiles
    end repeat
    
    put return & revEnvironmentToolsetPath() & slash & "libraries" after tFolders
-
+   
    -- Bootstrap fix: in installed mode the dev-only repo scan (below) is skipped,
    -- so extension-utils.livecodescript never lands in the stackFiles list.
    -- revInternal__LoadLibrary relies on "there is a stack pFullPath" which only
@@ -477,7 +479,7 @@ function revInternal__StackFiles
          put return & tExtUtilsDir after tFolders
       end if
    end if
-
+   
    if not revEnvironmentIsInstalled() then
       put return & revEnvironmentRepositoryPath() & slash & "ide-support" after tFolders
       
@@ -516,7 +518,7 @@ function revInternal__StackFiles
    local tStackFiles, tStackName
    local tStackFilesA, tIDEVersion
    set the itemdel to "."
-
+   
    -- HyperXTalk: this fork ships its own versioned IDE files (revCore.8,
    -- revmessagebox.8, revscripteditor.8, revstandalonesettings.8 and
    -- revidelibrary.8) and doesn't track upstream LiveCode library
@@ -547,7 +549,7 @@ function revInternal__StackFiles
             end if
          end if
          
-         if tStackName is "revpreferences" then next repeat
+         if tStackName is kPreferencesStack then next repeat
          
          // AL-2015-02-18: [[ Named Stack Versions ]] Choose a versioned stack file name over an unversioned one, and a later version over an earlier one. 
          local tExistingVersion
@@ -575,30 +577,29 @@ function revInternal__StackFiles
 end revInternal__StackFiles
 
 private function legacyPreferencesFile
-	local tLegacyFile
-	local tLegacyPreferencesStackFile # "revpreferences.rev"
-	local tLegacyEnterprisePreferencesStackFile # "reventerprise.rev"
-
-	put sOldPreferencesPath & "/livecode7.rev" into tLegacyPreferencesStackFile
-	if there is a file tLegacyPreferencesStackFile then
-		put tLegacyPreferencesStackFile into tLegacyFile
-	end if
-
-	return tLegacyFile
+   local tLegacyFile
+   local tLegacyPreferencesStackFile # "revpreferences.rev"
+   
+   put sOldPreferencesPath & "/livecode7.rev" into tLegacyPreferencesStackFile
+   if there is a file tLegacyPreferencesStackFile then
+      put tLegacyPreferencesStackFile into tLegacyFile
+   end if
+   
+   return tLegacyFile
 end legacyPreferencesFile
 
 private command revInternal__SetupPreferences
    revInternal__Log "Enter", "Preferences Setup"
    
-	local tLegacyFile
-	put legacyPreferencesFile() into tLegacyFile
-
+   local tLegacyFile
+   put legacyPreferencesFile() into tLegacyFile
+   
    local tPreferencesStackFile7
    put sPreferencesPath & "/" & toLower(kProductName) & "7.rev" into tPreferencesStackFile7
    
    --local tPreferencesStackFile7TxT
    --put PrefsTxtFile(sPreferencesPath) into tPreferencesStackFile7TxT
-
+   
    local tIndex, tStackFiles
    -- First check to see if we have a preferences stack file in the new location that
    -- will not load.
@@ -626,34 +627,34 @@ private command revInternal__SetupPreferences
       revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
       -- MM-2012-05-03: Fixed typo - changed tOldPreferencesStackFile to tOldNewPreferencesStackFile
       put url ("binfile:" & tLegacyFile) into url ("binfile:" & tPreferencesStackFile7)
-		put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
-		#revInternal__SavePreferences
+      put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
+      #revInternal__SavePreferences
    end if
    
    if there is no file tPreferencesStackFile7 then
-		# build a new preferences file from scratch
+      # build a new preferences file from scratch
       revInternal__Log "Message", "No Existing Preferences Stack Found"
       revInternal__Log "Message", "Copying template preferences to '" & tPreferencesStackFile7 & "'"
       
       lock messages
-      if there is not a stack "revpreferences" then
-         create invisible stack "revpreferences"
+      if there is not a stack kPreferencesStack then
+         create invisible stack kPreferencesStack
       end if
-      set the filename of stack "revpreferences" to tPreferencesStackFile7
+      set the filename of stack kPreferencesStack to tPreferencesStackFile7
       revInternal__ResetPreferences
       unlock messages
    end if
    
-	put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
+   put the customproperties of stack tPreferencesStackFile7 into sPreferenceArrayCache
    -- ensure the script of stack preferences is empty
    -- as setprops could be dangerous
    set the script of stack tPreferencesStackFile7 to empty
    
    put the stackFiles of stack "Home" into tStackFiles
-   put cr & "revPreferences", tPreferencesStackFile7 after tStackFiles
+   put cr & kPreferencesStack, tPreferencesStackFile7 after tStackFiles
    set the stackFiles of stack "Home" to tStackFiles
    
-		revInternal__SavePreferences
+   revInternal__SavePreferences
    revInternal__Log "Message", "Mapping Stack 'revpreferences.rev' to stackfile '" & tPreferencesStackFile7 & "'"
    
    revInternal__Log "Leave", "Preferences Setup"
@@ -686,8 +687,8 @@ end revInternal__SetupSplash
 
 command revInternal__ResetPreferences
    -- clear the preferences stack
-   set the customKeys of stack "revPreferences" to empty
-   set the customPropertySets of stack "revPreferences" to empty
+   set the customKeys of stack kPreferencesStack to empty
+   set the customPropertySets of stack kPreferencesStack to empty
    
    local tPropsArray
    -- default custom property set
@@ -855,8 +856,8 @@ command revInternal__ResetPreferences
    put "278" into tPropsArray["cREVErrorsPaletteExpandedHeight"]
    put "true" into tPropsArray["cShowAudioclips"]
    put "filtering" into tPropsArray["revHelpListMethod"]
-   set the customProperties[""] of stack "revPreferences" to tPropsArray
-	put tPropsArray into sPreferenceArrayCache
+   set the customProperties[""] of stack kPreferencesStack to tPropsArray
+   put tPropsArray into sPreferenceArrayCache
    delete variable tPropsArray
    
    -- cABDoubleClick
@@ -865,8 +866,8 @@ command revInternal__ResetPreferences
    put "Property Inspector" into tPropsArray["controls"]
    put "Play" into tPropsArray["audioclips"]
    put "Go" into tPropsArray["cards"]
-   set the customProperties["cABDoubleClick"] of stack "revPreferences" to tPropsArray
-	put tPropsArray into sPreferenceArrayCache["cABDoubleClick"]
+   set the customProperties["cABDoubleClick"] of stack kPreferencesStack to tPropsArray
+   put tPropsArray into sPreferenceArrayCache["cABDoubleClick"]
    delete variable tPropsArray
    
    -- cABCommandDoubleClick
@@ -875,8 +876,8 @@ command revInternal__ResetPreferences
    put "Edit Script" into tPropsArray["controls"]
    put "Edit Script" into tPropsArray["audioclips"]
    put "Edit Script" into tPropsArray["cards"]
-   set the customProperties["cABCommandDoubleClick"] of stack "revPreferences" to tPropsArray
-	put tPropsArray into sPreferenceArrayCache["cABCommandDoubleClick"]
+   set the customProperties["cABCommandDoubleClick"] of stack kPreferencesStack to tPropsArray
+   put tPropsArray into sPreferenceArrayCache["cABCommandDoubleClick"]
    delete variable tPropsArray
    
    -- cABOptionDoubleClick
@@ -885,8 +886,8 @@ command revInternal__ResetPreferences
    put "Property Inspector" into tPropsArray["controls"]
    put "Property Inspector" into tPropsArray["audioclips"]
    put "Property Inspector" into tPropsArray["cards"]
-   set the customProperties["cABOptionDoubleClick"] of stack "revPreferences" to tPropsArray
-	put tPropsArray into sPreferenceArrayCache["cABOptionDoubleClick"]
+   set the customProperties["cABOptionDoubleClick"] of stack kPreferencesStack to tPropsArray
+   put tPropsArray into sPreferenceArrayCache["cABOptionDoubleClick"]
    delete variable tPropsArray
    
    revInternal__SavePreferences
@@ -912,24 +913,8 @@ end revInternal__SavePreferences
 command __revInternal_SavePreferences
    lock messages
    -- MM-2014-02-22: [[ Bug 11442 ]] Saving the prefs stack when security permissions is true is not possible.
-   try
-      # if we've been loading the preferences before setting them
-      # then there's no need for this
-      
-      --      # see if there's anything new added by plugins etc
-      --      local tDifferenceArray
-      --      put the customproperties of stack "revPreferences" into tDifferenceArray
-      --      difference tDifferenceArray with sPreferenceArrayCache
-      --      local tKeys
-      --      put the keys of tDifferenceArray into tKeys
-      --      repeat for each line tKey in tKeys
-      --         if "palette_rect_/" is not in tKey then
-      --            put tDifferenceArray[tKey] into sPreferenceArrayCache[tKey]
-      --         end if
-      --      end repeat
-      --      set the customproperties of stack "revPreferences" to sPreferenceArrayCache
-      
-      save stack "revPreferences" with format "7.0"
+   try      
+      save stack kPreferencesStack with format "7.0"
       local tJSON
       put serialize (sPreferenceArrayCache) into tJSON
       
@@ -2487,9 +2472,9 @@ end revEnvironmentGuessRepositoryPath
 --------------------------------------------------------------------------------
 
 function revIDEPreferenceNames
-	local tArrayKeys
-	put the keys of sPreferenceArrayCache into tArrayKeys
-	return tArrayKeys
+   local tArrayKeys
+   put the keys of sPreferenceArrayCache into tArrayKeys
+   return tArrayKeys
 end revIDEPreferenceNames
 
 /*
@@ -2503,10 +2488,11 @@ Example: revIDESetPreference "text size", 12
 command revIDESetPreference pPreferenceName, pValue
    # reload the stack's preferences in case they were updated
    # from somewhere outside the ide
-   put the customproperties of stack "revpreferences" into sPreferenceArrayCache
+   put the customproperties of stack kPreferencesStack into sPreferenceArrayCache
    if sPreferenceArrayCache[pPreferenceName] is not pValue then
-      if "palette_rect_/" is not in pPreferenceName then
-         set the pPreferenceName of stack "revpreferences" to pValue
+      if "palette_rect_/" is not in pPreferenceName \
+            and "palette_rect_Stack_" is not in pPreferencename then
+         set the pPreferenceName of stack kPreferencesStack to pValue
          put pValue into sPreferenceArrayCache[pPreferenceName]
          revInternal__SavePreferences
          ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
@@ -2530,8 +2516,8 @@ function revIDEGetPreference pPreferenceName
    
    if tValue is empty then
       put sPreferenceArrayCache[pPreferenceName] into tValue
-      if tValue is empty and there is a stack "revPreferences" then
-         put the pPreferenceName of stack "revPreferences" into tValue
+      if tValue is empty and there is a stack kPreferencesStack then
+         put the pPreferenceName of stack kPreferencesStack into tValue
          # some plugin or other third-party stack might have written a property
          # so add it to the cache in memory
          if tValue is not empty then
@@ -2547,13 +2533,20 @@ end revIDEGetPreference
 Return a custompropertyset array
 */
 function hxtIDEGetPropertySet pSetName
-	local tCustomPropertySet
-	put sPreferenceArrayCache[pSetName] into tCustomPropertySet
-	if the keys of tCustomPropertySet is empty and there is a stack "revPreferences" then
-		put the customproperties[pSetName] of stack "revPreferences" into tCustomPropertySet
-	end if
-	return tCustomPropertySet
+   local tCustomPropertySet
+   if there is a stack kPreferencesStack then
+      put the customproperties[pSetName] of stack kPreferencesStack into tCustomPropertySet
+   end if
+   # return empty if the preferences stack isn't available
+   return tCustomPropertySet
 end hxtIDEGetPropertySet
+
+private command hxtIDESetPropertySet pSetName, pSet
+   if there is a stack kPreferencesStack then
+      set the customProperties[pSetName] of stack kPreferencesStack to pSet
+      revInternal__SavePreferences
+   end if
+end hxtIDESetPropertySet
 
 /* this is only called from revextensionlibrary.livecodescript
 to check the uservisible and loadOnStartup boolean values */
@@ -2566,67 +2559,69 @@ end revIDEGetPreferenceOfSet
 /* this is only called from revextensionlibrary.livecodescript
 to set the uservisible and loadOnStartup boolean values */
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
-   local tArray
-	put hxtIDEGetPropertySet(pSetName) into tArray
-   put pValue into tArray[pPreferenceName]
-   put tArray into sPreferenceArrayCache[pSetName]
-   revInternal__SavePreferences
-   
-   local tParams
-   put pSetName into tParams[1]
-   put pPreferenceName into tParams[2]
-   put pValue into tParams[3]
-   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+   local tSet
+   put hxtIDEGetPropertySet(pSetName) into tSet
+   if pValue is not tSet[pPreferenceName] then
+      put pValue into tSet[pPreferenceName]
+      hxtIDESetPropertySet pSetName, tSet
+      
+      local tParams
+      put pSetName into tParams[1]
+      put pPreferenceName into tParams[2]
+      put pValue into tParams[3]
+      ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+   end if
 end revIDESetPreferenceOfSet
 
 command hxtIDEDeletePreferenceOfSet pSetName, pPreferenceName
-   local tArray
-	put hxtIDEGetPropertySet(pSetName) into tArray
-   delete variable tArray[pPreferenceName]
-   put tArray into sPreferenceArrayCache[pSetName]
-
-	set the customProperties[pSetName] of stack "revPreferences" to tArray
-
-   revInternal__SavePreferences
-   
-   local tParams
-   put pSetName into tParams[1]
-   put pPreferenceName into tParams[2]
-   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+   local tSet
+   put hxtIDEGetPropertySet(pSetName) into tSet
+   # make sure there's something to do
+   if pPreferenceName is not empty and tSet[pPreferenceName] is not empty then
+      delete variable tSet[pPreferenceName]
+      hxtIDESetPropertySet pSetName, tSet
+      
+      local tParams
+      put pSetName into tParams[1]
+      put pPreferenceName into tParams[2]
+      ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
+   end if
 end hxtIDEDeletePreferenceOfSet
 
 /* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
 command revIDEDeletePreferenceSet pSetName
-   delete variable sPreferenceArrayCache[pSetName]
-	local tCustomProps
-	put the customProperties of stack "revPreferences" into tCustomProps
-	delete variable tCustomProps[pSetName]
-	set the customProperties of stack "revPreferences" to tCustomProps
-
-   revInternal__SavePreferences
+   local tSets, tLine
+   put the customPropertySets of stack kPreferencesStack into tSets
+   set the wholeMatches to true
+   put lineOffset(pSetName, tSets) into tLine
+   if tLine is not 0 then
+      delete line tLine of tSets
+      set the customPropertySets of stack kPreferencesStack to tSets
+      revInternal__SavePreferences
+   end if
 end revIDEDeletePreferenceSet
 
 private function __DevPreference pPreferenceName
-	local tValue
-	if not revEnvironmentIsInstalled() then
-		switch pPreferenceName
-			case "cScriptEditor,editor,commentchar"
-				put "--" into tValue
-				break
-			case "cScriptEditor,editor,tabdepth"
-				put 3 into tValue
-				break
-		end switch
-	end if
-	switch pPreferenceName
-		case "cScriptEditor,editor,font"
-			if sPreferenceArrayCache[pPreferenceName] is empty then
-				if "Source Code Pro" is among the lines of the fontNames then
-            		put "Source Code Pro" into tValue
-				end if
-			end if
+   local tValue
+   if not revEnvironmentIsInstalled() then
+      switch pPreferenceName
+         case "cScriptEditor,editor,commentchar"
+            put "--" into tValue
             break
-	end switch
+         case "cScriptEditor,editor,tabdepth"
+            put 3 into tValue
+            break
+      end switch
+   end if
+   switch pPreferenceName
+      case "cScriptEditor,editor,font"
+         if sPreferenceArrayCache[pPreferenceName] is empty then
+            if "Source Code Pro" is among the lines of the fontNames then
+               put "Source Code Pro" into tValue
+            end if
+         end if
+         break
+   end switch
    return tValue
 end __DevPreference
 
