@@ -1564,6 +1564,7 @@ bool cgi_initialize()
 		t_success = MCVariable::createwithname(MCNAME("$_SERVER"), s_cgi_server);
 	if (t_success)
 	{
+		s_cgi_server -> makethreadshared();
 		s_cgi_server -> setnext(MCglobals);
 		MCglobals = s_cgi_server;
 	}
@@ -1665,6 +1666,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_GET_RAW"), cgi_compute_get_raw_var, nil, s_cgi_get_raw);
 	if (t_success)
 	{
+		s_cgi_get_raw -> makethreadshared();
 		s_cgi_get_raw -> setnext(MCglobals);
 		MCglobals = s_cgi_get_raw;
 	}
@@ -1672,6 +1674,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_GET"), cgi_compute_get_var, nil, s_cgi_get);
 	if (t_success)
 	{
+		s_cgi_get -> makethreadshared();
 		s_cgi_get -> setnext(MCglobals);
 		MCglobals = s_cgi_get;
 	}
@@ -1679,6 +1682,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_GET_BINARY"), cgi_compute_get_binary_var, nil, s_cgi_get_binary);
 	if (t_success)
 	{
+		s_cgi_get_binary -> makethreadshared();
 		s_cgi_get_binary -> setnext(MCglobals);
 		MCglobals = s_cgi_get_binary;
 	}
@@ -1689,6 +1693,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_POST_RAW"), cgi_compute_post_raw_var, nil, s_cgi_post_raw);
 	if (t_success)
 	{
+		s_cgi_post_raw -> makethreadshared();
 		s_cgi_post_raw -> setnext(MCglobals);
 		MCglobals = s_cgi_post_raw;
 	}
@@ -1696,6 +1701,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_POST"), cgi_compute_post_var, nil, s_cgi_post);
 	if (t_success)
 	{
+		s_cgi_post -> makethreadshared();
 		s_cgi_post -> setnext(MCglobals);
 		MCglobals = s_cgi_post;
 	}
@@ -1703,6 +1709,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_POST_BINARY"), cgi_compute_post_binary_var, nil, s_cgi_post_binary);
 	if (t_success)
 	{
+		s_cgi_post_binary -> makethreadshared();
 		s_cgi_post_binary -> setnext(MCglobals);
 		MCglobals = s_cgi_post_binary;
 	}
@@ -1713,6 +1720,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_FILES"), cgi_compute_files_var, nil, s_cgi_files);
 	if (t_success)
 	{
+		s_cgi_files -> makethreadshared();
 		s_cgi_files -> setnext(MCglobals);
 		MCglobals = s_cgi_files;
 	}
@@ -1722,6 +1730,7 @@ bool cgi_initialize()
 		t_success = MCDeferredVariable::createwithname(MCNAME("$_COOKIE"), cgi_compute_cookie_var, nil, s_cgi_cookie);
 	if (t_success)
 	{
+		s_cgi_cookie -> makethreadshared();
 		s_cgi_cookie -> setnext(MCglobals);
 		MCglobals = s_cgi_cookie;
 	}
@@ -1733,7 +1742,8 @@ bool cgi_initialize()
 		t_success = MCVariable::createwithname(MCNAME("$_SESSION"), t_session_var);
 	if (t_success)
 	{
-		t_session_var->setnext(MCglobals);
+		t_session_var -> makethreadshared();
+		t_session_var -> setnext(MCglobals);
 		MCglobals = t_session_var;
 	}
 
@@ -1888,7 +1898,8 @@ bool MCServerStartSession(MCExecContext &ctxt)
 			t_success = MCVariable::createwithname(MCNAME("$_SESSION"), t_session_var);
 			if (t_success)
 			{
-				t_session_var->setnext(MCglobals);
+				t_session_var -> makethreadshared();
+				t_session_var -> setnext(MCglobals);
 				MCglobals = t_session_var;
 			}
 		}

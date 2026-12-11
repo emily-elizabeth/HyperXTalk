@@ -330,6 +330,10 @@ bool MCWorker::StartThread()
     if (m_thread.joinable())
         return true;
 
+    // From here on more than one thread may touch shared variables, so
+    // switch variable locking on.  Sticky, and set before the thread exists.
+    MCVariableEnableThreading();
+
     // With -fno-exceptions a failed std::thread construction calls
     // std::terminate(), so there is no catchable failure path here.
     m_thread = std::thread(ThreadEntry, this);

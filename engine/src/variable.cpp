@@ -217,6 +217,8 @@ bool MCVariable::decode(void *p_buffer, uindex_t p_size)
     return t_stat == IO_NORMAL;
 }
 
+std::atomic<bool> g_MCVariableThreadingActive{false};
+
 MCVariable::~MCVariable(void)
 {
     MCExecTypeRelease(value);
@@ -981,9 +983,8 @@ bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
     }
 
 	t_new_global -> is_global = true;
-	// Allocate the mutex lazily here, the one and only time a variable is
-	// promoted to a global.  Locals keep m_value_mutex = nullptr forever.
-	t_new_global -> m_value_mutex = new std::recursive_mutex();
+	// Globals can be shared with workers; locals never get a mutex.
+	t_new_global -> makethreadshared();
 
 	t_new_global -> next = MCglobals;
 	MCglobals = t_new_global;
