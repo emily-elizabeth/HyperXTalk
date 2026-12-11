@@ -19,6 +19,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "foundation-private.h"
 
 #include "foundation-string-hash.h"
+#include "foundation-atomic.h"
 
 #include <atomic>
 #include <mutex>
@@ -317,7 +318,7 @@ bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 	// MCValueRelease decrements references outside the lock, so a plain
 	// read here could miss a concurrent decrement to 0.
 	if (t_key_name != nil &&
-		__atomic_load_n(&t_key_name->references, __ATOMIC_RELAXED) == 0)
+		__MCAtomicLoadRelaxed(&t_key_name->references) == 0)
 		t_key_name = nil;
 
 	// We haven't found an exact match, so we create a new name...
@@ -397,7 +398,11 @@ bool MCNameCreateWithIndex(index_t p_index, MCNameRef& r_name)
         return __MCNameCreateWithIndexUncached(p_index, r_name);
     
     __MCName *t_name;
-    t_name = s_name_index_cache[p_index] . load(std::memory_order_relaxed);
+    // Acquire, not relaxed: this pairs with the compare_exchange below that
+    // publishes a freshly created name, so that a thread that sees the
+    // pointer also sees the name's contents.  Relaxed happens to work on x86
+    // but is not enough on ARM, including Apple Silicon.
+    t_name = s_name_index_cache[p_index] . load(std::memory_order_acquire);
     if (t_name == nil)
     {
         if (!__MCNameCreateWithIndexUncached(p_index, t_name))
@@ -682,16 +687,14 @@ bool MCNameIsEqualTo(MCNameRef self, MCNameRef p_other_name, MCStringOptions p_o
 // "weak-to-strong") pattern that makes the increment atomic and conditional.
 static inline bool __MCNameTryRetain(__MCValue *p_value)
 {
-    uint32_t t_expected = __atomic_load_n(&p_value->references, __ATOMIC_RELAXED);
+    uint32_t t_expected = __MCAtomicLoadRelaxed(&p_value->references);
     while (t_expected != 0)
     {
         // CAS: only write if the value still equals what we read.
         // On success use ACQUIRE ordering so we observe all writes the
         // previous holder made before its RELEASE decrement.
-        if (__atomic_compare_exchange_n(&p_value->references,
-                                        &t_expected, t_expected + 1u,
-                                        /*weak=*/ true,
-                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+        if (__MCAtomicCompareExchangeWeakAcquire(&p_value->references,
+                                                 t_expected, t_expected + 1u))
             return true;
         // t_expected was updated with the actual current value; retry.
     }
@@ -707,7 +710,7 @@ void __MCNameDestroy(__MCName *self)
 	// MCNameCreate on another thread may have called __MCNameTryRetain and
 	// CAS'd references back above 0 (reviving the name).
 	// Use an atomic load so we see the CAS result correctly.
-	if (__atomic_load_n(&self->references, __ATOMIC_RELAXED) != 0)
+	if (__MCAtomicLoadRelaxed(&self->references) != 0)
 		return;
 
 	uindex_t t_index;

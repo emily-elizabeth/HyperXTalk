@@ -22,6 +22,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #endif /* HAVE_VALGRIND */
 
 #include "foundation-private.h"
+#include "foundation-atomic.h"
 
 #include <mutex>
 
@@ -134,8 +135,8 @@ MCValueRef MCValueRetain(MCValueRef p_value)
     
 	// Use an atomic increment so concurrent retain/release from worker threads
 	// cannot race on the reference count.
-	MCAssert(__atomic_load_n(&self -> references, __ATOMIC_RELAXED) != UINT32_MAX);
-	__atomic_fetch_add(&self -> references, 1u, __ATOMIC_RELAXED);
+	MCAssert(__MCAtomicLoadRelaxed(&self -> references) != UINT32_MAX);
+	__MCAtomicFetchAddRelaxed(&self -> references, 1u);
 
 	return self;
 }
@@ -154,9 +155,9 @@ void MCValueRelease(MCValueRef p_value)
     // any writes this thread has made to the object are visible to whichever
     // thread performs the final release.  An acquire fence before the
     // destructor ensures we see all writes from every prior releaser.
-    if (__atomic_fetch_sub(&self -> references, 1u, __ATOMIC_RELEASE) == 1)
+    if (__MCAtomicFetchSubRelease(&self -> references, 1u) == 1)
     {
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        __MCAtomicFenceAcquire();
         __MCValueDestroy(self);
     }
     return;
