@@ -350,7 +350,11 @@ on closeStack
    put tStack into tStacks
    if the substacks of stack tStack is not empty
    then put cr & the substacks of stack tStack after tStacks
-   send "revCheckStackOpen tStack,tStacks" to me in 1 second
+   # The stack's long id has to be taken now: if the stack is removed from
+   # memory by closing, there is nothing left to ask for it afterwards.
+   local tStackID
+   put the long id of stack tStack into tStackID
+   send "revCheckStackOpen tStack,tStacks,tStackID" to me in 1 second
 
    --update recent files
    local tTargetStack
@@ -450,10 +454,23 @@ on revDeleteStack pWhichStacks
    end repeat
 end revDeleteStack
 
-on revCheckStackOpen pStack, pStacks
+on revCheckStackOpen pStack, pStacks, pStackID
    if there is a stack "revApplicationOverview" then
       if the mode of stack "revApplicationOverview" is not 0 and there is not a stack pStack
       then send "revAODeleteStack pStack, pStacks" to stack "revApplicationOverview"
+   end if
+   
+   # A stack closed with its close box and removed from memory (destroyStack)
+   # sends no deleteStack message, so nothing told the Project Browser, which
+   # went on listing it. Say so here, once the stack is known to be gone.
+   # Its "edited" flag is kept by name, so clear that too, or the next new
+   # stack of the same name starts out marked as edited.
+   if pStackID is not empty and there is not a stack pStack then
+      local tName
+      repeat for each line tName in pStacks
+         revIDESetUnedited tName
+      end repeat
+      dispatch "ideMessageSend" to stack "revIDELibrary" with "ideStackDeleted", pStackID
    end if
 end revCheckStackOpen
 
