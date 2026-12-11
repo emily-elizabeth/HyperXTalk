@@ -2543,7 +2543,7 @@ private function revStandaloneDatabaseDriversPath pPlatform
    # There are no legacy drivers for linux as we didn't have a linux version at the time the legacy drivers were current
    # If the legacy drivers are turned on but the folder is not present, we default to using the normal drivers, as the user could 
    # have deleted it.
-   if the cREVUseLegacyDrivers of stack "revPreferences" and pPlatform is not "Linux" then
+   if revIDEGetPreference ("cREVUseLegacyDrivers") and pPlatform is not "Linux" then
       local tLegacyFolder
       put revEnvironmentUserRuntimePath() & slash & tDetailsA["platform"] & slash & tDetailsA["architecture"] & "/Externals/Legacy" into tLegacyFolder
       if there is a folder tLegacyFolder then

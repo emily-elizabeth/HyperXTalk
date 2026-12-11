@@ -1,4 +1,4 @@
-script "revProjectBrowserBehavior" with behavior "revPaletteBehavior"
+﻿script "revProjectBrowserBehavior" with behavior "revPaletteBehavior"
 local sDisplayArray, sLongIDToRow, sObjectToParent
 
 on arrowKey pDirection
@@ -1860,7 +1860,7 @@ on addGroupToProjectBrowser pTarget
    
    put sDisplayArray["objects"][tParentRow]["expanded"] into tParentExpanded
    
-   put allparentsExpanded(pParentID)into tParendExpanded
+   put allparentsExpanded(pParentID)into tParentExpanded
    
    if tParentExpanded is false then exit addGroupToProjectBrowser
    

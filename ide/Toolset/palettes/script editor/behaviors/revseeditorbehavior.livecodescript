@@ -3527,9 +3527,36 @@ on synchFoldedFieldNumbers
    
    lock screen
    
+   
    put sePrefGet("editor,foldingopen") into tFoldingOpen
    put sePrefGet("editor,foldingClosed") into tFoldingClosed
    
+   -- PERF fast path: nothing is folded -- always the case straight after a
+   -- script is loaded.  Then every hidden flag is false and every fold marker
+   -- is "open", so there is no need to export the whole Script field's
+   -- styledText (only to read those flags, ~150 ms on a 15k-line script) or
+   -- to round-trip the Numbers and Folding fields' styledText (~130 ms each).
+   -- The Folding field is plain marker glyphs with field-level styling, so
+   -- its text can be put directly.
+   if the hidden of line 1 to -1 of field "Script" of me is false then
+      local tFoldText, tFoldLines
+      
+      -- findFoldables fills tFoldA[line]["runs"][1]["text"] with the marker
+      -- for each foldable line (open, since nothing is folded).
+      put empty into tScriptA
+      put empty into tFoldA
+      findFoldables tScriptA, tFoldA
+      
+      put max(the number of lines of field "Folding" of me, the number of lines of field "Script" of me) into tFoldLines
+      repeat with i = 1 to tFoldLines
+         put tFoldA[i]["runs"][1]["text"] & cr after tFoldText
+      end repeat
+      delete the last char of tFoldText
+      put tFoldText into field "Folding" of me
+      
+      -- Nothing in the Script field is hidden, so nothing in the gutter is.
+      set the hidden of line 1 to -1 of field "Numbers" of me to false
+   else
    put the styledText of field "Script" of me into tScriptA
    put the styledText of field "Numbers" of me into tNumbersA
    put the styledText of field "Folding" of me into tFoldA
@@ -3551,6 +3578,7 @@ on synchFoldedFieldNumbers
    
    set the styledText of field "Numbers" of me to tNumbersA
    set the styledText of field "Folding" of me to tFoldA
+   end if -- fast path
    
    updateGutterRequest empty, empty, empty, empty, false, true, true
    dispatch "updateScroll" to group "Gutter" of me
@@ -3730,8 +3758,20 @@ on findFoldables @pScriptA, @pFoldA
    put textGetScript() into tScriptText
    local tWorkText
    
+   -- PERF: one pass over the script does three jobs:
+   --   * remove quoted literals (as before)
+   --   * index the stripped lines in tLinesA.  "line N of tScriptText" scans
+   --     from the top on every call, which made the next-line lookups below
+   --     quadratic on large scripts (revidelibrary, ~15k lines: over a
+   --     minute per keystroke).  Filling the array here is far cheaper than
+   --     "split ... by return", which takes the engine's slow Unicode path on
+   --     scripts with any non-ASCII character (~170 ms on revidelibrary).
+   --   * note every line containing "/*" or "*/" (replaces two
+   --     lineOffset(..., tSkip) loops, each call of which rescanned from line
+   --     1).  The list is sorted numerically below, so order doesn't matter.
+   local tLinesA, tLineCount
+   put 0 into tLineCount
    set the itemDelimiter to quote
-   -- remove quoted literals
    repeat for each line aLine in tScriptText
       if aLine contains quote then
          repeat with i = 1 to the number of items of aLine
@@ -3741,35 +3781,21 @@ on findFoldables @pScriptA, @pFoldA
          end repeat
       end if
       put aLine & cr after tWorkText
+      
+      add 1 to tLineCount
+      put aLine into tLinesA[tLineCount]
+      
+      ## find /* */ comments
+      if aLine contains "/*" then
+         put tLineCount & cr after tCommentPos
+      end if
+      if aLine contains "*/" then
+         put tLineCount & cr after tCommentPos
+      end if
    end repeat -- remove quoted literals
    set the itemDelimiter to comma
    
    put tWorkText into tScriptText
-   
-   -- PERF: index the lines once.  "line N of tScriptText" scans from the top
-   -- of the text on every call, and this handler runs on every edit; on a
-   -- large script (revidelibrary, ~15k lines) the per-line lookups below and
-   -- the lineOffset(..., tSkip) loops that used to find the comments made it
-   -- quadratic -- over a minute at 100% CPU per keystroke.
-   local tLinesA, tLineCount
-   put tScriptText into tLinesA
-   split tLinesA by return
-   put the number of lines of tScriptText into tLineCount
-   
-   ## find /* */ comments
-   -- One pass instead of two lineOffset loops (each lineOffset call with a
-   -- skip rescans from line 1).  Same result: every line containing "/*",
-   -- then every line containing "*/"; the list is sorted numerically below.
-   put 0 into tCounter
-   repeat for each line aLine in tScriptText
-      add 1 to tCounter
-      if aLine contains "/*" then
-         put tCounter & cr after tCommentPos
-      end if
-      if aLine contains "*/" then
-         put tCounter & cr after tCommentPos
-      end if
-   end repeat
    
    ## remove hits inside /* */ comments from list
    if tCommentPos <> "" then
@@ -3790,13 +3816,25 @@ on findFoldables @pScriptA, @pFoldA
    put sePrefGet("editor,foldingopen") into tFoldingOpen
    put sePrefGet("editor,foldingClosed") into tFoldingClosed
    put "on,private,function,command,setProp,getProp,after,before,if,repeat,switch,case,try,else" into tAllowedLineStarts
+   
+   -- PERF: per-line tokenising dominated this loop (token 1 up to 5x and
+   -- token -1 -- which tokenises the whole line -- up to 4x per line, plus
+   -- re-parsing tAllowedLineStarts for every "is among the items").  Each is
+   -- now computed at most once per line, and an array replaces the item list.
+   local tAllowedA, tW1, tTok1, tTokLast, tIsStart
+   put tAllowedLineStarts into tAllowedA
+   split tAllowedA by comma as set
+   
    put 0 into tCounter
    
    repeat for each line aLine in tScriptText
       add 1 to tCounter
       
+      put word 1 of aLine into tW1
+      if tW1 is empty then next repeat -- blank line: can never be foldable
+      
       -- slash comments = "/* */"
-      if word 1 of aLine begins with slash & "*" and not (word -1 of aLine ends with "*/") then
+      if tW1 begins with slash & "*" and not (word -1 of aLine ends with "*/") then
          if not (tLinesA[tCounter + 1] contains "*" & slash) then
             put tCounter & cr after tCollect
          end if
@@ -3805,18 +3843,39 @@ on findFoldables @pScriptA, @pFoldA
       
       if (tInsideCommentA[tCounter]) then next repeat -- bail out since the line is within a commented section
       
-      if token 1 of aLine is among the items of tAllowedLineStarts or word 1 of aLine begins with "#<" then
+      -- Is the first token an allowed line start?  token 1 is the leading part
+      -- of word 1, so when word 1 is a plain word the answer comes straight
+      -- from the array.  Only when word 1 contains punctuation ("if(", "else--",
+      -- 'case"x"') can token 1 differ from it, so only then run the tokeniser.
+      put false into tIsStart
+      put empty into tTok1
+      if tAllowedA[tW1] then
+         put tW1 into tTok1
+         put true into tIsStart
+      else if tW1 begins with "#<" then
+         put true into tIsStart -- block comment; token 1 stays empty, as before
+      else if tW1 contains "(" or tW1 contains quote or tW1 contains "-" or tW1 contains "[" then
+         put token 1 of aLine into tTok1
+         put (tAllowedA[tTok1] is true) into tIsStart
+      end if
+      
+      if tIsStart then
          
-         if token 1 of aLine is "else" then
-            if token 2 of aLine is "if" and not (token - 1 of aLine is "then") then next repeat
-            if "then" is among the words of aLine and "then" is not (token -1 of aLine) then next repeat
-            if not ("then" is among the tokens of aLine) and not ("else" is token -1 of aLine) then next repeat
+         put empty into tTokLast
+         if tTok1 is "else" or tTok1 is "if" then
+            put token -1 of aLine into tTokLast
+         end if
+         
+         if tTok1 is "else" then
+            if token 2 of aLine is "if" and not (tTokLast is "then") then next repeat
+            if "then" is among the words of aLine and "then" is not tTokLast then next repeat
+            if not ("then" is among the tokens of aLine) and not ("else" is tTokLast) then next repeat
          end if
          
          -- test for if variants
-         if (token 1 of aLine is "if") then
+         if (tTok1 is "if") then
             -- exclude one-liners and two-liners of "if"
-            if (aLine contains "then") and not (token - 1 of aLine = "then") then
+            if (aLine contains "then") and not (tTokLast = "then") then
                
                if "else" is among the tokens of aLine then
                   next repeat
@@ -3891,7 +3950,7 @@ on findFoldables @pScriptA, @pFoldA
                   end if
                end if
                
-               if token - 1 of aLine is "then" then
+               if tTokLast is "then" then
                   if "else" is among the tokens of tNextNonEmptyLine  \
                         and the number of tokens of tNextNonEmptyLine > 1 \
                         and token 1 of tNextNonEmptyLine <> "if" then
@@ -3906,8 +3965,8 @@ on findFoldables @pScriptA, @pFoldA
          end if --token 1 of aLine is "if
          
          -- block comments "#<"
-         if word 1 of aLine begins with "#<" then
-            if not (word 1 of aLine begins with "#</") then
+         if tW1 begins with "#<" then
+            if not (tW1 begins with "#</") then
                put tCounter & cr after tCollect
                next repeat
             else
@@ -3917,7 +3976,7 @@ on findFoldables @pScriptA, @pFoldA
          -- end block comments
          
          -- case: dont mark stacked case statements
-         if token 1 of aLine is "case" then
+         if tTok1 is "case" then
             put tCounter + 1 into tSubCounter
             -- test for "case" in line after case
             repeat

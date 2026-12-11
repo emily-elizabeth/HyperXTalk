@@ -1076,7 +1076,7 @@ end seHistoryClean
 # Description
 #   Loads the history from the Revolution preferences stack into sHistory
 command seHistoryLoad
-   put the cScriptEditorHistory of stack "revPreferences" into sHistory
+	put revIDEGetPreference("cScriptEditorHistory") into sHistory
 end seHistoryLoad
 
 # Description
@@ -1084,7 +1084,7 @@ end seHistoryLoad
 #   storing invalid information there.
 command seHistorySave
    seHistoryClean
-   set the cScriptEditorHistory of stack "revPreferences" to sHistory
+	revIDESetPreference "cScriptEditorHistory", sHistory
 end seHistorySave
 
 # Returns
@@ -2277,7 +2277,8 @@ command actionShowPreferences
    local tSection
    put "Script Editor" into tSection
    
-   send "revPrefsGoSection tSection" to stack "revPreferencesGUI"
+   --send "revPrefsGoSection tSection" to stack "revPreferencesGUI"
+   dispatch "revPrefsGoSection" to stack "revPreferencesGUI" with tSection
 end actionShowPreferences
 
 # Description
@@ -2435,8 +2436,8 @@ command seFinalize
       revDebuggerStop
    end if
    
-   send "finalize" to group "Editor" of me
-   send "paneCloseControl" to group "Variables" of me
+   dispatch "finalize" to group "Editor" of me
+   dispatch "paneCloseControl" to group "Variables" of me
    
    seFindHistorySave
    sePrefSave
@@ -2504,7 +2505,7 @@ command seUpdateLeftBar
  # Description
  #   Updates the toolbar of the script editor
  command seUpdateToolbar
-    send "update" to group "Toolbar" of me
+    dispatch "update" to group "Toolbar" of me
  end seUpdateToolbar
 
  # Description
@@ -2523,11 +2524,11 @@ command seCheckTargetsExist
    end repeat
    
    local tCurrentTab
-   send "getCurrentTab" to group "Script Tabs" of me
+   dispatch "getCurrentTab" to group "Script Tabs" of me
    put the result into tCurrentTab
       
    if tCurrentTab is not empty then
-      send "setObject tCurrentTab" to group "Editor" of me
+      dispatch "setObject" to group "Editor" of me with tCurrentTab
       seUpdateWindowTitle tCurrentTab
    end if
 end seCheckTargetsExist
