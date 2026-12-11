@@ -42,6 +42,14 @@ end extensionFinalize
 # Internal functions
 #############
 
+# The script library whose stack is the behaviour of a splitter. A bar that
+# was given the behaviour from a copy of the library under its own name
+# ("hxtSplitter") is recognised too.
+constant kSplitterLibrary = "com.hyperxtalk.library.splitter"
+constant kSplitterLibraryNames = "com.hyperxtalk.library.splitter,hxtSplitter"
+# What the inspector shows for a side of a splitter that has no control.
+constant kSplitterNoControl = "none"
+
 # Reads in all the tool data
 local sToolDefinition
 private on __toolDefinitionsRead
@@ -317,6 +325,12 @@ private on  __setPropertyDataOfObjectFromFile pObjectType, pFile, pPropInfoA
       # Allow 'display title' of classic controls to be specified in property definition file
       if tLineDataA["name"] is "title" and not tDataStart then
          put tLineDataA["label"] into sClassicObjectProperties[pObjectType]["title"]
+         next repeat
+      end if
+      # A classic control can be drawn in the Tools palette by an SVG path,
+      # as a widget is, instead of by an image for each theme.
+      if tLineDataA["name"] is "svgicon" and not tDataStart then
+         put tLineDataA["label"] into sClassicObjectProperties[pObjectType]["svgicon"]
          next repeat
       end if
       
@@ -708,6 +722,9 @@ Description:
 on the values of the object's properties.
    **/
 function ideObjectTypeFromObject pObjectID
+   if __objectIsSplitter(pObjectID) then
+      return "com.livecode.interface.classic.Splitter"
+   end if
    switch word 1 of the name of pObjectID
       case "stack"
          if word 4 of pObjectID is "stack" then
@@ -1883,7 +1900,7 @@ function revIDEClassicControls
    local tReturnData
    repeat for each key tIndex in sClassicObjectProperties
       if tIndex is "com.livecode.interface.classic.widget" then next repeat
-      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid" then
+      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter" then
          put sClassicObjectProperties[tIndex] into tReturnData[tIndex]
       end if
    end repeat
@@ -3843,6 +3860,11 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
          
          if tObjectType is empty then return __revIDEError("Invalid classic control type ID: " && pTarget)
          
+         # A splitter is a graphic, given the splitter behaviour below.
+         if tObjectType is "splitter" then
+            put "graphic" into tObjectType
+         end if
+         
          # A classic control
          do "create" && tObjectType
          put the long ID of the last control into tCreatedControlID
@@ -3884,6 +3906,11 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
    end if
    
    __setPropertiesToDefaults tCreatedControlID, tObjPropsA
+   
+   if pObjectTypeID is "com.livecode.interface.classic.Splitter" \
+         and there is a stack kSplitterLibrary then
+      set the behavior of tCreatedControlID to the long id of stack kSplitterLibrary
+   end if
    
    ## Set the size of the object to the size set in the Preferences
    __setSizeToPreference tCreatedControlID, pObjectTypeID
@@ -6352,6 +6379,273 @@ on revIDEDataGridAction pObj, pProperty
 end revIDEDataGridAction
 
 local sFirstRowHeaders
+################################################################################
+# Splitter
+################################################################################
+
+private function __objectIsSplitter pObjectID
+   local tBehavior, tIsSplitter
+   if word 1 of the name of pObjectID is among the items of "stack,card" then
+      return false
+   end if
+   put false into tIsSplitter
+   try
+      put the behavior of pObjectID into tBehavior
+      if tBehavior is not empty then
+         put the short name of tBehavior is among the items of kSplitterLibraryNames into tIsSplitter
+      end if
+   end try
+   return tIsSplitter
+end __objectIsSplitter
+
+/**
+The getter the property inspector uses for the properties of a splitter.
+The two controls it sits between are shown by name, as they would be typed.
+*/
+function revIDEGetSplitterProperty pObject, pProperty
+   local tValue
+   switch pProperty
+      case "splitFirst"
+         put __splitterControlName(pObject, the splitFirst of pObject) into tValue
+         break
+      case "splitSecond"
+         put __splitterControlName(pObject, the splitSecond of pObject) into tValue
+         break
+      case "splitOrientation"
+         put the splitOrientation of pObject into tValue
+         break
+      case "splitPosition"
+         put the splitPosition of pObject into tValue
+         break
+      case "splitMinFirst"
+         put the splitMinFirst of pObject into tValue
+         break
+      case "splitMinSecond"
+         put the splitMinSecond of pObject into tValue
+         break
+      case "splitGapFirst"
+         put the splitGapFirst of pObject into tValue
+         break
+      case "splitGapSecond"
+         put the splitGapSecond of pObject into tValue
+         break
+      case "splitKeep"
+         put the splitKeep of pObject into tValue
+         break
+      case "splitShrink"
+         put the splitShrink of pObject into tValue
+         break
+      case "splitCollapsible"
+         put the splitCollapsible of pObject into tValue
+         break
+      case "splitCollapsed"
+         put the splitCollapsed of pObject into tValue
+         break
+   end switch
+   return tValue
+end revIDEGetSplitterProperty
+
+/**
+The setter the property inspector uses for the properties of a splitter.
+A control is named as it would be in a script, for example
+
+   field "Sidebar"
+
+and is looked for on the splitter's own card. A value the splitter does not
+accept is reported and leaves the property as it was.
+*/
+on revIDESetSplitterProperty pObject, pProperty, pValue
+   local tError
+   try
+      switch pProperty
+         case "splitFirst"
+         case "splitSecond"
+            __splitterSetControl pObject, pProperty, __splitterControl(pObject, pValue)
+            break
+         case "splitOrientation"
+            set the splitOrientation of pObject to pValue
+            break
+         case "splitPosition"
+            set the splitPosition of pObject to pValue
+            break
+         case "splitMinFirst"
+            set the splitMinFirst of pObject to pValue
+            break
+         case "splitMinSecond"
+            set the splitMinSecond of pObject to pValue
+            break
+         case "splitGapFirst"
+            set the splitGapFirst of pObject to pValue
+            break
+         case "splitGapSecond"
+            set the splitGapSecond of pObject to pValue
+            break
+         case "splitKeep"
+            set the splitKeep of pObject to pValue
+            break
+         case "splitShrink"
+            set the splitShrink of pObject to pValue
+            break
+         case "splitCollapsible"
+            set the splitCollapsible of pObject to pValue
+            break
+         case "splitCollapsed"
+            set the splitCollapsed of pObject to pValue
+            break
+      end switch
+   catch tError
+      # The splitter's own errors read "hxtSplitter: ..."; anything else is
+      # an engine error, which would mean nothing to the user.
+      if tError begins with "hxtSplitter:" then
+         delete word 1 of tError
+      else
+         put "that value cannot be used here" into tError
+      end if
+      answer error "Splitter:" && tError
+   end try
+end revIDESetSplitterProperty
+
+# Gives a splitter one of its two controls without moving anything: the
+# space the control was drawn with becomes the gap on that side. A control
+# that overlaps the bar, or lies on the wrong side of it, is brought up to
+# the bar with the gap that side already has.
+private command __splitterSetControl pSplitter, pProperty, pControl
+   local tAxis, tBar, tRect, tGap
+   if pControl is not empty then
+      if the splitOrientation of pSplitter is "vertical" then
+         put 1 into tAxis
+      else
+         put 2 into tAxis
+      end if
+      put the rect of pSplitter into tBar
+      if __objectIsSplitter(pControl) then
+         put the splitRect of pControl into tRect
+      else
+         put the rect of pControl into tRect
+      end if
+      if pProperty is "splitFirst" then
+         put item tAxis of tBar - item (tAxis + 2) of tRect into tGap
+      else
+         put item tAxis of tRect - item (tAxis + 2) of tBar into tGap
+      end if
+   end if
+   
+   if pProperty is "splitFirst" then
+      # Cleared first, so that changing the gap moves nothing.
+      set the splitFirst of pSplitter to empty
+      if tGap is not empty and tGap >= 0 then
+         set the splitGapFirst of pSplitter to tGap
+      end if
+      set the splitFirst of pSplitter to pControl
+   else
+      set the splitSecond of pSplitter to empty
+      if tGap is not empty and tGap >= 0 then
+         set the splitGapSecond of pSplitter to tGap
+      end if
+      set the splitSecond of pSplitter to pControl
+   end if
+end __splitterSetControl
+
+# How a control is shown in the inspector: by its name alone, for example
+#    Sidebar
+# or by id (field id 1005) when another control on the card has that name.
+private function __splitterControlName pSplitter, pControl
+   local tName, tFound, tError
+   if pControl is empty then
+      return kSplitterNoControl
+   end if
+   put the short name of pControl into tName
+   try
+      put __splitterControl(pSplitter, tName) into tFound
+   catch tError
+      put empty into tFound
+   end try
+   if tFound is not empty and the id of tFound is the id of pControl then
+      return tName
+   end if
+   return word 1 of the name of pControl && "id" && the id of pControl
+end __splitterControlName
+
+# The long id of the card a control is on.
+private function __splitterCard pControl
+   local tCard, tOffset
+   put the long id of pControl into tCard
+   put offset(" of card id ", tCard) into tOffset
+   if tOffset is 0 then
+      return empty
+   end if
+   delete char 1 to tOffset + 3 of tCard
+   return tCard
+end __splitterCard
+
+# The long id of the control pName refers to on the card pSplitter is on:
+# a name alone (Sidebar), or a reference as it would be written in a script
+# (field "Sidebar", field id 1005). Throws, in the splitter's own way, if
+# there is no such control.
+private function __splitterControl pSplitter, pName
+   local tCard, tWasDefault, tControl, tError
+   if pName is empty or pName is kSplitterNoControl then
+      return empty
+   end if
+   # A control beside the splitter (in the same group, if it is in one)
+   # comes before one of the same name elsewhere on the card.
+   local tOwner
+   put the long owner of pSplitter into tOwner
+   if word 1 of tOwner is "group" and there is a control pName of tOwner then
+      return the long id of control pName of tOwner
+   end if
+   put __splitterCard(pSplitter) into tCard
+   if tCard is not empty and there is a control pName of tCard then
+      return the long id of control pName of tCard
+   end if
+   
+   put the defaultStack into tWasDefault
+   set the defaultStack to revIDEStackOfObject(pSplitter)
+   try
+      put the long id of pName into tControl
+   catch tError
+      put empty into tControl
+   end try
+   set the defaultStack to tWasDefault
+   if tControl is empty or word 1 of tControl is among the items of "stack,card" then
+      throw "hxtSplitter: there is no control" && pName && "on this card"
+   end if
+   return tControl
+end __splitterControl
+
+/**
+The controls offered by the pop-up beside a splitter's First control and
+Second control in the property inspector: every control on the selected
+splitter's card, other than the splitter itself and the controls inside
+groups, after "none".
+
+Returns: A list of controls, one per line, as revIDESetSplitterProperty
+accepts them.
+*/
+function revIDESplitterControlOptions
+   local tSplitter, tCard, tControl, tList
+   put line 1 of the selectedObjects into tSplitter
+   if tSplitter is empty or not __objectIsSplitter(tSplitter) then
+      return empty
+   end if
+   put __splitterCard(tSplitter) into tCard
+   if tCard is empty then
+      return empty
+   end if
+   # The controls beside the splitter: those on the card itself or, for a
+   # splitter inside a group, the others in that group.
+   local tOwner
+   put the long owner of tSplitter into tOwner
+   put kSplitterNoControl into tList
+   repeat with tIndex = 1 to the number of controls of tCard
+      put the long id of control tIndex of tCard into tControl
+      if the id of tControl is the id of tSplitter then next repeat
+      if the long owner of tControl is not tOwner then next repeat
+      put return & __splitterControlName(tSplitter, tControl) after tList
+   end repeat
+   return tList
+end revIDESplitterControlOptions
+
 on revIDESetDataGridProperty pObj, pProperty, pValue
    switch pProperty 
       case "text"

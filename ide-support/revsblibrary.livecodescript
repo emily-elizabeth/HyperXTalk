@@ -3104,10 +3104,39 @@ private function __ScriptIsLocked pStack
    return false
 end __ScriptIsLocked
 
+-- The id of the script library extension that is the behavior of an object,
+-- or empty if its behavior is not one (or it has none).
+private function __BehaviorLibraryExtension pObject
+   local tBehavior, tName
+   try
+      put the behavior of pObject into tBehavior
+      if tBehavior is empty or word 1 of tBehavior is not "stack" then
+         return empty
+      end if
+      put the short name of tBehavior into tName
+   catch tError
+      return empty
+   end try
+   if tName is among the keys of revIDEExtensions("library", "installed", false) then
+      return tName
+   end if
+   return empty
+end __BehaviorLibraryExtension
+
 private command revCheckObject pObject,pUserLibraries, @xSettings, @xWidgetKinds
    
    if word 1 of pObject is "widget" then
       put true into xWidgetKinds[the kind of pObject]
+   end if
+   
+   -- A control whose behavior is a script library extension needs that
+   -- library, though no script may mention it: a Splitter is a graphic with
+   -- the splitter library as its behavior. As with a widget, this does not
+   -- depend on the inclusions being searched for.
+   local tBehaviorLibrary
+   put __BehaviorLibraryExtension(pObject) into tBehaviorLibrary
+   if tBehaviorLibrary is not empty then
+      put true into xWidgetKinds[tBehaviorLibrary]
    end if
    
    if xSettings["inclusions"] is not "search" then
