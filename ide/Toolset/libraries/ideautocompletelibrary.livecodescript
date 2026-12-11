@@ -76,6 +76,13 @@ local sHintWatchTimer
 local sHintFocusMisses
 local sPathHandlerInfo
 local sSyntaxCache
+-- What the last look through the whole script found (ideAutocomplete_ScanScript)
+-- and the object, field and caret line it was for.  Reading a long script takes
+-- far longer than a keystroke, so it is done once per line, not once per update.
+local sScanKey
+local sScanA
+-- The object and caret line the message path was last read for
+local sPathKey
 
 constant kPopupName = "ideAutoCompletePopup"
 -- Named so that the IDE's "*ideAutocompletePopup*" filters cover it too
@@ -84,6 +91,9 @@ constant kMaxHintLines = 4
 -- How often (ms) a showing hint checks that the caret is still in its call
 constant kHintWatchInterval = 250
 constant kMinChars = 2
+-- The least that is read of the script before the caret, beyond what is to
+-- hand already, when looking for the start of the handler the caret is in
+constant kHandlerWindow = 16000
 -- How many times the word lists are built while waiting for the dictionary
 constant kMaxWordListBuilds = 4
 constant kMaxCompletions = 50
@@ -139,6 +149,9 @@ end ideAutocompleteIntrospectMessagePath
 command ideAutocompleteClearObjectCache pObject
    delete variable sPathHandlers[revRuggedId(pObject)]
    delete variable sPathHandlerInfo[revRuggedId(pObject)]
+   put empty into sScanKey
+   put empty into sScanA
+   put empty into sPathKey
 end ideAutocompleteClearObjectCache
 
 -- Called on every relevant keypress. Debounced to avoid firing on every char.
@@ -478,7 +491,7 @@ end ideAutocomplete_MergeWords
 
 -- Handler names the object can call through its message path.  Private
 -- handlers are left out: the object's own come from the editor text instead
--- (see ideAutocomplete_ScriptHandlers) and other objects' are not callable.
+-- (see ideAutocomplete_ScanScript) and other objects' are not callable.
 -- Libraries and back scripts are part of the path, so their handlers count.
 private command ideAutocomplete_RefreshPathHandlers pObjectId
    local tNames
@@ -525,66 +538,156 @@ private command ideAutocomplete_RefreshPathHandlers pObjectId
    put tInfoA into sPathHandlerInfo[revRuggedId(pObjectId)]
 end ideAutocomplete_RefreshPathHandlers
 
--- Handler names declared in the text currently in the editor, applied or not,
--- as an array: ["command"] for on / command handlers and ["value"] for
--- function / getProp / setProp ones.
+-- Looks through the text currently in the editor, applied or not, and keeps
+-- what it finds in sScanA:
+--   ["command"]    names of the on / command handlers, one per line
+--   ["value"]      names of the function / getProp / setProp handlers
+--   ["declared"]   the locals, globals and constants declared at the top level
+--                  of the script above the caret
+--   ["signature"]  the line declaring each handler, keyed by its name in
+--                  lower case
 -- This is what makes a handler completable from elsewhere in its own script.
-private function ideAutocomplete_ScriptHandlers pField
-   local tScript, tNames, tName, tType
-   put the text of pField into tScript
+-- The line the caret is on is left out: it is still being typed.  The result
+-- is kept until the caret moves to another line, so that typing a line reads
+-- the whole script once rather than at every pause.
+private command ideAutocomplete_ScanScript pField, pObjectId
+   local tCaretLine, tKey
+   put word 2 of the selectedLine of pField into tCaretLine
+   put pObjectId & return & pField & return & tCaretLine into tKey
+   if tKey is sScanKey and tCaretLine is a number then
+      exit ideAutocomplete_ScanScript
+   end if
+   
+   -- The whole script, with a marker in place of the caret's line
+   local tScript, tMarker
+   put numToChar(2) into tMarker
+   put ideAutocomplete_NativeText(the text of pField) into tScript
+   if tCaretLine is a number then
+      put tMarker into line tCaretLine of tScript
+   else
+      put return & tMarker after tScript
+   end if
    -- A line of a block comment can begin "on the ..." or "after any ...":
    -- take those out first, or "the" and "any" turn up as handlers.
    if tScript contains "/*" then
       put replaceText(tScript, "(?s)/\*.*?\*/", empty) into tScript
    end if
+   -- Top-level declarations start in the first column; a handler's own are
+   -- indented.
    filter lines of tScript with regex pattern \
-         "(?i)^\s*(private\s+)?(on|command|function|getprop|setprop|before|after)\s+[A-Za-z_]"
+         "(?i)^(" & tMarker & "$|(local|global|constant)\s|" & \
+         "\s*(private\s+)?(on|command|function|getprop|setprop|before|after)\s+[A-Za-z_])"
+   
+   local tFoundA, tName, tType, tPastCaret, tItem
+   put false into tPastCaret
    repeat for each line tLine in tScript
-      if word 1 of tLine is "private" then
+      if tLine is tMarker then
+         put true into tPastCaret
+         next repeat
+      end if
+      put word 1 of tLine into tType
+      if tType is among the items of "local,global,constant" then
+         if not tPastCaret then
+            repeat for each item tItem in word 2 to -1 of tLine
+               if matchText(tItem, "^\s*([A-Za-z_][A-Za-z0-9_]*)", tName) then
+                  put tName & return after tFoundA["declared"]
+               end if
+            end repeat
+         end if
+         next repeat
+      end if
+      if tType is "private" then
          put word 2 of tLine into tType
          put word 3 of tLine into tName
       else
-         put word 1 of tLine into tType
          put word 2 of tLine into tName
+      end if
+      if not matchText(tName, "^([A-Za-z_][A-Za-z0-9_]*)", tName) then
+         next repeat
+      end if
+      if tFoundA["signature"][toLower(tName)] is empty then
+         put tLine into tFoundA["signature"][toLower(tName)]
       end if
       -- (a keyword is no handler's name: this is a continued line such as
       -- "after the last item", not a declaration)
-      if matchText(tName, "^([A-Za-z_][A-Za-z0-9_]*)", tName) and not sQuietWordsA[toLower(tName)] then
+      if not sQuietWordsA[toLower(tName)] then
          if tType is among the items of "function,getprop,setprop" then
-            put tName & return after tNames["value"]
+            put tName & return after tFoundA["value"]
          else
-            put tName & return after tNames["command"]
+            put tName & return after tFoundA["command"]
          end if
       end if
    end repeat
-   return tNames
-end ideAutocomplete_ScriptHandlers
+   put tFoundA into sScanA
+   put tKey into sScanKey
+end ideAutocomplete_ScanScript
 
--- Splits pScript, the script up to the caret, into lines (rLinesA, 1 to
--- rCount, without the unfinished line the caret is on) and returns the number
--- of the line declaring the handler the caret is in, or 0 if it is in none.
-private function ideAutocomplete_HandlerStart pScript, @rLinesA, @rCount
-   put "x" after pScript
-   delete the last line of pScript
-   put pScript into rLinesA
-   split rLinesA by return
-   put the number of lines of pScript into rCount
-   
-   local tIndex, tWord
-   repeat with tIndex = rCount down to 1
-      put word 1 of rLinesA[tIndex] into tWord
-      if tWord is "private" then
-         put word 2 of rLinesA[tIndex] into tWord
+-- Returns pText with every char outside the platform's native charset turned
+-- into a question mark.  One such char anywhere in a script (a curly quote in
+-- a comment will do) makes every line, word and char chunk of it, and filter
+-- and split, many times slower: on a script of 16,000 lines the difference is
+-- between a few milliseconds and most of a second.  Names in a script are
+-- plain letters and digits, so nothing looked for here is lost.
+private function ideAutocomplete_NativeText pText
+   return textDecode(textEncode(pText, "native"), "native")
+end ideAutocomplete_NativeText
+
+-- Finds the handler the caret is in without reading the rest of the script.
+-- pUpTo is the last char before the word being typed and pStretch the script
+-- just before it, as far back as ideAutocomplete_DoUpdate has read it already.
+-- rLinesA is given the lines of a stretch of script ending at the line above
+-- the caret's (1 to rCount), and the number of the one declaring the handler
+-- is returned, or 0 if the caret is in no handler.
+private function ideAutocomplete_HandlerStart pField, pUpTo, pStretch, @rLinesA, @rCount
+   local tSize, tFrom, tText, tFirst, tIndex, tWord
+   put the number of chars of pStretch into tSize
+   if tSize is 0 then
+      put kHandlerWindow into tSize
+   end if
+   repeat
+      -- Most handlers start in the stretch already read; for one that does
+      -- not, four times as much is read from the field, and so on back to
+      -- the top of the script
+      put max(1, pUpTo - tSize + 1) into tFrom
+      if pUpTo < 1 then
+         put empty into tText
+      else if pStretch is not empty then
+         put ideAutocomplete_NativeText(pStretch) into tText
+         put empty into pStretch
+      else
+         put ideAutocomplete_NativeText(the text of char tFrom to pUpTo of pField) into tText
       end if
-      if tWord is among the items of "on,command,function,getProp,setProp,before,after" then
-         return tIndex
+      -- (drop the unfinished line the caret is on)
+      put "x" after tText
+      delete the last line of tText
+      put tText into rLinesA
+      split rLinesA by return
+      put the number of lines of tText into rCount
+      
+      -- The first line is only whole if the stretch starts the script
+      if tFrom is 1 then
+         put 1 into tFirst
+      else
+         put 2 into tFirst
       end if
-      if tWord is "end" and word 2 of rLinesA[tIndex] is not among the items of "if,repeat,switch,try" then
-         -- the end of an earlier handler: the caret is between handlers
+      repeat with tIndex = rCount down to tFirst
+         put word 1 of rLinesA[tIndex] into tWord
+         if tWord is "private" then
+            put word 2 of rLinesA[tIndex] into tWord
+         end if
+         if tWord is among the items of "on,command,function,getProp,setProp,before,after" then
+            return tIndex
+         end if
+         if tWord is "end" and word 2 of rLinesA[tIndex] is not among the items of "if,repeat,switch,try" then
+            -- the end of an earlier handler: the caret is between handlers
+            return 0
+         end if
+      end repeat
+      if tFrom is 1 then
          return 0
       end if
+      put max(kHandlerWindow, tSize * 4) into tSize
    end repeat
-   return 0
 end ideAutocomplete_HandlerStart
 
 -- Returns the name declared by a handler's first line
@@ -602,12 +705,14 @@ private function ideAutocomplete_HandlerName pLine
 end ideAutocomplete_HandlerName
 
 -- Returns the blocks (if, repeat, switch, try) still open at the caret, given
--- the script up to it: one per line, innermost last.  rHandler is given the
--- name of the handler the caret is in, or empty if it is in none.
-private function ideAutocomplete_OpenBlocks pScript, @rHandler
+-- the script field, the last char before the word being typed and the
+-- stretch of script before it already read: one per line, innermost last.
+-- rHandler is given the name of the handler the caret is in, or empty if it
+-- is in none.
+private function ideAutocomplete_OpenBlocks pField, pUpTo, pStretch, @rHandler
    local tLinesA, tCount, tStart
    put empty into rHandler
-   put ideAutocomplete_HandlerStart(pScript, tLinesA, tCount) into tStart
+   put ideAutocomplete_HandlerStart(pField, pUpTo, pStretch, tLinesA, tCount) into tStart
    if tStart is 0 then
       return empty
    end if
@@ -672,15 +777,16 @@ private function ideAutocomplete_OpenBlocks pScript, @rHandler
 end ideAutocomplete_OpenBlocks
 
 -- Returns what can follow end, exit, pass or next (pKeyword) at the caret,
--- given the script up to it, one per line:
+-- given the script field, the last char before the word being typed and the
+-- stretch of script before it already read, one per line:
 --   end    the innermost block still open (if, repeat, switch, try), or the
 --          handler's name once every block is closed
 --   exit   "repeat" inside a loop, and the handler's name
 --   next   "repeat" inside a loop
 --   pass   the handler's name
-private function ideAutocomplete_BlockWords pKeyword, pScript
+private function ideAutocomplete_BlockWords pKeyword, pField, pUpTo, pStretch
    local tOpen, tName
-   put ideAutocomplete_OpenBlocks(pScript, tName) into tOpen
+   put ideAutocomplete_OpenBlocks(pField, pUpTo, pStretch, tName) into tOpen
    if tName is empty then
       return empty
    end if
@@ -706,13 +812,15 @@ private function ideAutocomplete_BlockWords pKeyword, pScript
    return empty
 end ideAutocomplete_BlockWords
 
--- Returns the variables that can be used at the caret, given the script up
--- to it, one per line: the handler's parameters and the variables it has
--- declared or put something into so far, then the locals, globals and
--- constants declared at the top level of the script.
-private function ideAutocomplete_Variables pScript
+-- Returns the variables that can be used at the caret, given the script
+-- field, the last char before the word being typed and the stretch of script
+-- before it already read, one per line: the handler's parameters and the
+-- variables it has declared or put something into so far, then the locals,
+-- globals and constants declared at the top level of the script (pDeclared,
+-- as found by ideAutocomplete_ScanScript).
+private function ideAutocomplete_Variables pField, pUpTo, pStretch, pDeclared
    local tLinesA, tCount, tStart, tNames, tName, tLine, tFirst, tItem, tIndex
-   put ideAutocomplete_HandlerStart(pScript, tLinesA, tCount) into tStart
+   put ideAutocomplete_HandlerStart(pField, pUpTo, pStretch, tLinesA, tCount) into tStart
    
    if tStart > 0 then
       -- parameters
@@ -752,17 +860,7 @@ private function ideAutocomplete_Variables pScript
       end repeat
    end if
    
-   -- Top-level declarations start in the first column; a handler's own are
-   -- indented.
-   filter lines of pScript with regex pattern "(?i)^(local|global|constant)\s"
-   repeat for each line tLine in pScript
-      repeat for each item tItem in word 2 to -1 of tLine
-         if matchText(tItem, "^\s*([A-Za-z_][A-Za-z0-9_]*)", tName) then
-            put tName & return after tNames
-         end if
-      end repeat
-   end repeat
-   
+   put pDeclared after tNames
    return ideAutocomplete_MergeWords(tNames, empty)
 end ideAutocomplete_Variables
 
@@ -979,9 +1077,27 @@ command ideAutocomplete_DoUpdate
       exit ideAutocomplete_DoUpdate
    end if
    
+   -- The stretch of script before the caret is read from the field once and
+   -- shared by everything below: each read of a long script costs time.
+   local tChunk, tCursor, tPreceding
+   put the selectedChunk of tField into tChunk
+   put word 2 of tChunk into tCursor
+   if tCursor is a number and tCursor > 1 then
+      put the text of char max(1, tCursor - 4000) to (tCursor - 1) of tField into tPreceding
+   end if
+   
+   -- The message path is read again once per line typed, not at every pause
+   local tRuggedId, tPathKey
+   put revRuggedId(pObjectId) into tRuggedId
+   put tRuggedId & return & word 2 of the selectedLine of tField into tPathKey
+   if tPathKey is not sPathKey or tRuggedId is not among the keys of sPathHandlers then
+      ideAutocomplete_RefreshPathHandlers pObjectId
+      put tPathKey into sPathKey
+   end if
+   
    -- The parameter hint is worked out first and on its own: it depends on the
    -- call the caret is inside, not on the word being typed.
-   ideAutocomplete_UpdateHint pEditorId, pObjectId, tField
+   ideAutocomplete_UpdateHint pEditorId, pObjectId, tField, tCursor, word 4 of tChunk, tPreceding
    
    -- Get the partial word at the cursor
    dispatch "getCaretToken" to pEditorId
@@ -995,28 +1111,28 @@ command ideAutocomplete_DoUpdate
    -- Only complete when the caret sits at the end of the word being typed.
    -- With nothing typed yet, only directly after a space (see below for the
    -- few places where that is enough to offer something).
-   local tCursor, tTokenStart, tBefore
-   put word 2 of the selectedChunk of tField into tCursor
+   local tTokenStart, tBefore
    if tCursor is not a number then
       ideAutocomplete_HidePopup
       exit ideAutocomplete_DoUpdate
    end if
    put tCursor - the number of chars of tToken into tTokenStart
    if tToken is empty then
-      if tCursor < 2 or the text of char (tCursor - 1) of tField is not space then
+      if tCursor < 2 or the last char of tPreceding is not space then
          ideAutocomplete_HidePopup
          exit ideAutocomplete_DoUpdate
       end if
-   else if tTokenStart < 1 or the text of char tTokenStart to (tCursor - 1) of tField is not tToken then
+   else if tTokenStart < 1 or char -(the number of chars of tToken) to -1 of tPreceding is not tToken then
       ideAutocomplete_HidePopup
       exit ideAutocomplete_DoUpdate
+   else
+      -- from here on, the script up to the word being typed
+      delete char -(the number of chars of tToken) to -1 of tPreceding
    end if
    
    -- ... and not inside a string literal
-   local tPreceding
    put empty into tBefore
    if tTokenStart > 1 then
-      put the text of char max(1, tTokenStart - 4000) to (tTokenStart - 1) of tField into tPreceding
       -- (the "x" keeps a trailing return from being ignored, which would
       -- hand back the line above when the word starts its own line)
       put the last line of (tPreceding & "x") into tBefore
@@ -1062,15 +1178,8 @@ command ideAutocomplete_DoUpdate
       exit ideAutocomplete_DoUpdate
    end if
    
-   -- Gather the candidate words.  The message path is only re-read when a
-   -- new popup is about to appear, not on every character.
-   local tRuggedId
-   put revRuggedId(pObjectId) into tRuggedId
-   if not sPopupShowing or tRuggedId is not among the keys of sPathHandlers then
-      ideAutocomplete_RefreshPathHandlers pObjectId
-   end if
-   
-   local tScriptHandlers, tHandlers, tBuiltins, tVariables
+   -- Gather the candidate words
+   local tHandlers, tBuiltins, tVariables
    switch tContext
       case "message"
          -- on, before, after: the name of a message
@@ -1079,7 +1188,7 @@ command ideAutocomplete_DoUpdate
       case "handler"
          -- end, exit, pass, next: the handler or block the caret is in
          -- (the keyword is the word just before the one being typed)
-         put ideAutocomplete_BlockWords(word -1 of tBefore, the text of char 1 to (tTokenStart - 1) of tField) into tHandlers
+         put ideAutocomplete_BlockWords(word -1 of tBefore, tField, tTokenStart - 1, tPreceding) into tHandlers
          break
       case "property"
          -- set the ...: a property
@@ -1096,19 +1205,19 @@ command ideAutocomplete_DoUpdate
          break
       case "value"
          -- the variables in reach come first, then function handlers
-         put ideAutocomplete_Variables(the text of char 1 to (tTokenStart - 1) of tField) into tVariables
-         put ideAutocomplete_ScriptHandlers(tField) into tScriptHandlers
-         put tVariables & return & tScriptHandlers["value"] & return & sPathHandlers[tRuggedId]["value"] into tHandlers
+         ideAutocomplete_ScanScript tField, pObjectId
+         put ideAutocomplete_Variables(tField, tTokenStart - 1, tPreceding, sScanA["declared"]) into tVariables
+         put tVariables & return & sScanA["value"] & return & sPathHandlers[tRuggedId]["value"] into tHandlers
          put sBuiltinWords["value"] into tBuiltins
          break
       default
-         put ideAutocomplete_ScriptHandlers(tField) into tScriptHandlers
-         put tScriptHandlers[tContext] & return & sPathHandlers[tRuggedId][tContext] into tHandlers
+         ideAutocomplete_ScanScript tField, pObjectId
+         put sScanA[tContext] & return & sPathHandlers[tRuggedId][tContext] into tHandlers
          put sBuiltinWords[tContext] into tBuiltins
          if tContext is "command" then
             -- "break" only means something inside a switch
             local tOpenBlocks, tInHandler
-            put ideAutocomplete_OpenBlocks(the text of char 1 to (tTokenStart - 1) of tField, tInHandler) into tOpenBlocks
+            put ideAutocomplete_OpenBlocks(tField, tTokenStart - 1, tPreceding, tInHandler) into tOpenBlocks
             if "switch" is not among the lines of tOpenBlocks then
                filter lines of tBuiltins without "break"
             end if
@@ -1220,10 +1329,22 @@ end ideAutocomplete_DeferredHide
 
 -- Shows the parameters of the handler being called at the caret, or puts the
 -- hint away if the caret is not in a call that has any.
-private command ideAutocomplete_UpdateHint pEditorId, pObjectId, pField
+-- pFrom and pTo are the selection (chars) and pPreceding the stretch of
+-- script just before the caret, where ideAutocomplete_DoUpdate has read them
+-- already; without them they are read here.
+private command ideAutocomplete_UpdateHint pEditorId, pObjectId, pField, pFrom, pTo, pPreceding
    local tFrom, tTo
-   put word 2 of the selectedChunk of pField into tFrom
-   put word 4 of the selectedChunk of pField into tTo
+   if pFrom is empty then
+      local tChunk
+      put the selectedChunk of pField into tChunk
+      put word 2 of tChunk into pFrom
+      put word 4 of tChunk into pTo
+      if pFrom is a number and pFrom > 1 then
+         put the text of char max(1, pFrom - 4000) to (pFrom - 1) of pField into pPreceding
+      end if
+   end if
+   put pFrom into tFrom
+   put pTo into tTo
    if tFrom is not a number or tTo >= tFrom then
       -- no caret, or a selection
       ideAutocomplete_HideHint
@@ -1232,7 +1353,7 @@ private command ideAutocomplete_UpdateHint pEditorId, pObjectId, pField
    
    local tPreceding, tBefore
    if tFrom > 1 then
-      put the text of char max(1, tFrom - 4000) to (tFrom - 1) of pField into tPreceding
+      put pPreceding into tPreceding
       put the last line of (tPreceding & "x") into tBefore
       delete the last char of tBefore
    end if
@@ -1249,13 +1370,9 @@ private command ideAutocomplete_UpdateHint pEditorId, pObjectId, pField
       exit ideAutocomplete_UpdateHint
    end if
    
-   -- Handlers in other scripts may have changed since they were last read:
-   -- look again when a new hint is about to appear, not on every character.
    local tRuggedId
    put revRuggedId(pObjectId) into tRuggedId
-   if sHintShowing is not true or tRuggedId is not among the keys of sPathHandlerInfo then
-      ideAutocomplete_RefreshPathHandlers pObjectId
-   end if
+   ideAutocomplete_ScanScript pField, pObjectId
    set the itemDelimiter to tab
    repeat for each line tCall in tCalls
       put ideAutocomplete_Signature(item 1 of tCall, item 2 of tCall, pField, tRuggedId) into tSignature
@@ -1351,12 +1468,9 @@ end ideAutocomplete_CallsAtCaret
 -- it is not known or takes no parameters.
 private function ideAutocomplete_Signature pName, pKind, pField, pRuggedId
    -- 1. a handler in the script being edited, applied or not
-   local tScript
-   put the text of pField into tScript
-   filter lines of tScript with regex pattern \
-         "(?i)^\s*(private\s+)?(on|command|function|getprop|setprop|before|after)\s+" & pName & "([^A-Za-z0-9_]|$)"
-   if tScript is not empty then
-      return ideAutocomplete_SignatureFromLine(line 1 of tScript)
+   -- (as found by ideAutocomplete_ScanScript)
+   if sScanA["signature"][toLower(pName)] is not empty then
+      return ideAutocomplete_SignatureFromLine(sScanA["signature"][toLower(pName)])
    end if
    
    -- 2. a handler elsewhere in the message path

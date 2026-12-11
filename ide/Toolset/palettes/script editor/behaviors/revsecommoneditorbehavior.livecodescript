@@ -3369,21 +3369,50 @@ end commentGetDetails
 #  Returns the last known token that the caret was placed into. This is not done properly
 #  at the moment as it depends on the syntax, for now we just return something sensible.
 command getCaretToken pUseClick
-   local tScript
-   put the text of getScriptField() into tScript
+   # Only the line the caret (or click) is on is read from the field. Taking the
+   # whole script into a variable and picking chars out of that is very slow on
+   # a long script with anything outside the native character set in it, and
+   # this is called on every keystroke when the completion list is on.
+   local tField
+   put getScriptField() into tField
+   
+   local tFrom
+   if pUseClick then
+      get the clickChunk
+   else
+      get the selectedChunk
+   end if
+   put word 2 of it into tFrom
+   if tFrom is not a number then
+      return empty
+   end if
+   
+   # The line up to the caret and from the caret on. Lines are short, so a small
+   # stretch of script either side of the caret nearly always holds them; it is
+   # read in one go, since each read from a long field takes time.
+   local tBefore, tAfter, tSize, tStart, tStretch
+   put 500 into tSize
+   repeat
+      put max(1, tFrom - tSize) into tStart
+      put the text of char tStart to (tFrom + tSize - 1) of tField into tStretch
+      put char 1 to (tFrom - tStart) of tStretch into tBefore
+      put char (tFrom - tStart + 1) to -1 of tStretch into tAfter
+      if (tStart is 1 or tBefore contains return) and \
+            (tAfter contains return or the number of chars of tAfter < tSize) then
+         exit repeat
+      end if
+      multiply tSize by 4
+   end repeat
+   # (the "x" keeps a trailing return from being ignored)
+   put the last line of (tBefore & "x") into tBefore
+   delete the last char of tBefore
+   put line 1 of tAfter into tAfter
    
    # Don't return tokens in comments. For now we determine if the user is typing
    # in a comment by simple means, using proper tokenization is not yet possible.
    # Multi-line /* */ block comments are not handled.
-   local tLine
-   if pUseClick then
-      put word 2 of the clickLine into tLine
-   else
-      put word 2 of the selectedLine of getScriptField() into tLine
-   end if
-
    local tLineText
-   put line tLine of tScript into tLineText
+   put tBefore & tAfter into tLineText
 
    # Blank line
    if token 1 of tLineText is empty then
@@ -3395,11 +3424,9 @@ command getCaretToken pUseClick
       return empty
    end if
 
-   local tSelectedText
-   if pUseClick then
-      put the clickText into tSelectedText
-   else
-      put the selectedText of getScriptField() into tSelectedText
+   if not pUseClick then
+      local tSelectedText
+      put the selectedText of tField into tSelectedText
       # OK-2008-06-22 : Bug 8054 - pUseClick is only set if we are building a context menu, so in this case
       # do the expansion anyway to try and get a whole token.
       if tSelectedText is not empty then
@@ -3407,28 +3434,9 @@ command getCaretToken pUseClick
       end if
    end if
 
-   # This is expanded to include tokens that the caret was placed immediately before or after,
-   # the reason for this is that it allows us to begin searching for tokens while the user is typing.
-   local tFrom, tTo
-   if pUseClick then
-      get the clickChunk
-   else
-      get the selectedChunk
-   end if
-   put word 2 of it into tFrom
-   put word 4 of it into tTo
-
    # Check for inline comment: if -- appears anywhere before the click position on
-   # the same line, the click falls inside a comment. Walk back to find the line start.
-   local tLineStart
-   put 1 into tLineStart
-   repeat with i = (tFrom - 1) down to 1
-      if char i of tScript is return then
-         put i + 1 into tLineStart
-         exit repeat
-      end if
-   end repeat
-   if "--" is in (char tLineStart to (tFrom - 1) of tScript) then
+   # the same line, the click falls inside a comment.
+   if "--" is in tBefore then
       return empty
    end if
 
@@ -3439,10 +3447,12 @@ command getCaretToken pUseClick
    local tExpression
    put "\s|[\%\^\&\*\(\)\-\+\=\[\]\.\" & QUOTE & "\;\,\\@\\\/\<\>\#]" into tExpression
    
+   # This is expanded to include tokens that the caret was placed immediately before or after,
+   # the reason for this is that it allows us to begin searching for tokens while the user is typing.
    # Try looking backwards first
    local tText, tChar
-   repeat with x = (tFrom - 1) down to 1
-      put char x of tScript into tChar
+   repeat with x = the number of chars of tBefore down to 1
+      put char x of tBefore into tChar
       if matchText(tChar, tExpression) then
          exit repeat
       end if
@@ -3450,8 +3460,7 @@ command getCaretToken pUseClick
    end repeat
    
    # Try looking forwards
-   repeat with x = tFrom to the number of chars of tScript
-      put char x of tScript into tChar
+   repeat for each char tChar in tAfter
       if matchText(tChar, tExpression) then
          exit repeat
       end if
