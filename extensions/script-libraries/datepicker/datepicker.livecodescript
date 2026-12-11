@@ -1362,7 +1362,26 @@ on hxtdpLayout pRect
    set the rect of me to pRect
    unlock messages
    set the rect of graphic "frame" of me to pRect
-   set the rect of field "input" of me to box(tLeft + 2, tTop + 2, tRight - tHigh, tBottom - 2)
+   # The button holds the calendar glyph, which grows with the height of
+   # the field; the space to the right of the glyph stays the same.
+   local tScale, tName, tButton
+   put tHigh / 28 into tScale
+   put tRight - 11 - 2 * round(7 * tScale) into tButton
+   set the rect of field "input" of me to box(tLeft + 2, tTop + 2, tButton - 3, tBottom - 2)
+   # The text grows and shrinks with the height of the field, keeping the
+   # proportion it had. A size set since the last layout, in the inspector
+   # or by script, is the new proportion.
+   local tSize
+   put the effective textSize of me into tSize
+   if the cTextRatio of me is empty or the cLaidHigh of me is empty then
+      set the cTextRatio of me to tSize / tHigh
+   else if tSize is not the cTextSize of me then
+      set the cTextRatio of me to tSize / the cLaidHigh of me
+   end if
+   put max(8, round(the cTextRatio of me * tHigh)) into tSize
+   set the textSize of me to tSize
+   set the cTextSize of me to tSize
+   set the cLaidHigh of me to tHigh
    # A line of text of a fixed height, centred in the field.
    put round(the effective textSize of field "input" of me * 1.3) into tLine
    set the fixedLineHeight of field "input" of me to true
@@ -1375,15 +1394,19 @@ on hxtdpLayout pRect
    set the margins of field "input" of me to box(8, tMargin, 4, 0)
    set the rect of field "hint" of me to the rect of field "input" of me
    set the margins of field "hint" of me to box(8, tMargin, 4, 0)
-   set the rect of graphic "btn" of me to box(tRight - tHigh + 3, tTop + 3, tRight - 3, tBottom - 3)
+   set the rect of graphic "btn" of me to box(tButton, tTop + 3, tRight - 3, tBottom - 3)
    # The calendar glyph: a rounded square, a line under its top edge and
-   # two rings above it.
-   put tRight - tHigh div 2 into tX
+   # two rings above it, drawn for a field 28 high.
+   put tRight - 7 - round(7 * tScale) into tX
    put tTop + tHigh div 2 into tY
-   set the rect of graphic "ico1" of me to box(tX - 7, tY - 6, tX + 7, tY + 7)
-   set the points of graphic "ico2" of me to (tX - 7) & comma & (tY - 2) & return & (tX + 6) & comma & (tY - 2)
-   set the points of graphic "ico3" of me to (tX - 3) & comma & (tY - 8) & return & (tX - 3) & comma & (tY - 5)
-   set the points of graphic "ico4" of me to (tX + 3) & comma & (tY - 8) & return & (tX + 3) & comma & (tY - 5)
+   set the rect of graphic "ico1" of me to box(tX - round(7 * tScale), tY - round(6 * tScale), tX + round(7 * tScale), tY + round(7 * tScale))
+   set the roundRadius of graphic "ico1" of me to round(5 * tScale)
+   set the points of graphic "ico2" of me to (tX - round(7 * tScale)) & comma & (tY - round(2 * tScale)) & return & (tX + round(7 * tScale) - 1) & comma & (tY - round(2 * tScale))
+   set the points of graphic "ico3" of me to (tX - round(3 * tScale)) & comma & (tY - round(8 * tScale)) & return & (tX - round(3 * tScale)) & comma & (tY - round(5 * tScale))
+   set the points of graphic "ico4" of me to (tX + round(3 * tScale)) & comma & (tY - round(8 * tScale)) & return & (tX + round(3 * tScale)) & comma & (tY - round(5 * tScale))
+   repeat for each item tName in "ico1,ico2,ico3,ico4"
+      set the lineSize of graphic tName of me to max(1, round(tScale))
+   end repeat
    styleField
    unlock screen
 end hxtdpLayout
