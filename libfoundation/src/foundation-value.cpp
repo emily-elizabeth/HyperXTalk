@@ -617,7 +617,11 @@ void __MCValueDestroy(__MCValue *self)
 		__MCStringDestroy((__MCString *)self);
 		break;
 	case kMCValueTypeCodeName:
-		__MCNameDestroy((__MCName *)self);
+		// A name can be revived by another thread between its last release
+		// and the destroy.  In that case it is live again, so it must not be
+		// poisoned or recycled below.
+		if (!__MCNameDestroy((__MCName *)self))
+			return;
 		break;
 	case kMCValueTypeCodeArray:
 		__MCArrayDestroy((__MCArray *)self);

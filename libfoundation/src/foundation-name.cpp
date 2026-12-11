@@ -701,7 +701,7 @@ static inline bool __MCNameTryRetain(__MCValue *p_value)
     return false;  // references was 0; value is dying — do not use it
 }
 
-void __MCNameDestroy(__MCName *self)
+bool __MCNameDestroy(__MCName *self)
 {
 	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
 
@@ -711,7 +711,7 @@ void __MCNameDestroy(__MCName *self)
 	// CAS'd references back above 0 (reviving the name).
 	// Use an atomic load so we see the CAS result correctly.
 	if (__MCAtomicLoadRelaxed(&self->references) != 0)
-		return;
+		return false;
 
 	uindex_t t_index;
 	t_index = __MCNameGetHash(self) & (s_name_table_capacity - 1);
@@ -745,6 +745,8 @@ void __MCNameDestroy(__MCName *self)
 
 	// Delete the resources
 	MCValueRelease(self -> string);
+
+	return true;
 }
 
 bool __MCNameCopyDescription(__MCName *self, MCStringRef& r_string)
