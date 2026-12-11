@@ -49,6 +49,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #endif
 
 #include <algorithm>
+#include <cmath>
 
 // MDW-2014-07-06: [[ oval_points ]]
 #define QA_NPOINTS 90
@@ -591,26 +592,107 @@ real8 MCU_fwrap(real8 p_x, real8 p_y)
 
 bool MCU_r8tos(real8 n, uint2 fw, uint2 trailing, uint2 force, MCStringRef &r_string)
 {
-	bool t_success = true;
-	char *t_str = nil;
-	uint4 t_s = 0;
-	if (t_success)
-		t_success = (0 != MCU_r8tos(t_str, t_s, n, fw, trailing, force));
+	// An outsize number format is left to format into a buffer on the heap,
+	// as every format used to.
+	if (fw > 64 || trailing > 64)
+	{
+		char *t_heap_str = nil;
+		uint4 t_heap_s = 0;
+		if (MCU_r8tos(t_heap_str, t_heap_s, n, fw, trailing, force) == 0)
+		{
+			delete[] t_heap_str;
+			return false;
+		}
+		
+		MCAutoStringRef t_heap_string;
+		if (!MCStringCreateWithCStringAndRelease(t_heap_str, &t_heap_string))
+		{
+			delete[] t_heap_str;
+			return false;
+		}
+		
+		return MCStringSetNumericValue(*t_heap_string, n) &&
+				MCStringCopy(*t_heap_string, r_string);
+	}
+	
+	// Otherwise the text is formatted into a local buffer: as it is R8L bytes
+	// long, the buffer-based MCU_r8tos uses it as it stands rather than
+	// allocating one. (The longest text a number can give with at most 64
+	// trailing places is 309 digits, a sign, the point and the places.)
+	char t_buffer[R8L];
+	char *t_str = t_buffer;
+	uint4 t_s = R8L;
+	uint4 t_length = MCU_r8tos(t_str, t_s, n, fw, trailing, force);
+	if (t_length == 0)
+		return false;
 	
 	MCAutoStringRef t_string;
-	if (t_success)
-		t_success = MCStringCreateWithCStringAndRelease(t_str, &t_string);
+	if (!MCStringCreateWithNativeChars((const char_t *)t_str, t_length, &t_string))
+		return false;
 
-	if (t_success)
-		t_success = MCStringSetNumericValue(*t_string, n);
+	if (!MCStringSetNumericValue(*t_string, n))
+		return false;
 
-	if (t_success)
-		t_success = MCStringCopy(*t_string, r_string);
+	return MCStringCopy(*t_string, r_string);
+}
 
-	if (!t_success)
-		delete[] t_str;
-
-	return t_success;
+// Most of the numbers which get turned into text are whole numbers: counters,
+// indices, lengths. This formats one directly, producing exactly the text
+// that sprintf("%0*.*f") followed by MCU_strip gives for the same number
+// format, and returns false (leaving d untouched) if n is not a whole number
+// it can handle.
+static bool MCU_r8tos_whole(char *d, real8 n, uint2 fw, uint2 trailing, uint2 force)
+{
+	// Every whole number up to 2^53 in magnitude is represented exactly.
+	if (!(n >= -9007199254740992.0 && n <= 9007199254740992.0))
+		return false;
+	
+	int64_t t_integer = (int64_t)n;
+	if ((real8)t_integer != n)
+		return false;
+	
+	// Anything but a modest number format is left to sprintf.
+	if (fw > 64 || trailing > 64)
+		return false;
+	
+	// Minus zero is formatted with its sign, as sprintf does; the caller
+	// takes the sign off again.
+	bool t_negative = std::signbit(n);
+	uint64_t t_magnitude = t_negative ? (uint64_t)-t_integer : (uint64_t)t_integer;
+	
+	char t_digits[20];
+	uint4 t_digit_count = 0;
+	do
+	{
+		t_digits[t_digit_count++] = (char)('0' + t_magnitude % 10);
+		t_magnitude /= 10;
+	}
+	while (t_magnitude != 0);
+	
+	// The field width applies to the full text - sign, digits, point and all
+	// the trailing places - and is made up with zeros after the sign.
+	uint4 t_full_length = (t_negative ? 1 : 0) + t_digit_count + (trailing != 0 ? 1 + trailing : 0);
+	uint4 t_padding = fw > t_full_length ? fw - t_full_length : 0;
+	
+	// Every trailing place of a whole number is a zero, so stripping leaves
+	// only the forced places, and no point if there are none of those.
+	uint4 t_places = trailing == 0 ? 0 : (force < trailing ? force : trailing);
+	
+	if (t_negative)
+		*d++ = '-';
+	while (t_padding-- != 0)
+		*d++ = '0';
+	while (t_digit_count != 0)
+		*d++ = t_digits[--t_digit_count];
+	if (t_places != 0)
+	{
+		*d++ = '.';
+		while (t_places-- != 0)
+			*d++ = '0';
+	}
+	*d = '\0';
+	
+	return true;
 }
 
 uint4 MCU_r8tos(char *&d, uint4 &s, real8 n,
@@ -627,8 +709,11 @@ uint4 MCU_r8tos(char *&d, uint4 &s, real8 n,
     
     if (MCS_isfinite(n))
     {
-        sprintf(d, "%0*.*f", fw, trailing, n);
-        MCU_strip(d, trailing, force);
+        if (!MCU_r8tos_whole(d, n, fw, trailing, force))
+        {
+            sprintf(d, "%0*.*f", fw, trailing, n);
+            MCU_strip(d, trailing, force);
+        }
     }
     else
     {

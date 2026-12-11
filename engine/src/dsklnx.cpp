@@ -253,16 +253,26 @@ static IO_stat MCS_lnx_shellread(int fd, char *&buffer, uint4 &buffersize, uint4
 
             // SN-2015-02-12: [[ Bug 14441 ]] poll might as well get signal interrupted
             //  and we don't want to miss the reading for that only reason.
+            // -- 2026-11-06: The old exit test also looked at errno after a
+            //  *successful* poll, where errno is just whatever the preceding
+            //  read() or the SIGCHLD handler left behind.  When that was not
+            //  EAGAIN/EINTR/EWOULDBLOCK, poll kept returning 1 (POLLIN/POLLHUP)
+            //  and the loop spun at 100% CPU, hanging e.g. the extension build
+            //  (server-community running extension-utils.lc on Debian).
+            //  Retry only when poll itself was interrupted; give up on a hard
+            //  poll error instead of spinning on it.
             int t_result;
             do
             {
                 t_result = poll(&t_poll_fd, 1, -1);
             }
-            while (t_result != 1 ||
-                   (errno != EAGAIN && errno != EINTR && errno != EWOULDBLOCK));
+            while (t_result == -1 && (errno == EINTR || errno == EAGAIN));
 
-            // SN-2015-02-26: [[ CID 37859 ]] Dead code removed (t_result is
-            //  always different from -1 here
+            if (t_result == -1)
+            {
+                MCshellfd = -1;
+                return IO_ERROR;
+            }
 #else
             if (MCscreen->wait(READ_INTERVAL, False, True))
             {
@@ -462,6 +472,11 @@ static void handle_signal(int sig)
         break;
     case SIGCHLD:
         {
+            // -- 2026-11-06: waitpid() in MCS_checkprocesses can change errno;
+            //  a signal handler must leave it as it found it, or code that was
+            //  interrupted between a system call and its errno check (such as
+            //  the shell() read loop) sees a stale value.
+            int t_saved_errno = errno;
 #ifdef FEATURE_MPLAYER
             MCPlayerHandle t_player = MCplayers;
             waitedpid = -1;
@@ -499,6 +514,7 @@ static void handle_signal(int sig)
 #else
             MCS_checkprocesses();
 #endif
+            errno = t_saved_errno;
         }
         break;
     case SIGALRM:
@@ -1570,6 +1586,7 @@ public:
                 MCprocesses[MCnprocesses].mode = OM_NEITHER;
                 MCprocesses[MCnprocesses].ohandle = NULL;
                 MCprocesses[MCnprocesses].ihandle = NULL;
+                MCprocesses[MCnprocesses].retcode = 0;
                 if ((MCprocesses[MCnprocesses++].pid = fork()) == 0)
                 {
                     close(tochild[1]);
@@ -1660,18 +1677,38 @@ public:
         //  that MCScreen->wait can bring, and which was avoided in
         //  MCPosixSystem::Shell
 #ifdef _SERVER
-        pid_t t_wait_result;
-        int t_wait_stat;
-        t_wait_result = waitpid(MCprocesses[index].pid, &t_wait_stat, WNOHANG);
-        if (t_wait_result == 0)
+        // If CheckProcesses (or the SIGCHLD handler) has already reaped the
+        // child, it has stored the exit code and emptied the slot, and there
+        // is nothing to wait for: waitpid and kill with a pid of zero would
+        // act on the whole process group.
+        pid_t t_pid = MCprocesses[index].pid;
+        if (t_pid != 0)
         {
-            Kill(MCprocesses[index].pid, SIGKILL);
-            waitpid(MCprocesses[index].pid, &t_wait_stat, 0);
-        }
-        else
-            t_wait_stat = 0;
+            int t_wait_stat = 0;
+            pid_t t_wait_result;
+            t_wait_result = waitpid(t_pid, &t_wait_stat, WNOHANG);
+            if (t_wait_result == 0)
+            {
+                // It has closed its output but has not gone yet. Do not wait
+                // for it to finish in its own time (bug 14441).
+                Kill(t_pid, SIGKILL);
+                do
+                {
+                    t_wait_result = waitpid(t_pid, &t_wait_stat, 0);
+                }
+                while (t_wait_result == -1 && errno == EINTR);
+            }
 
-        MCprocesses[index].retcode = WEXITSTATUS(t_wait_stat);
+            // If the signal handler reached the child first, it has stored
+            // the exit code already. Otherwise the status is ours to store.
+            if (t_wait_result == t_pid)
+                MCprocesses[index].retcode = WEXITSTATUS(t_wait_stat);
+
+            // The child is gone, so forget its pid. Left in the table it made
+            // every later CheckProcesses call waitpid for a process that is
+            // no longer a child.
+            MCprocesses[index].pid = 0;
+        }
 #else
 
         if (MCprocesses[index].pid != 0)
@@ -2139,6 +2176,16 @@ public:
 
         // poll() has no FD_SETSIZE limitation; timeout in milliseconds.
         int t_poll_timeout_ms = (p_delay <= 0.0) ? 0 : (int)(p_delay * 1000.0 + 0.5);
+
+        // Honour GLib's own deadline (from g_main_context_query above).
+        // Without this, GLib timer sources -- the GTK3 frame clock,
+        // gtk_widget_queue_draw, menu/popover animations, WebKit timers and
+        // every g_timeout_add in the engine -- only fire when some unrelated
+        // X event happens to wake the poll, because the engine's p_delay can
+        // be the full wait() duration when no engine messages are pending.
+        // -1 means GLib has no timeout of its own.
+        if (t_glib_timeout >= 0 && t_glib_timeout < t_poll_timeout_ms)
+            t_poll_timeout_ms = t_glib_timeout;
 
         n = poll(t_poll_fds.Ptr(), (nfds_t)t_poll_fds.Size(), t_poll_timeout_ms);
 

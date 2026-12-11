@@ -48,6 +48,8 @@ struct MCVariableOptionalLock {
 
 #ifndef __MC_EXPRESSION__
 #include "express.h"
+
+#include <new>
 #endif
 
 #define kMCEncodedValueTypeUndefined 1
@@ -56,6 +58,30 @@ struct MCVariableOptionalLock {
 #define kMCEncodedValueTypeNumber 4
 #define kMCEncodedValueTypeLegacyArray 5
 #define kMCEncodedValueTypeArray 6
+
+////////////////////////////////////////////////////////////////////////////////
+//
+// Frame storage
+//
+// Running a handler creates a variable and a container for each parameter, a
+// variable for each local and a couple of small pointer arrays, and frees
+// them all again when the handler returns. These blocks are small, come in a
+// handful of sizes and are short-lived, so they are recycled through
+// per-thread free lists instead of going to the system allocator every time.
+//
+// MCFrameAllocate returns uninitialised storage of at least p_size bytes, or
+// nil if memory has run out. MCFrameDeallocate must be given the size that
+// was asked for. A block may be freed on a different thread from the one that
+// allocated it.
+
+void *MCFrameAllocate(size_t p_size);
+void MCFrameDeallocate(void *p_block, size_t p_size);
+
+// Return the blocks cached by the calling thread to the heap. A worker thread
+// calls this as it exits.
+void MCFrameDrainForThread(void);
+
+////////////////////////////////////////////////////////////////////////////////
 
 typedef enum
 {
@@ -120,6 +146,43 @@ public:
 	
 	// Destructor
 	~MCVariable(void);
+
+    // Variables come and go with every handler call, so their storage is
+    // taken from the frame allocator. (A deferred variable deleted through
+    // an MCVariable pointer hands back a block that is larger than the size
+    // passed here, which the allocator copes with.)
+    //
+    // Windows debug builds define 'new' as a macro which adds the file and
+    // line to every use of it (see sysdefs.h). It is set aside while the
+    // allocation functions are declared, and the form it produces is
+    // declared along with the ordinary one.
+#ifdef _DEBUG_MEMORY
+#pragma push_macro("new")
+#undef new
+    static void *operator new(size_t p_size, const std::nothrow_t&, const char *, int) noexcept
+    {
+        return MCFrameAllocate(p_size);
+    }
+    static void operator delete(void *p_block, const std::nothrow_t&, const char *, int) noexcept
+    {
+        MCFrameDeallocate(p_block, sizeof(MCVariable));
+    }
+#endif
+    static void *operator new(size_t p_size, const std::nothrow_t&) noexcept
+    {
+        return MCFrameAllocate(p_size);
+    }
+    static void operator delete(void *p_block, size_t p_size) noexcept
+    {
+        MCFrameDeallocate(p_block, p_size);
+    }
+    static void operator delete(void *p_block, const std::nothrow_t&) noexcept
+    {
+        MCFrameDeallocate(p_block, sizeof(MCVariable));
+    }
+#ifdef _DEBUG_MEMORY
+#pragma pop_macro("new")
+#endif
 
 	/////////
     
@@ -336,6 +399,45 @@ public:
 
     ~MCContainer(void);
 
+    // A container is created for each parameter of every handler call, so
+    // single containers are taken from the frame allocator. (As for
+    // MCVariable, the 'new' macro of Windows debug builds is set aside.)
+#ifdef _DEBUG_MEMORY
+#pragma push_macro("new")
+#undef new
+    static void *operator new(size_t p_size, const std::nothrow_t&, const char *, int) noexcept
+    {
+        return MCFrameAllocate(p_size);
+    }
+    static void operator delete(void *p_block, const std::nothrow_t&, const char *, int) noexcept
+    {
+        MCFrameDeallocate(p_block, sizeof(MCContainer));
+    }
+#endif
+    static void *operator new(size_t p_size, const std::nothrow_t&) noexcept
+    {
+        return MCFrameAllocate(p_size);
+    }
+    static void operator delete(void *p_block, size_t p_size) noexcept
+    {
+        MCFrameDeallocate(p_block, p_size);
+    }
+    static void operator delete(void *p_block, const std::nothrow_t&) noexcept
+    {
+        MCFrameDeallocate(p_block, sizeof(MCContainer));
+    }
+#ifdef _DEBUG_MEMORY
+#pragma pop_macro("new")
+#endif
+
+    // Create and destroy an array of p_count containers with storage from
+    // the frame allocator, as needed to hold the containers which the
+    // arguments of a handler call evaluate to. createarray returns nil if
+    // the storage could not be allocated; destroyarray must be passed the
+    // same count.
+    static MCContainer *createarray(uindex_t p_count);
+    static void destroyarray(MCContainer *p_containers, uindex_t p_count);
+
 	//
 
     bool remove(MCExecContext& ctxt);
@@ -469,6 +571,12 @@ public:
 private:
     MCVariable *fetchvar(MCExecContext& ctxt);
     MCContainer *fetchcontainer(MCExecContext& ctxt);
+    
+    // If this varref stands for the whole of an ordinary variable - it has no
+    // array keys, is not a parameter and is not a deferred variable which has
+    // still to be computed - return that variable, so that it can be read or
+    // written without building a container. Otherwise return nil.
+    MCVariable *fetchwholevar(MCExecContext& ctxt);
     
     bool resolve(MCExecContext& ctxt, MCContainer& r_container);
 

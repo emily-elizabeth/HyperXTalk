@@ -43,6 +43,95 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// The frame allocator keeps one free list per block size, for each thread.
+// Sizes are rounded up to a multiple of kMCFrameBlockGranularity; anything
+// over kMCFrameBlockMaxSize goes straight to the heap, as does a block freed
+// when its list already holds kMCFrameBlockListLimit bytes.
+enum
+{
+    kMCFrameBlockGranularity = 16,
+    kMCFrameBlockMaxSize = 256,
+    kMCFrameBlockListCount = kMCFrameBlockMaxSize / kMCFrameBlockGranularity,
+    kMCFrameBlockListLimit = 8192,
+};
+
+struct MCFrameBlock
+{
+    MCFrameBlock *next;
+};
+
+struct MCFrameBlockList
+{
+    MCFrameBlock *head;
+    size_t count;
+};
+
+// Zero-initialised for each thread, so no set-up is needed.
+static thread_local MCFrameBlockList s_frame_blocks[kMCFrameBlockListCount];
+
+void *MCFrameAllocate(size_t p_size)
+{
+    if (p_size > kMCFrameBlockMaxSize)
+        return ::operator new(p_size, std::nothrow);
+    
+    // A request for no bytes still gets a distinct block.
+    size_t t_index = p_size == 0 ? 0 : (p_size - 1) / kMCFrameBlockGranularity;
+    
+    MCFrameBlockList& t_list = s_frame_blocks[t_index];
+    if (t_list.head != nullptr)
+    {
+        MCFrameBlock *t_block = t_list.head;
+        t_list.head = t_block->next;
+        t_list.count -= 1;
+        return t_block;
+    }
+    
+    return ::operator new((t_index + 1) * kMCFrameBlockGranularity, std::nothrow);
+}
+
+void MCFrameDeallocate(void *p_block, size_t p_size)
+{
+    if (p_block == nullptr)
+        return;
+    
+    if (p_size > kMCFrameBlockMaxSize)
+    {
+        ::operator delete(p_block);
+        return;
+    }
+    
+    size_t t_index = p_size == 0 ? 0 : (p_size - 1) / kMCFrameBlockGranularity;
+    
+    MCFrameBlockList& t_list = s_frame_blocks[t_index];
+    if ((t_list.count + 1) * (t_index + 1) * kMCFrameBlockGranularity > kMCFrameBlockListLimit)
+    {
+        ::operator delete(p_block);
+        return;
+    }
+    
+    MCFrameBlock *t_block = static_cast<MCFrameBlock *>(p_block);
+    t_block->next = t_list.head;
+    t_list.head = t_block;
+    t_list.count += 1;
+}
+
+void MCFrameDrainForThread(void)
+{
+    for(size_t i = 0; i < kMCFrameBlockListCount; i++)
+    {
+        MCFrameBlockList& t_list = s_frame_blocks[i];
+        while(t_list.head != nullptr)
+        {
+            MCFrameBlock *t_block = t_list.head;
+            t_list.head = t_block->next;
+            ::operator delete(t_block);
+        }
+        t_list.count = 0;
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 bool MCVariable::create(MCVariable*& r_var)
 {
 	MCVariable *self;
@@ -998,6 +1087,12 @@ bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
 
 void MCVariable::synchronize(MCExecContext& ctxt, bool p_notify)
 {
+    // Nearly every variable is neither an environment variable nor the
+    // message box, and is not being watched by the debugger, so there is
+    // nothing to bring up to date.
+    if (!is_env && !is_msg && !(p_notify && MCnwatchedvars != 0))
+        return;
+    
     MCExecValue t_value;
     MCAutoStringRef t_stringref_value;
 	if (is_env)
@@ -1069,6 +1164,32 @@ MCVarref *MCVariable::newvarref(void)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+
+MCContainer *MCContainer::createarray(uindex_t p_count)
+{
+    // Always ask for room for at least one container, so that there is valid
+    // storage to refer to even when a call has no container arguments.
+    void *t_storage = MCFrameAllocate((p_count != 0 ? p_count : 1) * sizeof(MCContainer));
+    if (t_storage == nullptr)
+        return nullptr;
+    
+    MCContainer *t_containers = static_cast<MCContainer *>(t_storage);
+    for(uindex_t i = 0; i < p_count; i++)
+        ::new (static_cast<void *>(&t_containers[i])) MCContainer;
+    
+    return t_containers;
+}
+
+void MCContainer::destroyarray(MCContainer *p_containers, uindex_t p_count)
+{
+    if (p_containers == nullptr)
+        return;
+    
+    for(uindex_t i = p_count; i > 0; i--)
+        p_containers[i - 1].~MCContainer();
+    
+    MCFrameDeallocate(p_containers, (p_count != 0 ? p_count : 1) * sizeof(MCContainer));
+}
 
 MCContainer::~MCContainer(void)
 {
@@ -1219,8 +1340,45 @@ MCContainer *MCVarref::fetchcontainer(MCExecContext& ctxt)
     return nil;
 }
 
+MCVariable *MCVarref::fetchwholevar(MCExecContext& ctxt)
+{
+    if (dimensions != 0 || isparam)
+        return nullptr;
+    
+    // A deferred variable is computed by MCDeferredVarref::evalcontainer, so
+    // it has to go the long way round until that has happened.
+    if (ref != nullptr && ref->isdeferred())
+        return nullptr;
+    
+    return fetchvar(ctxt);
+}
+
 void MCVarref::eval_ctxt(MCExecContext &ctxt, MCExecValue &r_value)
 {
+    // The common cases - a whole variable, or a whole parameter - can be read
+    // directly rather than through a temporary container.
+    if (dimensions == 0)
+    {
+        if (isparam)
+        {
+            if (fetchcontainer(ctxt)->eval_ctxt(ctxt, r_value))
+                return;
+            
+            ctxt . Throw();
+            return;
+        }
+        
+        MCVariable *t_var = fetchwholevar(ctxt);
+        if (t_var != nullptr)
+        {
+            if (t_var->eval_ctxt(ctxt, MCSpan<MCNameRef>(), r_value))
+                return;
+            
+            ctxt . Throw();
+            return;
+        }
+    }
+    
     MCContainer t_container;
     if (evalcontainer(ctxt, t_container)
             && t_container.eval_ctxt(ctxt, r_value))
@@ -1241,6 +1399,17 @@ MCVarref *MCVarref::getrootvarref(void)
 
 bool MCVarref::set(MCExecContext& ctxt, MCValueRef p_value, MCVariableSettingStyle p_setting)
 {
+    // As for eval_ctxt, a whole variable or parameter is written directly.
+    if (dimensions == 0)
+    {
+        if (isparam)
+            return fetchcontainer(ctxt)->set(ctxt, p_value, p_setting);
+        
+        MCVariable *t_var = fetchwholevar(ctxt);
+        if (t_var != nullptr)
+            return t_var->set(ctxt, p_value, MCSpan<MCNameRef>(), p_setting);
+    }
+    
 	MCContainer t_container;
     if (!evalcontainer(ctxt, t_container))
 		return false;
@@ -1250,6 +1419,17 @@ bool MCVarref::set(MCExecContext& ctxt, MCValueRef p_value, MCVariableSettingSty
 
 bool MCVarref::give_value(MCExecContext& ctxt, MCExecValue p_value, MCVariableSettingStyle p_setting)
 {
+    // As for eval_ctxt, a whole variable or parameter is written directly.
+    if (dimensions == 0)
+    {
+        if (isparam)
+            return fetchcontainer(ctxt)->give_value(ctxt, p_value, p_setting);
+        
+        MCVariable *t_var = fetchwholevar(ctxt);
+        if (t_var != nullptr)
+            return t_var->give_value(ctxt, p_value, MCSpan<MCNameRef>(), p_setting);
+    }
+    
     MCContainer t_container;
     if (!evalcontainer(ctxt, t_container))
 		return false;

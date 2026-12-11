@@ -20,7 +20,7 @@ set VCXPROJ_LIBGIF=build-win-x86_64\hyperxtalk\thirdparty\libgif\libgif.vcxproj
 set VCXPROJ_LIBJPEG=build-win-x86_64\hyperxtalk\thirdparty\libjpeg\libjpeg.vcxproj
 set VCXPROJ_LIBPNG=build-win-x86_64\hyperxtalk\thirdparty\libpng\libpng.vcxproj
 set VCXPROJ_LIBWEBP=build-win-x86_64\hyperxtalk\thirdparty\libwebp\libwebp.vcxproj
-set VCXPROJ_LIBPCRE=build-win-x86_64\hyperxtalk\thirdparty\libpcre\libpcre.vcxproj
+set VCXPROJ_LIBPCRE2=build-win-x86_64\hyperxtalk\thirdparty\libpcre2\libpcre2.vcxproj
 set VCXPROJ_LIBEXPAT=build-win-x86_64\hyperxtalk\thirdparty\libexpat\libexpat.vcxproj
 set VCXPROJ_LIBSKIA=build-win-x86_64\hyperxtalk\thirdparty\libskia\libskia.vcxproj
 set VCXPROJ_LIBSKIA_OPT_NONE=build-win-x86_64\hyperxtalk\thirdparty\libskia\libskia_opt_none.vcxproj
@@ -774,7 +774,7 @@ echo kernel-development OK.
 echo.
 :: ----------------------------------------------------------
 :: Build graphics/rendering dependency libs (leaf → trunk order):
-::   libgif, libjpeg, libpng, libpcre, libexpat → libskia (+ opts)
+::   libgif, libjpeg, libpng, libpcre2, libexpat → libskia (+ opts)
 ::   → libGraphics → stdscript
 :: These are ProjectReference inputs for development.vcxproj and must
 :: exist in Debug\lib\ before the engine link step.
@@ -799,10 +799,10 @@ echo Building libwebp ... >> "%LOGFILE%"
 "%MSBUILD%" %TOOLSET% %VCXPROJ_LIBWEBP% /p:Configuration=Debug /p:Platform=x64 /p:BuildProjectReferences=false "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /v:minimal /nologo >> "%LOGFILE%" 2>&1
 if %ERRORLEVEL% NEQ 0 ( echo ERROR: libwebp failed. & exit /b 1 )
 
-echo Building libpcre ...
-echo Building libpcre ... >> "%LOGFILE%"
-"%MSBUILD%" %TOOLSET% %VCXPROJ_LIBPCRE% /p:Configuration=Debug /p:Platform=x64 /p:BuildProjectReferences=false "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /v:minimal /nologo >> "%LOGFILE%" 2>&1
-if %ERRORLEVEL% NEQ 0 ( echo ERROR: libpcre failed. & exit /b 1 )
+echo Building libpcre2 ...
+echo Building libpcre2 ... >> "%LOGFILE%"
+"%MSBUILD%" %TOOLSET% %VCXPROJ_LIBPCRE2% /p:Configuration=Debug /p:Platform=x64 /p:BuildProjectReferences=false "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /v:minimal /nologo >> "%LOGFILE%" 2>&1
+if %ERRORLEVEL% NEQ 0 ( echo ERROR: libpcre2 failed. & exit /b 1 )
 
 echo Building libexpat ...
 echo Building libexpat ... >> "%LOGFILE%"
@@ -1233,19 +1233,7 @@ if not exist "%DBG_OUT%\server-community.exe" (
 
 if not exist "%PACKAGED_EXT_DBG%" mkdir "%PACKAGED_EXT_DBG%"
 
-:: Build yyjson native DLL (required by json.lcb for JSON import on Windows)
-echo Building yyjson native DLL...
-set "VCXPROJ_YYJSON=%~dp0build-win-x86_64\hyperxtalk\extensions\libraries\json\yyjson\yyjson-build.vcxproj"
-"%MSBUILD%" %TOOLSET% "%VCXPROJ_YYJSON%" "/p:SolutionDir=%~dp0build-win-x86_64\hyperxtalk\\" /p:Configuration=Debug /p:Platform=x64 /v:minimal /nologo >> "%LOGFILE%" 2>&1
-if %ERRORLEVEL% NEQ 0 (
-    echo WARNING: yyjson build failed -- JSON import extension may not work. See %LOGFILE%
-) else (
-    if not exist "%PACKAGED_EXT_DBG%\com.hyperxtalk.library.json\code\x86_64-win32" mkdir "%PACKAGED_EXT_DBG%\com.hyperxtalk.library.json\code\x86_64-win32"
-    copy /Y "%DBG_OUT%\yyjson.dll" "%PACKAGED_EXT_DBG%\com.hyperxtalk.library.json\code\x86_64-win32\yyjson.dll" >> "%LOGFILE%" 2>&1
-    echo yyjson.dll OK.
-)
-
-"%DBG_OUT%\server-community.exe" "%EXT_UTILS%" buildlcbextensions "%~dp0ide-support\revdocsparser.livecodescript" "%PACKAGED_EXT_DBG%" false "%LC_COMPILE%" "%LCI_DIR%" "" "%~dp0extensions\modules\widget-utils\widget-utils.lcb" "%~dp0extensions\modules\scriptitems\scriptitems.lcb" "%~dp0extensions\libraries\canvas\canvas.lcb" "%~dp0extensions\libraries\iconsvg\iconsvg.lcb" "%~dp0extensions\libraries\json\json.lcb" "%~dp0extensions\libraries\objectrepository\objectrepository.lcb" "%~dp0extensions\libraries\ini\ini.lcb" "%~dp0extensions\libraries\timezone\timezone.lcb" "%~dp0extensions\widgets\svgpath\svgpath.lcb" "%~dp0extensions\widgets\clock\clock.lcb" "%~dp0extensions\widgets\graph\graph.lcb" "%~dp0extensions\widgets\header\header.lcb" "%~dp0extensions\widgets\iconpicker\iconpicker.lcb" "%~dp0extensions\widgets\navbar\navbar.lcb" "%~dp0extensions\widgets\paletteactions\paletteactions.lcb" "%~dp0extensions\widgets\segmented\segmented.lcb" "%~dp0extensions\widgets\switchbutton\switchbutton.lcb" "%~dp0extensions\widgets\treeview\treeview.lcb" "%~dp0extensions\widgets\colorswatch\colorswatch.lcb" "%~dp0extensions\widgets\gradientrampeditor\gradientrampeditor.lcb" "%~dp0extensions\widgets\tile\tile.lcb" "%~dp0extensions\widgets\spinner\spinner.lcb" > "%EXT_LOG_DBG%" 2>&1
+"%DBG_OUT%\server-community.exe" "%EXT_UTILS%" buildlcbextensions "%~dp0ide-support\revdocsparser.livecodescript" "%PACKAGED_EXT_DBG%" false "%LC_COMPILE%" "%LCI_DIR%" "" "%~dp0extensions\modules\widget-utils\widget-utils.lcb" "%~dp0extensions\modules\scriptitems\scriptitems.lcb" "%~dp0extensions\libraries\canvas\canvas.lcb" "%~dp0extensions\libraries\iconsvg\iconsvg.lcb" "%~dp0extensions\libraries\objectrepository\objectrepository.lcb" "%~dp0extensions\libraries\ini\ini.lcb" "%~dp0extensions\libraries\timezone\timezone.lcb" "%~dp0extensions\widgets\svgpath\svgpath.lcb" "%~dp0extensions\widgets\clock\clock.lcb" "%~dp0extensions\widgets\graph\graph.lcb" "%~dp0extensions\widgets\header\header.lcb" "%~dp0extensions\widgets\iconpicker\iconpicker.lcb" "%~dp0extensions\widgets\navbar\navbar.lcb" "%~dp0extensions\widgets\paletteactions\paletteactions.lcb" "%~dp0extensions\widgets\segmented\segmented.lcb" "%~dp0extensions\widgets\switchbutton\switchbutton.lcb" "%~dp0extensions\widgets\treeview\treeview.lcb" "%~dp0extensions\widgets\colorswatch\colorswatch.lcb" "%~dp0extensions\widgets\gradientrampeditor\gradientrampeditor.lcb" "%~dp0extensions\widgets\tile\tile.lcb" "%~dp0extensions\widgets\spinner\spinner.lcb" > "%EXT_LOG_DBG%" 2>&1
 set EXT_DBG_ERR=%ERRORLEVEL%
 type "%EXT_LOG_DBG%"
 type "%EXT_LOG_DBG%" >> "%LOGFILE%"

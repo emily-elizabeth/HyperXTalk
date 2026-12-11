@@ -345,6 +345,7 @@ bool MCScreenDC::device_getdisplays(bool /*p_effective*/, MCDisplay * &r_display
 
     // Get the geometry of each monitor.
     // gdk_monitor_get_geometry() returns logical (application) pixels.
+    bool t_scaled = false;
     for (gint i = 0; i < t_monitor_count; i++)
     {
         GdkRectangle t_rect;
@@ -371,16 +372,28 @@ bool MCScreenDC::device_getdisplays(bool /*p_effective*/, MCDisplay * &r_display
         // MCResPlatformSupportsPixelScaling() returns true.
         t_displays[i].pixel_scale = 1.0;
         t_displays[i].viewport = t_displays[i].workarea = t_mc_rect;
+
+        // The area left free by panels and docks.  GDK gives this in the
+        // same logical pixels as the geometry above.  _NET_WORKAREA and the
+        // strut properties are in device pixels, so reading them directly
+        // (as apply_workarea and apply_partial_struts do) gives no work
+        // area at all on a HiDPI display: at scale 2 the whole screen, in
+        // device pixels, covers the logical viewport and nothing is cut.
+        GdkRectangle t_work;
+        gdk_monitor_get_workarea(t_monitor, &t_work);
+        if (t_work.width > 0 && t_work.height > 0)
+            t_displays[i].workarea = MCU_intersect_rect(MCRectangleMake(t_work.x, t_work.y, t_work.width, t_work.height), t_mc_rect);
+
+        if (gdk_monitor_get_scale_factor(t_monitor) != 1)
+            t_scaled = true;
     }
     
-    if (t_monitor_count == 1)
-    {
-        apply_workarea(t_displays, t_monitor_count) || apply_partial_struts(t_displays, t_monitor_count);
-    }
-    else
-    {
+    // With several monitors GDK only knows the work area of each when the
+    // window manager publishes it (_GTK_WORKAREAS); otherwise the struts
+    // still say more.  They can only be used where device and logical
+    // pixels are the same.
+    if (t_monitor_count > 1 && !t_scaled)
         apply_partial_struts(t_displays, t_monitor_count);
-    }
     
     // All done
     r_displays = t_displays;

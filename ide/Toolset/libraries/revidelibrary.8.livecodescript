@@ -42,6 +42,21 @@ end extensionFinalize
 # Internal functions
 #############
 
+# The script library whose stack is the behaviour of a splitter. A bar that
+# was given the behaviour from a copy of the library under its own name
+# ("hxtSplitter") is recognised too.
+constant kSplitterLibrary = "com.hyperxtalk.library.splitter"
+constant kSplitterLibraryNames = "com.hyperxtalk.library.splitter,hxtSplitter"
+# What the inspector shows for a side of a splitter that has no control.
+constant kSplitterNoControl = "none"
+
+# The script library that makes date fields and calendars and is their
+# behaviour. Controls made by a copy of the library under its own name
+# ("hxtDatePicker") are recognised too.
+constant kDatePickerLibrary = "com.hyperxtalk.library.datepicker"
+constant kDatePickerLibraryNames = "com.hyperxtalk.library.datepicker,hxtDatePicker"
+constant kDatePickerWeekdays = "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"
+
 # Reads in all the tool data
 local sToolDefinition
 private on __toolDefinitionsRead
@@ -317,6 +332,12 @@ private on  __setPropertyDataOfObjectFromFile pObjectType, pFile, pPropInfoA
       # Allow 'display title' of classic controls to be specified in property definition file
       if tLineDataA["name"] is "title" and not tDataStart then
          put tLineDataA["label"] into sClassicObjectProperties[pObjectType]["title"]
+         next repeat
+      end if
+      # A classic control can be drawn in the Tools palette by an SVG path,
+      # as a widget is, instead of by an image for each theme.
+      if tLineDataA["name"] is "svgicon" and not tDataStart then
+         put tLineDataA["label"] into sClassicObjectProperties[pObjectType]["svgicon"]
          next repeat
       end if
       
@@ -708,6 +729,12 @@ Description:
 on the values of the object's properties.
    **/
 function ideObjectTypeFromObject pObjectID
+   if __objectIsSplitter(pObjectID) then
+      return "com.livecode.interface.classic.Splitter"
+   end if
+   if __datePickerType(pObjectID) is not empty then
+      return __datePickerType(pObjectID)
+   end if
    switch word 1 of the name of pObjectID
       case "stack"
          if word 4 of pObjectID is "stack" then
@@ -1358,6 +1385,9 @@ on revIDEInitialiseIDELibrary
    ## Initialise property library
    revIDEPropertyLibraryInitialise
    
+   ## Apply the IDE theme preference
+   revIDEApplyThemePreference
+   
    ideSubscribe "ideExtensionsChanged"
    ideSubscribe "ideDesktopChanged"
 end revIDEInitialiseIDELibrary
@@ -1880,7 +1910,7 @@ function revIDEClassicControls
    local tReturnData
    repeat for each key tIndex in sClassicObjectProperties
       if tIndex is "com.livecode.interface.classic.widget" then next repeat
-      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid" then
+      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter,date field,calendar" then
          put sClassicObjectProperties[tIndex] into tReturnData[tIndex]
       end if
    end repeat
@@ -2351,6 +2381,529 @@ command revIDEApplyAppearancePreference
    end try
 end revIDEApplyAppearancePreference
 
+/**
+The folders searched for scheme files
+
+Description:
+Returns the folders that hold "<name>.scheme" files, one per line: the user's
+Schemes folder first, then the schemes bundled with the IDE. The same files
+serve the script editor and the IDE theme.
+**/
+function revIDESchemeFolders
+   return revEnvironmentUserColorSchemesPath() & return & \
+         revIDESpecialFolderPath("Toolset") & "/resources/supporting_files/schemes"
+end revIDESchemeFolders
+
+/**
+The path of a scheme file
+
+pName (String): The name of the scheme, without the ".scheme" extension
+Returns (String): The path of the file, or empty if there is no such scheme
+**/
+function revIDESchemeFile pName
+   local tFolder
+   if pName is empty or pName contains slash then return empty
+   repeat for each line tFolder in revIDESchemeFolders()
+      if there is a file (tFolder & slash & pName & ".scheme") then
+         return tFolder & slash & pName & ".scheme"
+      end if
+   end repeat
+   return empty
+end revIDESchemeFile
+
+/**
+The names of the schemes suitable for an appearance
+
+pAppearance (String): "light" or "dark", or empty for every scheme
+Returns (String): The scheme names, one per line, sorted
+
+Description:
+A scheme declares its appearance with an "editor appearance light|dark" line.
+A scheme with no such line is listed for both appearances.
+**/
+function revIDESchemeNames pAppearance
+   local tFolder, tFile, tName, tNames, tText, tLine, tDeclared
+   repeat for each line tFolder in revIDESchemeFolders()
+      if there is no folder tFolder then next repeat
+      repeat for each line tFile in files(tFolder)
+         if not (tFile ends with ".scheme") then next repeat
+         put char 1 to -8 of tFile into tName
+         if tName is empty or tNames[tName] then next repeat
+         if pAppearance is not empty then
+            put empty into tDeclared
+            put URL ("file:" & tFolder & slash & tFile) into tText
+            repeat for each line tLine in tText
+               if word 1 of tLine is "editor" and word 2 of tLine is "appearance" then
+                  put word 3 of tLine into tDeclared
+                  exit repeat
+               end if
+            end repeat
+            if tDeclared is among the items of "light,dark" and tDeclared is not pAppearance then
+               next repeat
+            end if
+         end if
+         put true into tNames[tName]
+      end repeat
+   end repeat
+   put the keys of tNames into tNames
+   sort lines of tNames
+   return tNames
+end revIDESchemeNames
+
+/**
+The interface colours of a scheme
+
+pName (String): The name of the scheme
+Returns (Array): The colours, keyed as the lightTheme and darkTheme properties
+expect them, or empty if the scheme is "default", is missing or has no usable
+colours
+
+Description:
+A scheme sets an interface colour with a line of the form
+
+    interface <key> <red,green,blue>
+
+where <key> is one of foregroundColor, backgroundColor, hiliteColor,
+borderColor, topColor, bottomColor, shadowColor, focusColor, fieldColor,
+hiliteTextColor and linkColor. The script editor ignores these lines.
+
+Colours the scheme does not set are taken from its script editor colours where
+there is a natural match: backgroundColor from the gutter background,
+fieldColor from the editor background, foregroundColor from the identifier
+colour, hiliteColor from the selection and borderColor from the folding
+column. An editor's selection is usually too faint to serve as a highlight
+elsewhere, so where it or the folding column would not stand out from the
+background, the keyword colour or the gutter's text colour is used instead.
+**/
+function revIDESchemeInterfaceTheme pName
+   local tFile
+   if pName is empty or pName is "default" then return empty
+   put revIDESchemeFile(pName) into tFile
+   if tFile is empty then return empty
+   return revIDESchemeInterfaceThemeFromText(URL ("file:" & tFile))
+end revIDESchemeInterfaceTheme
+
+/**
+The keys of the interface colours a scheme can set
+
+Returns (String): The keys, comma-delimited, in the order the theme editor
+shows them
+**/
+function revIDESchemeInterfaceKeys
+   return "foregroundColor,backgroundColor,fieldColor,hiliteColor,hiliteTextColor,borderColor," & \
+         "linkColor,topColor,bottomColor,shadowColor,focusColor"
+end revIDESchemeInterfaceKeys
+
+/**
+The interface colours a scheme sets explicitly
+
+pText (String): The text of a scheme file
+Returns (Array): The colours of its "interface <key> <color>" lines, keyed by
+<key>, without any derived colours
+**/
+function revIDESchemeExplicitInterfaceColors pText
+   local tLine, tKey, tColor, tColors
+   replace CRLF with LF in pText
+   replace numToCodepoint(13) with LF in pText
+   repeat for each line tLine in pText
+      if word 1 of tLine is not "interface" then next repeat
+      put word 3 of tLine into tColor
+      if not __schemeColorIsValid(tColor) then next repeat
+      repeat for each item tKey in revIDESchemeInterfaceKeys()
+         if tKey is word 2 of tLine then
+            put tColor into tColors[tKey]
+            exit repeat
+         end if
+      end repeat
+   end repeat
+   return tColors
+end revIDESchemeExplicitInterfaceColors
+
+/**
+The interface colours of a scheme, given its text
+
+pText (String): The text of a scheme file
+Returns (Array): The colours, keyed as the lightTheme and darkTheme properties
+expect them: those the scheme sets, and those derived from its script editor
+colours (see revIDESchemeInterfaceTheme)
+**/
+function revIDESchemeInterfaceThemeFromText pText
+   local tText, tLine, tTheme, tEditor, tIdentifier, tAccent
+   put pText into tText
+   replace CRLF with LF in tText
+   replace numToCodepoint(13) with LF in tText
+   put revIDESchemeExplicitInterfaceColors(tText) into tTheme
+   
+   repeat for each line tLine in tText
+      switch word 1 of tLine
+         case "editor"
+            put word 3 of tLine into tEditor[toLower(word 2 of tLine)]
+            break
+         case "class"
+            if word 2 of tLine is "identifier" then put word 4 of tLine into tIdentifier
+            if word 2 of tLine is "keyword" then put word 4 of tLine into tAccent
+            break
+      end switch
+   end repeat
+   
+   __schemeDerive tTheme, "backgroundColor", tEditor["gutterbackground"], tEditor["background"]
+   __schemeDerive tTheme, "fieldColor", tEditor["background"]
+   __schemeDerive tTheme, "foregroundColor", tIdentifier
+   
+   # A script editor's selection and folding column are often the same colour
+   # as its gutter, which would leave highlights and borders invisible against
+   # the window. Such a colour is passed over for one that stands out.
+   local tAgainst
+   put tTheme["backgroundColor"] & return & tTheme["fieldColor"] into tAgainst
+   __schemeDeriveDistinct tTheme, "hiliteColor", tAgainst, 2, \
+         tEditor["selection"] & return & tAccent & return & tEditor["findhighlight"] & return & tIdentifier
+   __schemeDeriveDistinct tTheme, "borderColor", tAgainst, 1.3, \
+         tEditor["foldingbackground"] & return & tEditor["gutterforeground"] & return & \
+         tEditor["foldingforeground"] & return & tIdentifier
+   return tTheme
+end revIDESchemeInterfaceThemeFromText
+
+/**
+Opens the theme editor
+
+pScheme (String): The name of the scheme to edit; if empty or "Default", the
+editor shows the scheme it last showed, or the first it lists
+pAppearance (String): "light" or "dark" to list only the schemes for that
+appearance, as the menu the editor was opened from does; empty to leave the
+list as it is
+**/
+command revIDEOpenThemeEditor pScheme, pAppearance
+   if pScheme is among the items of "Default,None,Custom" then put empty into pScheme
+   go stack "revThemeEditor" as modeless
+   dispatch "themeEditorShow" to stack "revThemeEditor" with pScheme, pAppearance
+end revIDEOpenThemeEditor
+
+private function __schemeColorIsValid pColor
+   local tPart
+   if the number of items of pColor is not 3 then return false
+   repeat for each item tPart in pColor
+      if tPart is not an integer or tPart < 0 or tPart > 255 then return false
+   end repeat
+   return true
+end __schemeColorIsValid
+
+private command __schemeDerive @xTheme, pKey, pFirst, pSecond
+   if xTheme[pKey] is not empty then exit __schemeDerive
+   if __schemeColorIsValid(pFirst) then
+      put pFirst into xTheme[pKey]
+   else if __schemeColorIsValid(pSecond) then
+      put pSecond into xTheme[pKey]
+   end if
+end __schemeDerive
+
+# The first of the candidate colours, one per line, that is valid and has a
+# contrast ratio of at least pMinimum with every colour in pAgainst becomes
+# xTheme[pKey], unless it is set.
+private command __schemeDeriveDistinct @xTheme, pKey, pAgainst, pMinimum, pCandidates
+   local tCandidate, tOther, tDistinct
+   if xTheme[pKey] is not empty then exit __schemeDeriveDistinct
+   repeat for each line tCandidate in pCandidates
+      if not __schemeColorIsValid(tCandidate) then next repeat
+      put true into tDistinct
+      repeat for each line tOther in pAgainst
+         if __schemeColorIsValid(tOther) and __schemeContrast(tCandidate, tOther) < pMinimum then
+            put false into tDistinct
+            exit repeat
+         end if
+      end repeat
+      if tDistinct then
+         put tCandidate into xTheme[pKey]
+         exit __schemeDeriveDistinct
+      end if
+   end repeat
+end __schemeDeriveDistinct
+
+# The relative luminance of a colour, from 0 (black) to 1 (white).
+private function __schemeLuminance pColor
+   local tChannel, tValue, tTotal, tIndex
+   put 0 into tTotal
+   put 0 into tIndex
+   repeat for each item tChannel in pColor
+      add 1 to tIndex
+      put tChannel / 255 into tValue
+      if tValue <= 0.03928 then
+         put tValue / 12.92 into tValue
+      else
+         put ((tValue + 0.055) / 1.055) ^ 2.4 into tValue
+      end if
+      add tValue * item tIndex of "0.2126,0.7152,0.0722" to tTotal
+   end repeat
+   return tTotal
+end __schemeLuminance
+
+# The contrast ratio of two colours, from 1 (the same) to 21 (black on white).
+private function __schemeContrast pFirst, pSecond
+   local tFirst, tSecond
+   put __schemeLuminance(pFirst) into tFirst
+   put __schemeLuminance(pSecond) into tSecond
+   return (max(tFirst, tSecond) + 0.05) / (min(tFirst, tSecond) + 0.05)
+end __schemeContrast
+
+/**
+Makes a colour stand out from the colour it is drawn on
+
+pColor (String): The colour to adjust, as "red,green,blue"
+pAgainst (String): The colour it is drawn on, as "red,green,blue"
+pMinimum (Number): The contrast ratio the two must have, from 1 to 21
+Returns (String): pColor if it already has that contrast with pAgainst (or if
+either is not a "red,green,blue" colour); otherwise pColor moved towards white
+on a dark pAgainst, or towards black on a light one, just far enough to have it
+**/
+function revIDEColorWithContrast pColor, pAgainst, pMinimum
+   if not (__schemeColorIsValid(pColor) and __schemeColorIsValid(pAgainst)) then return pColor
+   if __schemeContrast(pColor, pAgainst) >= pMinimum then return pColor
+   
+   # The colour keeps to its own side of pAgainst, unless that side has no
+   # colour with enough contrast and the other has.
+   local tTarget, tOther, tStep, tChannel, tColor, tIndex
+   if __schemeLuminance(pColor) >= __schemeLuminance(pAgainst) then
+      put "255,255,255" into tTarget
+      put "0,0,0" into tOther
+   else
+      put "0,0,0" into tTarget
+      put "255,255,255" into tOther
+   end if
+   if __schemeContrast(tTarget, pAgainst) < pMinimum \
+         and __schemeContrast(tOther, pAgainst) > __schemeContrast(tTarget, pAgainst) then
+      put tOther into tTarget
+   end if
+   
+   repeat with tStep = 1 to 20
+      put empty into tColor
+      put 0 into tIndex
+      repeat for each item tChannel in pColor
+         add 1 to tIndex
+         put round(tChannel + (item tIndex of tTarget - tChannel) * tStep / 20) into item tIndex of tColor
+      end repeat
+      if __schemeContrast(tColor, pAgainst) >= pMinimum then exit repeat
+   end repeat
+   return tColor
+end revIDEColorWithContrast
+
+/**
+The choices offered for a stack's theme in the property inspector
+
+pSlot (String): "light" or "dark"
+Returns (String): "Default", the schemes for that appearance and "Custom", one per line
+**/
+function revIDEStackThemeOptions pSlot
+   return "Default" & return & revIDESchemeNames(pSlot) & return & "Custom" & return & "Edit themes…"
+end revIDEStackThemeOptions
+
+private function __stackThemesMatch pLeft, pRight
+   local tKey
+   if the number of lines of the keys of pLeft is not the number of lines of the keys of pRight then return false
+   repeat for each key tKey in pLeft
+      if pLeft[tKey] is not pRight[tKey] then return false
+   end repeat
+   return true
+end __stackThemesMatch
+
+/**
+The scheme a stack's theme was taken from
+
+pObject (String): The long id of a stack
+pProperty (String): "lightTheme" or "darkTheme"
+Returns (String): "Default" if the stack has no theme for that appearance, the
+name of the scheme it was set from, or "Custom" if its colours match no
+remembered scheme
+
+Description:
+A stack stores its theme's colours, not the name of a scheme, so that it needs
+no scheme file when it runs. The property inspector remembers the scheme name
+in the stack's cREVGeneral custom property set for display only.
+**/
+function revIDEGetStackThemeProperty pObject, pProperty
+   local tTheme, tName, tError
+   try
+      do "put the" && pProperty && "of pObject into tTheme"
+   catch tError
+      return "Default"
+   end try
+   if tTheme is not an array then return "Default"
+   put the cREVGeneral[pProperty & "Scheme"] of pObject into tName
+   if tName is not empty and __stackThemesMatch(tTheme, revIDESchemeInterfaceTheme(tName)) then
+      return tName
+   end if
+   return "Custom"
+end revIDEGetStackThemeProperty
+
+/**
+Sets a stack's theme from a scheme
+
+pObject (String): The long id of a stack
+pProperty (String): "lightTheme" or "darkTheme"
+pValue (String): "Default" to remove the theme, leaving the system colours, or the name of a scheme
+**/
+command revIDESetStackThemeProperty pObject, pProperty, pValue
+   local tTheme
+   if pValue is "Edit themes…" then
+      # not a choice of theme: open the editor on the stack's present scheme
+      local tAppearance
+      if pProperty is "darkTheme" then
+         put "dark" into tAppearance
+      else
+         put "light" into tAppearance
+      end if
+      send "revIDEOpenThemeEditor" && quote & revIDEGetStackThemeProperty(pObject, pProperty) & quote & comma & quote & tAppearance & quote to me in 0 milliseconds
+      exit revIDESetStackThemeProperty
+   end if
+   if pValue is "Custom" then exit revIDESetStackThemeProperty
+   if pValue is "Default" or pValue is "None" then
+      put empty into pValue
+   else
+      put revIDESchemeInterfaceTheme(pValue) into tTheme
+      if tTheme is not an array then
+         exit revIDESetStackThemeProperty
+      end if
+   end if
+   do "set the" && pProperty && "of pObject to tTheme"
+   set the cREVGeneral[pProperty & "Scheme"] of pObject to pValue
+end revIDESetStackThemeProperty
+
+# The IDE's themes, as applied by revIDEApplyThemePreference: sIDEThemes["light"]
+# and sIDEThemes["dark"] are each an array of interface colours, or empty.
+local sIDEThemes
+
+# A colour pPercent of the way from pFrom to pTo.
+private function __ideThemeMix pFrom, pTo, pPercent
+   local tIndex, tMixed
+   repeat with tIndex = 1 to 3
+      put round(item tIndex of pFrom + (item tIndex of pTo - item tIndex of pFrom) * pPercent / 100) into item tIndex of tMixed
+   end repeat
+   return tMixed
+end __ideThemeMix
+
+# The IDE theme's colour for one of revIDEColor's tags, or empty if there is
+# no IDE theme for the current appearance or the theme has nothing for the tag.
+private function __ideThemeColor pTag
+   local tTheme, tText, tBack, tField, tHilite
+   put sIDEThemes[the systemAppearance] into tTheme
+   if tTheme is not an array then return empty
+   put tTheme["foregroundColor"] into tText
+   put tTheme["backgroundColor"] into tBack
+   put tTheme["fieldColor"] into tField
+   put tTheme["hiliteColor"] into tHilite
+   if tField is empty then put tBack into tField
+   if tText is empty or tBack is empty then return empty
+   
+   switch pTag
+      case "text_1"
+         return tText
+      case "text_2"
+         return __ideThemeMix(tText, tBack, 40)
+      case "palette_background"
+         return tBack
+      case "dataView_rowColor"
+         return tField
+      case "dataView_rowAlternateColor"
+         return __ideThemeMix(tField, tText, 6)
+      case "dataView_disclosureIconColor"
+         return __ideThemeMix(tText, tBack, 30)
+      case "dataView_hiliteColor"
+      case "dataView_alternateHiliteColor"
+      case "dataView_scriptBackgroundColor"
+         return tHilite
+      case "text_3"
+      case "dataView_TextHiliteColor"
+      case "dataView_disclosureIconHiliteColor"
+         # text_3 is text drawn on the highlight colour (the Project Browser's
+         # script line badges), so it is chosen the same way.
+         if tHilite is empty then return empty
+         if __schemeLuminance(tHilite) <= 0.30 then return "255,255,255"
+         return "0,0,0"
+      case "dataView_badgeTextHiliteColor"
+         # Badge text on a selected row, where the badge is filled with
+         # dataView_TextHiliteColor: the opposite of that colour.
+         if tHilite is empty then return empty
+         if __schemeLuminance(tHilite) <= 0.30 then return "0,0,0"
+         return "255,255,255"
+      case "propertyInspector_multiValueBackground"
+         if tHilite is empty then return empty
+         return __ideThemeMix(tField, tHilite, 30)
+   end switch
+   return empty
+end __ideThemeColor
+
+/**
+The window or text colour an IDE window should use
+
+pWhich (String): "window" or "text"
+Returns (String): The IDE theme's background or text colour if an IDE theme is
+chosen for the current appearance, otherwise the system's window or text colour
+
+Description:
+IDE windows that set their own colours use this in place of the
+systemWindowColor and the systemTextColor, so that they follow the IDE theme.
+**/
+function revIDEWindowColor pWhich
+   local tTheme, tColor
+   put sIDEThemes[the systemAppearance] into tTheme
+   if pWhich is "text" then
+      put tTheme["foregroundColor"] into tColor
+      if tColor is empty then
+         put the systemTextColor into tColor
+      end if
+   else
+      put tTheme["backgroundColor"] into tColor
+      if tColor is empty then
+         put the systemWindowColor into tColor
+      end if
+   end if
+   return tColor
+end revIDEWindowColor
+
+# The IDE's palettes set some colours themselves, from revIDEColor, when the
+# appearance changes. Send them the same message so they pick up a new theme.
+private command __ideThemeRefreshPalettes
+   local tStack, tTheme, tBack, tText, tError
+   put sIDEThemes[the systemAppearance] into tTheme
+   put tTheme["backgroundColor"] into tBack
+   put tTheme["foregroundColor"] into tText
+   if tBack is empty then put the systemWindowColor into tBack
+   if tText is empty then put the systemTextColor into tText
+   repeat for each line tStack in the openStacks
+      try
+         if revIDEStackIsIDEStack(the long id of stack tStack) then
+            dispatch "systemAppearanceChanged" to this card of stack tStack \
+                  with the systemAppearance, tBack, tText
+         end if
+      catch tError
+      end try
+   end repeat
+end __ideThemeRefreshPalettes
+
+/**
+Applies the IDE's theme preferences to the engine
+
+Description:
+Reads the "cIDEThemeLight" and "cIDEThemeDark" preferences, each the name of a
+scheme or "default", and sets the engine's lightTheme and darkTheme from them.
+These themes colour the IDE's own windows only; a stack's theme is stored with
+the stack. "default" leaves the IDE with the system colours. The properties are
+set through "do" so this library still runs on engines that do not have them.
+**/
+command revIDEApplyThemePreference
+   local tLight, tDark, tError
+   put revIDESchemeInterfaceTheme(revIDEGetPreference("cIDEThemeLight")) into tLight
+   put revIDESchemeInterfaceTheme(revIDEGetPreference("cIDEThemeDark")) into tDark
+   try
+      do "set the lightTheme to tLight"
+      do "set the darkTheme to tDark"
+   catch tError
+      -- engine without the theme properties
+      exit revIDEApplyThemePreference
+   end try
+   put tLight into sIDEThemes["light"]
+   put tDark into sIDEThemes["dark"]
+   __ideThemeRefreshPalettes
+end revIDEApplyThemePreference
+
 function revIDEGetPreference pPreferenceName
    local tValue
    
@@ -2520,6 +3073,12 @@ function revIDEColor pTag
       return revEnvironmentEditionProperty("color")
    end if
 
+   # An IDE theme, when one is chosen for the current appearance, supplies
+   # the palette colours in place of the built-in ones below.
+   local tThemed
+   put __ideThemeColor(pTag) into tThemed
+   if tThemed is not empty then return tThemed
+
    // HXT dark mode: return dark-appropriate values for the IDE palette
    // colors when the OS is in dark appearance. Light-mode path below is
    // left byte-identical to the pre-dark-mode behavior.
@@ -2532,7 +3091,10 @@ function revIDEColor pTag
             return "160,160,160"
             break
          case "text_3"
-            return "120,120,120"
+            // text_3 is text drawn on dataView_hiliteColor (the Project
+            // Browser's script line badges), as in light mode; a mid grey
+            // was unreadable on the highlight blue.
+            return "255,255,255"
             break
          case "dataView_rowColor"
             return "36,36,38"
@@ -2595,6 +3157,11 @@ function revIDEColor pTag
          break
       case "dataView_TextHiliteColor"
          return "255,255,255"
+         break
+      case "dataView_badgeTextHiliteColor"
+         // Badge text on a selected row, where the badge is filled with
+         // dataView_TextHiliteColor (white in light and dark alike).
+         return "0,0,0"
          break
       case "dataView_scriptBackgroundColor"
          return "34,154,206"
@@ -3406,9 +3973,34 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
          
          if tObjectType is empty then return __revIDEError("Invalid classic control type ID: " && pTarget)
          
-         # A classic control
-         do "create" && tObjectType
-         put the long ID of the last control into tCreatedControlID
+         # A splitter is a graphic, given the splitter behaviour below.
+         if tObjectType is "splitter" then
+            put "graphic" into tObjectType
+         end if
+         
+         if tObjectType is among the items of "date field,calendar" then
+            # A date field or calendar is a group that the date picker
+            # library makes, and is the behaviour of.
+            if there is not a stack kDatePickerLibrary then
+               return __revIDEError("The Date Picker library is not loaded")
+            end if
+            # The library is told where: a dispatched handler has the
+            # library's own stack as its default stack.
+            local tDatePickerOwner
+            put the long id of this card into tDatePickerOwner
+            unlock messages
+            if tObjectType is "date field" then
+               dispatch "hxtCreateDateField" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
+            else
+               dispatch "hxtCreateCalendar" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
+            end if
+            put the result into tCreatedControlID
+            lock messages
+         else
+            # A classic control
+            do "create" && tObjectType
+            put the long ID of the last control into tCreatedControlID
+         end if
       end if
       
       put sClassicObjectProperties[pObjectTypeID]["properties"] into tObjPropsA
@@ -3447,6 +4039,11 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
    end if
    
    __setPropertiesToDefaults tCreatedControlID, tObjPropsA
+   
+   if pObjectTypeID is "com.livecode.interface.classic.Splitter" \
+         and there is a stack kSplitterLibrary then
+      set the behavior of tCreatedControlID to the long id of stack kSplitterLibrary
+   end if
    
    ## Set the size of the object to the size set in the Preferences
    __setSizeToPreference tCreatedControlID, pObjectTypeID
@@ -5914,6 +6511,388 @@ on revIDEDataGridAction pObj, pProperty
 end revIDEDataGridAction
 
 local sFirstRowHeaders
+################################################################################
+# Splitter
+################################################################################
+
+private function __objectIsSplitter pObjectID
+   local tBehavior, tIsSplitter
+   if word 1 of the name of pObjectID is among the items of "stack,card" then
+      return false
+   end if
+   put false into tIsSplitter
+   try
+      put the behavior of pObjectID into tBehavior
+      if tBehavior is not empty then
+         put the short name of tBehavior is among the items of kSplitterLibraryNames into tIsSplitter
+      end if
+   end try
+   return tIsSplitter
+end __objectIsSplitter
+
+/**
+The getter the property inspector uses for the properties of a splitter.
+The two controls it sits between are shown by name, as they would be typed.
+*/
+function revIDEGetSplitterProperty pObject, pProperty
+   local tValue
+   switch pProperty
+      case "splitFirst"
+         put __splitterControlName(pObject, the splitFirst of pObject) into tValue
+         break
+      case "splitSecond"
+         put __splitterControlName(pObject, the splitSecond of pObject) into tValue
+         break
+      case "splitOrientation"
+         put the splitOrientation of pObject into tValue
+         break
+      case "splitPosition"
+         put the splitPosition of pObject into tValue
+         break
+      case "splitMinFirst"
+         put the splitMinFirst of pObject into tValue
+         break
+      case "splitMinSecond"
+         put the splitMinSecond of pObject into tValue
+         break
+      case "splitGapFirst"
+         put the splitGapFirst of pObject into tValue
+         break
+      case "splitGapSecond"
+         put the splitGapSecond of pObject into tValue
+         break
+      case "splitKeep"
+         put the splitKeep of pObject into tValue
+         break
+      case "splitShrink"
+         put the splitShrink of pObject into tValue
+         break
+      case "splitCollapsible"
+         put the splitCollapsible of pObject into tValue
+         break
+      case "splitCollapsed"
+         put the splitCollapsed of pObject into tValue
+         break
+   end switch
+   return tValue
+end revIDEGetSplitterProperty
+
+/**
+The setter the property inspector uses for the properties of a splitter.
+A control is named as it would be in a script, for example
+
+   field "Sidebar"
+
+and is looked for on the splitter's own card. A value the splitter does not
+accept is reported and leaves the property as it was.
+*/
+on revIDESetSplitterProperty pObject, pProperty, pValue
+   local tError
+   try
+      switch pProperty
+         case "splitFirst"
+         case "splitSecond"
+            __splitterSetControl pObject, pProperty, __splitterControl(pObject, pValue)
+            break
+         case "splitOrientation"
+            set the splitOrientation of pObject to pValue
+            break
+         case "splitPosition"
+            set the splitPosition of pObject to pValue
+            break
+         case "splitMinFirst"
+            set the splitMinFirst of pObject to pValue
+            break
+         case "splitMinSecond"
+            set the splitMinSecond of pObject to pValue
+            break
+         case "splitGapFirst"
+            set the splitGapFirst of pObject to pValue
+            break
+         case "splitGapSecond"
+            set the splitGapSecond of pObject to pValue
+            break
+         case "splitKeep"
+            set the splitKeep of pObject to pValue
+            break
+         case "splitShrink"
+            set the splitShrink of pObject to pValue
+            break
+         case "splitCollapsible"
+            set the splitCollapsible of pObject to pValue
+            break
+         case "splitCollapsed"
+            set the splitCollapsed of pObject to pValue
+            break
+      end switch
+   catch tError
+      # The splitter's own errors read "hxtSplitter: ..."; anything else is
+      # an engine error, which would mean nothing to the user.
+      if tError begins with "hxtSplitter:" then
+         delete word 1 of tError
+      else
+         put "that value cannot be used here" into tError
+      end if
+      answer error "Splitter:" && tError
+   end try
+end revIDESetSplitterProperty
+
+# Gives a splitter one of its two controls without moving anything: the
+# space the control was drawn with becomes the gap on that side. A control
+# that overlaps the bar, or lies on the wrong side of it, is brought up to
+# the bar with the gap that side already has.
+private command __splitterSetControl pSplitter, pProperty, pControl
+   local tAxis, tBar, tRect, tGap
+   if pControl is not empty then
+      if the splitOrientation of pSplitter is "vertical" then
+         put 1 into tAxis
+      else
+         put 2 into tAxis
+      end if
+      put the rect of pSplitter into tBar
+      if __objectIsSplitter(pControl) then
+         put the splitRect of pControl into tRect
+      else
+         put the rect of pControl into tRect
+      end if
+      if pProperty is "splitFirst" then
+         put item tAxis of tBar - item (tAxis + 2) of tRect into tGap
+      else
+         put item tAxis of tRect - item (tAxis + 2) of tBar into tGap
+      end if
+   end if
+   
+   if pProperty is "splitFirst" then
+      # Cleared first, so that changing the gap moves nothing.
+      set the splitFirst of pSplitter to empty
+      if tGap is not empty and tGap >= 0 then
+         set the splitGapFirst of pSplitter to tGap
+      end if
+      set the splitFirst of pSplitter to pControl
+   else
+      set the splitSecond of pSplitter to empty
+      if tGap is not empty and tGap >= 0 then
+         set the splitGapSecond of pSplitter to tGap
+      end if
+      set the splitSecond of pSplitter to pControl
+   end if
+end __splitterSetControl
+
+# How a control is shown in the inspector: by its name alone, for example
+#    Sidebar
+# or by id (field id 1005) when another control on the card has that name.
+private function __splitterControlName pSplitter, pControl
+   local tName, tFound, tError
+   if pControl is empty then
+      return kSplitterNoControl
+   end if
+   put the short name of pControl into tName
+   try
+      put __splitterControl(pSplitter, tName) into tFound
+   catch tError
+      put empty into tFound
+   end try
+   if tFound is not empty and the id of tFound is the id of pControl then
+      return tName
+   end if
+   return word 1 of the name of pControl && "id" && the id of pControl
+end __splitterControlName
+
+# The long id of the card a control is on.
+private function __splitterCard pControl
+   local tCard, tOffset
+   put the long id of pControl into tCard
+   put offset(" of card id ", tCard) into tOffset
+   if tOffset is 0 then
+      return empty
+   end if
+   delete char 1 to tOffset + 3 of tCard
+   return tCard
+end __splitterCard
+
+# The long id of the control pName refers to on the card pSplitter is on:
+# a name alone (Sidebar), or a reference as it would be written in a script
+# (field "Sidebar", field id 1005). Throws, in the splitter's own way, if
+# there is no such control.
+private function __splitterControl pSplitter, pName
+   local tCard, tWasDefault, tControl, tError
+   if pName is empty or pName is kSplitterNoControl then
+      return empty
+   end if
+   # A control beside the splitter (in the same group, if it is in one)
+   # comes before one of the same name elsewhere on the card.
+   local tOwner
+   put the long owner of pSplitter into tOwner
+   if word 1 of tOwner is "group" and there is a control pName of tOwner then
+      return the long id of control pName of tOwner
+   end if
+   put __splitterCard(pSplitter) into tCard
+   if tCard is not empty and there is a control pName of tCard then
+      return the long id of control pName of tCard
+   end if
+   
+   put the defaultStack into tWasDefault
+   set the defaultStack to revIDEStackOfObject(pSplitter)
+   try
+      put the long id of pName into tControl
+   catch tError
+      put empty into tControl
+   end try
+   set the defaultStack to tWasDefault
+   if tControl is empty or word 1 of tControl is among the items of "stack,card" then
+      throw "hxtSplitter: there is no control" && pName && "on this card"
+   end if
+   return tControl
+end __splitterControl
+
+/**
+The controls offered by the pop-up beside a splitter's First control and
+Second control in the property inspector: every control on the selected
+splitter's card, other than the splitter itself and the controls inside
+groups, after "none".
+
+Returns: A list of controls, one per line, as revIDESetSplitterProperty
+accepts them.
+*/
+function revIDESplitterControlOptions
+   local tSplitter, tCard, tControl, tList
+   put line 1 of the selectedObjects into tSplitter
+   if tSplitter is empty or not __objectIsSplitter(tSplitter) then
+      return empty
+   end if
+   put __splitterCard(tSplitter) into tCard
+   if tCard is empty then
+      return empty
+   end if
+   # The controls beside the splitter: those on the card itself or, for a
+   # splitter inside a group, the others in that group.
+   local tOwner
+   put the long owner of tSplitter into tOwner
+   put kSplitterNoControl into tList
+   repeat with tIndex = 1 to the number of controls of tCard
+      put the long id of control tIndex of tCard into tControl
+      if the id of tControl is the id of tSplitter then next repeat
+      if the long owner of tControl is not tOwner then next repeat
+      put return & __splitterControlName(tSplitter, tControl) after tList
+   end repeat
+   return tList
+end revIDESplitterControlOptions
+
+################################################################################
+# Date field and calendar
+################################################################################
+
+# The object type of a date field or calendar; empty for anything else.
+private function __datePickerType pObjectID
+   local tBehavior, tKind
+   if word 1 of the name of pObjectID is not "group" then
+      return empty
+   end if
+   try
+      put the behavior of pObjectID into tBehavior
+      if tBehavior is not empty then
+         if the short name of tBehavior is among the items of kDatePickerLibraryNames then
+            put the cHxtKind of pObjectID into tKind
+         end if
+      end if
+   end try
+   switch tKind
+      case "field"
+         return "com.livecode.interface.classic.DateField"
+      case "calendar"
+         return "com.livecode.interface.classic.Calendar"
+   end switch
+   return empty
+end __datePickerType
+
+/**
+The getter the property inspector uses for the properties of a date field
+or calendar. The first day of the week is shown by name.
+*/
+function revIDEGetDatePickerProperty pObject, pProperty
+   local tValue
+   switch pProperty
+      case "hxtDate"
+         put the hxtDate of pObject into tValue
+         break
+      case "hxtMinDate"
+         put the hxtMinDate of pObject into tValue
+         break
+      case "hxtMaxDate"
+         put the hxtMaxDate of pObject into tValue
+         break
+      case "hxtFirstDayOfWeek"
+         put the hxtFirstDayOfWeek of pObject into tValue
+         if tValue is an integer then
+            put item tValue of kDatePickerWeekdays into tValue
+         end if
+         break
+      case "hxtAppearance"
+         put the hxtAppearance of pObject into tValue
+         break
+      case "hxtAccentColor"
+         put the hxtAccentColor of pObject into tValue
+         break
+      case "hxtDateFormat"
+         put the hxtDateFormat of pObject into tValue
+         break
+      case "hxtPlaceholder"
+         put the hxtPlaceholder of pObject into tValue
+         break
+   end switch
+   return tValue
+end revIDEGetDatePickerProperty
+
+/**
+The setter the property inspector uses for the properties of a date field
+or calendar. A date is typed as the user of the control would type it. A
+value the control does not accept is reported and leaves the property as
+it was.
+*/
+on revIDESetDatePickerProperty pObject, pProperty, pValue
+   local tError
+   try
+      switch pProperty
+         case "hxtDate"
+            set the hxtDate of pObject to pValue
+            break
+         case "hxtMinDate"
+            set the hxtMinDate of pObject to pValue
+            break
+         case "hxtMaxDate"
+            set the hxtMaxDate of pObject to pValue
+            break
+         case "hxtFirstDayOfWeek"
+            if pValue is among the items of kDatePickerWeekdays then
+               put itemOffset(pValue, kDatePickerWeekdays) into pValue
+            end if
+            set the hxtFirstDayOfWeek of pObject to pValue
+            break
+         case "hxtAppearance"
+            set the hxtAppearance of pObject to pValue
+            break
+         case "hxtAccentColor"
+            set the hxtAccentColor of pObject to pValue
+            break
+         case "hxtDateFormat"
+            set the hxtDateFormat of pObject to pValue
+            break
+         case "hxtPlaceholder"
+            set the hxtPlaceholder of pObject to pValue
+            break
+      end switch
+   catch tError
+      # The library's own errors read "hxtDatePicker: ..."; anything else
+      # is an engine error, which would mean nothing to the user.
+      if tError begins with "hxtDatePicker:" then
+         delete word 1 of tError
+      else
+         put "that value cannot be used here" into tError
+      end if
+      answer error "Date picker:" && tError
+   end try
+end revIDESetDatePickerProperty
+
 on revIDESetDataGridProperty pObj, pProperty, pValue
    switch pProperty 
       case "text"
@@ -8255,6 +9234,9 @@ on revIDEActionSaveAsProject pStackID
 
    set the cursor to watch
    revIDESaveAsProject pStackID, tFolderPath
+   if the result is not "Error" then
+      answer revIDELocalise("Project saved:") & return & tFolderPath
+   end if
 end revIDEActionSaveAsProject
 
 on revIDESaveAsProject pStackID, pFolderPath
@@ -8325,20 +9307,38 @@ on revIDESaveAsProject pStackID, pFolderPath
    
    -- Build the full object tree as a LiveCode array
    local tTree
+   -- Serialising visits every card of every stack (substacks included), which
+   -- opens them; remember what was open so those can be closed again after.
+   local tStacksOpenBefore, tOpenStack
+   put the openStacks into tStacksOpenBefore
+   -- The serialiser reads the stored state of every object; with messages
+   -- locked no getProp handler (the datagrid behaviors have costly ones)
+   -- runs on those reads, which is both faster and what a saved file wants.
+   lock messages
    revIDEProjectBuildTree pStackID, tMediaFolder, tScriptsFolder, tTree
+   unlock messages
+   repeat for each line tOpenStack in the openStacks
+      if tOpenStack is the short name of pStackID then next repeat
+      if tOpenStack is not among the lines of tStacksOpenBefore then
+         close stack tOpenStack
+      end if
+   end repeat
    
    -- Sanitize the tree: convert all leaf values to plain strings so that
    -- boolean and data typed values don't trip up the JSON encoder.
    revIDEProjectSanitizeArray tTree
    
-   -- Encode to JSON (pretty-printed for readable diffs in version control).
-   -- Use lcb_JsonExport + lcb_prettyJson directly instead of jsonExport() to bypass
-   -- _cleaningNonPrintableChars, which maps numToChar(128-159) via Mac Roman and
-   -- corrupts accented characters (e.g. É →  → ƒ on re-import).
-   -- The project JSON is written as UTF-8, so Unicode text is valid as-is.
-   local tJSON
-   put lcb_JsonExport(tTree) into tJSON
-   put lcb_prettyJson(tJSON, 4, true) into tJSON
+   -- Encode to JSON with PhotonJSON (community.ferruslogic.library.photonjson),
+   -- pretty-printed for readable diffs in version control. Its pretty output
+   -- is text, which is written below as UTF-8.
+   local tJSON, tLibError
+   put revIDEProjectEnsureJSONLibrary() into tLibError
+   if tLibError is not empty then
+      close stack "revSaving"
+      answer error tLibError
+      return "Error"
+   end if
+   put JSONStringify(tTree, empty, true) into tJSON
    if tJSON is empty then
       close stack "revSaving"
       answer error revIDELocalise("Could not encode project data as JSON. The project was not saved.")
@@ -8478,6 +9478,12 @@ private function revIDEProjectControlScriptFilename pControlID
       catch tErr
          put "card_" & word 3 of tOwner into tOwnerName -- fall back to "card_<id>"
       end try
+      -- An unnamed card reports "card id N" as its name when the lookup works and
+      -- lands in the fallback above when it does not (a stack loaded from a file);
+      -- use the one form so the file name does not depend on that.
+      if the number of words in tOwnerName is 3 and word 1 to 2 of tOwnerName is "card id" then
+         put "card_" & word 3 of tOwnerName into tOwnerName
+      end if
       put "card--" & revIDEProjectSanitizeName(tOwnerName) & "--" & tFilename into tFilename
    end if
    return tFilename & ".hyperxtalkscript"
@@ -8527,6 +9533,29 @@ private function revIDEProjectReadScript pScriptFile, pFolderPath
    return tContent
 end revIDEProjectReadScript
 
+-- Makes sure PhotonJSON (community.ferruslogic.library.photonjson) is
+-- available. It is a script library extension and is normally loaded with
+-- the other extensions at startup; this covers a layout where it is not.
+-- Returns empty when the library is available, else an error message.
+private function revIDEProjectEnsureJSONLibrary
+   if there is a stack "community.ferruslogic.library.photonjson" then
+      return empty
+   end if
+   local tSavedItemDelim, tPath
+   put the itemDelimiter into tSavedItemDelim
+   put revIDESpecialFolderPath("extensions") & "/community.ferruslogic.library.photonjson/photonjson.livecodescript" into tPath
+   set the itemDelimiter to tSavedItemDelim
+   if there is not a file tPath then
+      return "The PhotonJSON library was not found at:" & return & tPath
+   end if
+   start using stack tPath
+   if there is a stack "community.ferruslogic.library.photonjson" then
+      return empty
+   end if
+   return "The PhotonJSON library could not be loaded from:" & return & tPath
+end revIDEProjectEnsureJSONLibrary
+
+
 on revIDEProjectBuildTree pStackID, pMediaFolder, pScriptsFolder, @rTree
    put "hyperxtalk-project" into rTree["format"]
    put 1 into rTree["version"]
@@ -8563,6 +9592,13 @@ on revIDEProjectSerializeStack pStackName, pMediaFolder, pScriptsFolder, @rObj
    put the menubar of stack pStackName into rObj["menubar"]
    put the backgroundColor of stack pStackName into rObj["backgroundColor"]
    put the foregroundColor of stack pStackName into rObj["foregroundColor"]
+   -- HXT themes: the stack's light and dark colour themes (arrays of colours;
+   -- left out when the stack has none)
+   local tTheme
+   put the lightTheme of stack pStackName into tTheme
+   if tTheme is an array then put tTheme into rObj["lightTheme"]
+   put the darkTheme of stack pStackName into tTheme
+   if tTheme is an array then put tTheme into rObj["darkTheme"]
    put the shadow of stack pStackName into rObj["shadow"]
    put the textFont of stack pStackName into rObj["textFont"]
    put the textSize of stack pStackName into rObj["textSize"]
@@ -8574,6 +9610,21 @@ on revIDEProjectSerializeStack pStackName, pMediaFolder, pScriptsFolder, @rObj
    -- the same snapshot is used for all cards (curcard may change between per-card calls).
    local tUnplacedIDs
    put the revUnplacedGroupIds of stack pStackName into tUnplacedIDs
+   -- revUnplacedGroupIds reports every group that is not on the current card, so a
+   -- group placed only on another card is in it too. Keep the groups that are on no
+   -- card at all: a group on a card is serialized with that card or, when it is
+   -- shared, once at stack level by the passes below. Listing a card's own group
+   -- here as well made it come back twice.
+   local tPlacedIDs, tPlacedCardI, tReallyUnplaced, tUnplacedCheck
+   repeat with tPlacedCardI = 1 to the number of cards of stack pStackName
+      put the groupIDs of card tPlacedCardI of stack pStackName & return after tPlacedIDs
+   end repeat
+   repeat for each line tUnplacedCheck in tUnplacedIDs
+      if tUnplacedCheck is empty then next repeat
+      if tUnplacedCheck is among the lines of tPlacedIDs then next repeat
+      put tUnplacedCheck & return after tReallyUnplaced
+   end repeat
+   put tReallyUnplaced into tUnplacedIDs
 
    -- Cards
    local tCardCount
@@ -8735,13 +9786,19 @@ on revIDEProjectSerializeCard pCardIDNum, pStackName, pMediaFolder, pScriptsFold
       add 1 to tBGPlaceIndex
    end repeat
 
-   local j, tControlIndex
+   local j, tControlIndex, tLayerIndex
    put 1 into tControlIndex
+   put 1 into tLayerIndex
    repeat with j = 1 to tControlCount
       local tControlID, tControlNode
       put the long id of control j of card id pCardIDNum of stack pStackName into tControlID
       -- Only serialize top-level controls (direct children of the card, not inside groups)
       if word 1 of the owner of control j of card id pCardIDNum of stack pStackName is not "card" then next repeat
+      -- Record the layer order of the card's top-level objects, its own controls and
+      -- the shared groups placed on it alike. A shared group sits at a different
+      -- layer on each card, so this cannot be stored with the group.
+      put the id of tControlID into rObj["layerOrder"][tLayerIndex]
+      add 1 to tLayerIndex
       -- Skip background groups — serialized once at stack level, placement recorded above.
       if word 1 of tControlID is "group" or word 1 of tControlID is "background" or word 1 of tControlID is "bkgnd" then
          if the sharedBehavior of tControlID then next repeat
@@ -8760,8 +9817,14 @@ on revIDEProjectSerializeCard pCardIDNum, pStackName, pMediaFolder, pScriptsFold
    local tBGFTOldDefault, tBGFTPrevCardID
    put the defaultStack into tBGFTOldDefault
    set the defaultStack to pStackName
-   put the id of the currentCard of stack pStackName into tBGFTPrevCardID
+   -- "this card of stack" is an object reference; "the currentCard of stack"
+   -- is only the card's name, so "the id of" it fails as soon as the card
+   -- has a name of its own.
+   put the id of this card of stack pStackName into tBGFTPrevCardID
    lock screen
+   -- no preOpenCard/openCard handlers (datagrid refreshes and the like) while
+   -- the serialiser moves between cards; it only reads properties
+   lock messages
    go card id pCardIDNum of stack pStackName
    local tBGFTCardCtrlCt
    put the number of controls of card id pCardIDNum of stack pStackName into tBGFTCardCtrlCt
@@ -8824,6 +9887,7 @@ on revIDEProjectSerializeCard pCardIDNum, pStackName, pMediaFolder, pScriptsFold
    if tBGFTPrevCardID is not empty then
       go card id tBGFTPrevCardID of stack pStackName
    end if
+   unlock messages
    unlock screen
    set the defaultStack to tBGFTOldDefault
 end revIDEProjectSerializeCard
@@ -8873,7 +9937,7 @@ on revIDEProjectSerializeControl pControlID, pMediaFolder, pScriptsFolder, @rObj
    delete variable tProps["id"]
    delete variable tProps["script"]
    -- showName is a boolean that gets mangled by SanitizeArray (boolean false becomes
-   -- the string "false", which jsonExport quotes as a JSON string rather than a boolean).
+   -- the string "false").
    -- Save it explicitly so it survives the JSON round-trip correctly.
    -- Not all control types support showName, so guard with a key existence check.
    if "showName" is among the keys of tProps then
@@ -9011,7 +10075,7 @@ on revIDEProjectSerializeControl pControlID, pMediaFolder, pScriptsFolder, @rObj
       local tWidgetData
       export pControlID to array tWidgetData
       -- Store widgetData as arrayEncode/base64 to preserve LCB List vs Array type
-      -- information through the JSON round-trip. lcb_JsonExport loses this distinction,
+      -- information through the JSON round-trip. JSON loses this distinction,
       -- causing type errors (e.g. segmented control mSegmentNames expecting a List).
       put base64Encode(arrayEncode(tWidgetData)) into rObj["widgetDataEncoded"]
       put tWidgetData["$kind"] into rObj["widgetKind"]
@@ -9264,22 +10328,6 @@ on revIDEProjectSerializeCustomProps pObjRef, @rObj
       local tSetProps
       put the customProperties[tSetName] of pObjRef into tSetProps
       if tSetProps is an array then
-         -- Preserve full integer precision for revUniqueID: the JSON float representation
-         -- (e.g. 1.78707e+12) loses digits for 13-digit timestamps.  Storing as a quoted
-         -- string keeps full precision so UID scans at load time can match correctly.
-         if tSetProps["revUniqueID"] is not empty then
-            put tSetProps["revUniqueID"] & "" into tSetProps["revUniqueID"]
-         end if
-         -- Workaround: lcb_JsonExport strips spaces from string values that contain
-         -- embedded double-quote characters (e.g. long ids like stack "My Stack").
-         -- Replace the quote char with a safe placeholder before JSON encoding;
-         -- revIDEProjectReconstructCustomProps restores it after loading.
-         local tQKey
-         repeat for each key tQKey in tSetProps
-            if tSetProps[tQKey] is not an array and quote is in tSetProps[tQKey] then
-               replace quote with "__LCQUOTE__" in tSetProps[tQKey]
-            end if
-         end repeat
          put tSetProps into rObj["customPropertySets"][tSetName]
       end if
    end repeat
@@ -9299,14 +10347,6 @@ on revIDEProjectReconstructCustomProps pNode, pObjRef
       repeat for each key tSetName in pNode["customPropertySets"]
          local tSetProps
          put pNode["customPropertySets"][tSetName] into tSetProps
-         -- Restore double-quote chars that were placeholdered during serialization
-         -- to work around the lcb_JsonExport space-stripping bug.
-         local tQKey
-         repeat for each key tQKey in tSetProps
-            if tSetProps[tQKey] is not an array and "__LCQUOTE__" is in tSetProps[tQKey] then
-               replace "__LCQUOTE__" with quote in tSetProps[tQKey]
-            end if
-         end repeat
          revIDEProjectDecodeBinaryProps tSetProps
          set the customProperties[tSetName] of pObjRef to tSetProps
       end repeat
@@ -9331,21 +10371,24 @@ end revIDEProjectDecodeBinaryProps
 
 -- Recursively converts every leaf value in an array to a plain string,
 -- so that livecode.lang.boolean and livecode.lang.data typed values do not
--- cause type errors inside jsonExport.
--- Binary values (those containing null bytes or other control characters that
--- jsonExport cannot safely represent) are base64-encoded with a "__binary__:"
+-- reach the JSON encoder as text.
+-- Binary values (those containing null bytes or other control characters)
+-- are base64-encoded with a "__binary__:"
 -- prefix so they survive the JSON round-trip intact.
 on revIDEProjectSanitizeArray @pArray
    local tKey, tSubArray
+   -- Numbers are converted to text with full precision (the default
+   -- numberFormat rounds to six decimals, which would truncate values such
+   -- as a scrollbar's thumbSize).
+   set the numberFormat to "0.###############"
    repeat for each key tKey in pArray
       if pArray[tKey] is an array then
          put pArray[tKey] into tSubArray
          revIDEProjectSanitizeArray tSubArray
          put tSubArray into pArray[tKey]
       else
-         -- Preserve booleans and numbers so jsonExport emits the correct JSON types.
-         -- LCB widget properties require proper types; stringifying breaks them.
-         if pArray[tKey] is a boolean or pArray[tKey] is a number then
+         -- Booleans pass through as they are; the encoder writes them bare.
+         if pArray[tKey] is a boolean then
             next repeat
          end if
          local tLeaf
@@ -9365,28 +10408,26 @@ end revIDEProjectSanitizeArray
 -- (which cannot be guaranteed to form valid UTF-8 sequences — e.g. raw MD5
 -- checksums stored in custom properties).
 private function revIDEProjectValueIsBinary pValue
-   local i
-   -- Chars 0x00–0x08 (null through backspace)
-   repeat with i = 0 to 8
-      if pValue contains numToChar(i) then return true
-   end repeat
-   -- 0x0B (vertical tab) and 0x0C (form feed)
-   if pValue contains numToChar(11) then return true
-   if pValue contains numToChar(12) then return true
-   -- 0x0E–0x1F (shift-out through unit separator)
-   repeat with i = 14 to 31
-      if pValue contains numToChar(i) then return true
-   end repeat
-   -- Note: bytes 0x80–0xFF are NOT treated as binary here. The project JSON file
-   -- is written/read as explicit UTF-8, so Unicode text strings (including names
-   -- with non-ASCII characters) are stored as readable UTF-8 in the JSON rather
-   -- than being base64-encoded. Only genuine control-character binary data is flagged.
-   return false
+   -- One regex for the control characters that mark binary data: 0x00-0x08,
+   -- 0x0B, 0x0C and 0x0E-0x1F (tab, LF and CR are text). Bytes 0x80-0xFF are
+   -- not treated as binary: the project JSON is written and read as UTF-8,
+   -- so text with non-ASCII characters is stored readably.
+   return matchText(pValue, "[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}]")
 end revIDEProjectValueIsBinary
 
 -- ---------------------------------------------------------------------------
 -- Project format loading (commented out for incremental testing)
 -- ---------------------------------------------------------------------------
+
+-- The name stored in a stack node, decoded if it was base64-wrapped.
+private function revIDEProjectNodeName pNode
+   local tName
+   put pNode["name"] into tName
+   if tName begins with "__binary__:" then
+      put base64Decode(char 12 to -1 of tName) into tName
+   end if
+   return tName
+end revIDEProjectNodeName
 
 on revIDELoadFromProject pFilePath
    local tFolderPath, tSavedItemDelim
@@ -9405,10 +10446,16 @@ on revIDELoadFromProject pFilePath
       return "Error"
    end if
    read from file pFilePath until end
-   put textDecode(it, "UTF-8") into tJSON
+   put it into tJSON
    close file pFilePath
-   local tTree
-   put jsonImport(tJSON) into tTree
+   local tTree, tLibError
+   put revIDEProjectEnsureJSONLibrary() into tLibError
+   if tLibError is not empty then
+      answer error tLibError
+      return "Error"
+   end if
+   -- PhotonJSON takes the UTF-8 bytes of the file directly
+   put JSONParser(tJSON) into tTree
    if tTree is not an array then
       answer revIDELocalise("Invalid project file format.")
       return "Error"
@@ -9419,6 +10466,47 @@ on revIDELoadFromProject pFilePath
    end if
    local tStackNode, tNewStackName
    put tTree["stack"] into tStackNode
+   -- Stacks of this project (main stack and substacks) that are already in
+   -- memory would make "create stack" fall back to an auto-generated name.
+   -- If the project's main stack is open, bring it to the front; if another
+   -- stack of the same name is open, ask; then discard what is in memory,
+   -- substacks first (deleting a main stack does not remove its substacks).
+   local tProjectNames, tProjectName, tMainName, tOpenName, si
+   put revIDEProjectNodeName(tStackNode) into tMainName
+   put tMainName into tProjectNames
+   if tStackNode["substacks"] is an array then
+      repeat with si = 1 to the number of elements of tStackNode["substacks"]
+         put return & revIDEProjectNodeName(tStackNode["substacks"][si]) after tProjectNames
+      end repeat
+   end if
+   put empty into tOpenName
+   repeat for each line tProjectName in tProjectNames
+      if tProjectName is among the lines of the openStacks then
+         put tProjectName into tOpenName
+         exit repeat
+      end if
+   end repeat
+   if tOpenName is not empty then
+      if tMainName is among the lines of the openStacks and \
+            the cRevProjectFilePath of stack tMainName is tFolderPath then
+         go stack tMainName
+         return empty
+      end if
+      local tReplaceParams
+      put tOpenName into tReplaceParams[1]
+      answer revIDELocalise("A stack named '%1' is already open. Close it and load the project?", tReplaceParams) \
+            with revIDELocalise("Close and load") and revIDELocalise("Cancel")
+      if it is revIDELocalise("Cancel") then
+         return "Error"
+      end if
+   end if
+   lock messages
+   repeat with si = the number of lines in tProjectNames down to 1
+      if there is a stack (line si of tProjectNames) then
+         delete stack (line si of tProjectNames)
+      end if
+   end repeat
+   unlock messages
    lock screen
    -- tDeferredBehaviors collects {controlRef, behaviorName, behaviorStack} entries
    -- tDeferredIcons collects {controlRef, stackName, iconNames} entries for buttons
@@ -9572,6 +10660,7 @@ on revIDELoadFromProject pFilePath
       go card 1 of stack tNewStackName
       send "preOpenStack" to card 1 of stack tNewStackName
       send "preOpenCard" to card 1 of stack tNewStackName
+      set the visible of stack tNewStackName to true
       go stack tNewStackName
       send "openStack" to card 1 of stack tNewStackName
       send "openCard" to card 1 of stack tNewStackName
@@ -9582,24 +10671,118 @@ on revIDELoadFromProject pFilePath
 end revIDELoadFromProject
 
 
+-- The number of layers a serialized control takes: itself plus, for a group,
+-- everything inside it.
+private function revIDEProjectNodeLayerCount pNode
+   local tCount, i
+   put 1 into tCount
+   if pNode["controls"] is an array then
+      repeat with i = 1 to the number of elements of pNode["controls"]
+         if pNode["controls"][i] is not an array then next repeat
+         add revIDEProjectNodeLayerCount(pNode["controls"][i]) to tCount
+      end repeat
+   end if
+   return tCount
+end revIDEProjectNodeLayerCount
+
+-- The ids of a card's top-level objects (its own controls and the shared groups
+-- placed on it) from the bottom layer up, one per line.
+-- New project files store this as the card's "layerOrder". Older ones do not, and
+-- it is worked out from what they do have: each of the card's own controls has its
+-- layer on that card, and the shared groups, listed in layer order, fill the gaps.
+private function revIDEProjectCardLayerOrder pCardNode, pBackgrounds
+   local tOrder, i
+   if pCardNode["layerOrder"] is an array then
+      repeat with i = 1 to the number of elements of pCardNode["layerOrder"]
+         if pCardNode["layerOrder"][i] is not empty then
+            put pCardNode["layerOrder"][i] & return after tOrder
+         end if
+      end repeat
+      return tOrder
+   end if
+
+   local tControls, tGroups, tGroupSize, tControlCount, tGroupCount
+   local tControlIndex, tGroupIndex, tPosition, tLayer, tTakeControl
+   put pCardNode["controls"] into tControls
+   put pCardNode["backgroundGroups"] into tGroups
+   if tGroups is not an array then
+      return empty
+   end if
+   if pBackgrounds is an array then
+      repeat with i = 1 to the number of elements of pBackgrounds
+         if pBackgrounds[i]["origID"] is empty then next repeat
+         put revIDEProjectNodeLayerCount(pBackgrounds[i]) into tGroupSize[pBackgrounds[i]["origID"]]
+      end repeat
+   end if
+   put 0 into tControlCount
+   if tControls is an array then
+      put the number of elements of tControls into tControlCount
+   end if
+   put the number of elements of tGroups into tGroupCount
+   put 1 into tControlIndex
+   put 1 into tGroupIndex
+   put 1 into tPosition
+   repeat while tControlIndex <= tControlCount or tGroupIndex <= tGroupCount
+      if tControlIndex <= tControlCount and tControls[tControlIndex]["origID"] is empty then
+         add 1 to tControlIndex
+         next repeat
+      end if
+      if tGroupIndex <= tGroupCount and tGroups[tGroupIndex] is empty then
+         add 1 to tGroupIndex
+         next repeat
+      end if
+      put false into tTakeControl
+      if tGroupIndex > tGroupCount then
+         put true into tTakeControl
+      else if tControlIndex <= tControlCount then
+         put tControls[tControlIndex]["properties"]["layer"] into tLayer
+         if tLayer is a number and tLayer <= tPosition then
+            put true into tTakeControl
+         end if
+      end if
+      if tTakeControl then
+         put tControls[tControlIndex]["origID"] & return after tOrder
+         add revIDEProjectNodeLayerCount(tControls[tControlIndex]) to tPosition
+         add 1 to tControlIndex
+      else
+         put tGroups[tGroupIndex] & return after tOrder
+         if tGroupSize[tGroups[tGroupIndex]] is a number then
+            add tGroupSize[tGroups[tGroupIndex]] to tPosition
+         else
+            add 1 to tPosition
+         end if
+         add 1 to tGroupIndex
+      end if
+   end repeat
+   return tOrder
+end revIDEProjectCardLayerOrder
+
 on revIDEProjectReconstructStack pStackNode, pFolderPath, pParentStackName, @pDeferredBehaviors, @pDeferredIcons, @pDeferredDgData
    local tName
    put pStackNode["name"] into tName
    if tName begins with "__binary__:" then
       put base64Decode(char 12 to -1 of tName) into tName
    end if
-   create stack tName
+   -- Messages are locked before the stack is created: the engine creates it
+   -- under a temporary name, opens it and only then names it, and the IDE's
+   -- deferred ideOpenStack would otherwise look for the temporary name.
+   lock messages
+   -- invisible, so that the default-size window does not flash before the
+   -- rect and the controls are applied; the load shows it at the end
+   create invisible stack tName
    local tNewStackName
    put the short name of it into tNewStackName
    -- Restore the stack's original ID immediately so its fresh auto-assigned ID
    -- cannot collide with any control's origID during reconstruction.
-   if pStackNode["id"] is not empty then
+   -- The engine only lets an id be raised, so a saved id below the fresh
+   -- one cannot be restored; leave it in that case.
+   if pStackNode["id"] is not empty and pStackNode["id"] > the id of stack tNewStackName then
       set the id of stack tNewStackName to pStackNode["id"]
    end if
    -- Restore card 1's original ID for the same reason.
    local tEarlyCard1ID
    put the id of card 1 of stack tNewStackName into tEarlyCard1ID
-   if pStackNode["cards"][1]["id"] is not empty then
+   if pStackNode["cards"][1]["id"] is not empty and pStackNode["cards"][1]["id"] > tEarlyCard1ID then
       set the id of card id tEarlyCard1ID of stack tNewStackName to pStackNode["cards"][1]["id"]
    end if
    lock screen
@@ -9639,6 +10822,12 @@ on revIDEProjectReconstructStack pStackNode, pFolderPath, pParentStackName, @pDe
    end if
    if pStackNode["foregroundColor"] is not empty then
       set the foregroundColor of stack tNewStackName to pStackNode["foregroundColor"]
+   end if
+   if pStackNode["lightTheme"] is an array then
+      set the lightTheme of stack tNewStackName to pStackNode["lightTheme"]
+   end if
+   if pStackNode["darkTheme"] is an array then
+      set the darkTheme of stack tNewStackName to pStackNode["darkTheme"]
    end if
    if pStackNode["shadow"] is not empty then
       set the shadow of stack tNewStackName to (pStackNode["shadow"] is "true")
@@ -9685,8 +10874,24 @@ on revIDEProjectReconstructStack pStackNode, pFolderPath, pParentStackName, @pDe
       local tPreGroupNames, tPostGroupNames, tActualGroupName
       local tRemoveErr1
       local tOrigID, tShortName
+      -- Project files written before the serializer was corrected also list, as
+      -- backgrounds, ordinary groups that belong to a card and are among that
+      -- card's controls. Rebuilding both gave two copies, so the stack-level one
+      -- is skipped.
+      local tCardOwnedIDs, tOwnCI, tOwnJ
+      repeat with tOwnCI = 1 to the number of elements of pStackNode["cards"]
+         if pStackNode["cards"][tOwnCI]["controls"] is not an array then next repeat
+         repeat with tOwnJ = 1 to the number of elements of pStackNode["cards"][tOwnCI]["controls"]
+            put pStackNode["cards"][tOwnCI]["controls"][tOwnJ]["origID"] & return after tCardOwnedIDs
+         end repeat
+      end repeat
       repeat with bgi = 1 to the number of elements of tBGArray
          put tBGArray[bgi] into tBGNodeR
+         if tBGNodeR["origID"] is not empty \
+               and tBGNodeR["origID"] is among the lines of tCardOwnedIDs \
+               and tBGNodeR["properties"]["sharedBehavior"] is not true then
+            next repeat
+         end if
 
          -- Snapshot groupNames before reconstruction so we can find the new group by diff.
          -- In HyperXTalk, "remove group from card" is what enables sharedBehavior, so we
@@ -9806,6 +11011,25 @@ on revIDEProjectReconstructStack pStackNode, pFolderPath, pParentStackName, @pDe
          end repeat
       end repeat
    end repeat
+   -- Post-process: restore the layer order of each card's top-level objects.
+   -- Controls are created in order and the shared groups placed afterwards, which
+   -- leaves every shared group on top; the order saved for the card is put back
+   -- here. Relayering needs the card to be the current card; messages stay locked
+   -- for the go, so no card or control script runs.
+   local tLOI, tLOOrder, tLOCardID, tLOK, tLOUnused
+   repeat with tLOI = 1 to tCardCount
+      put revIDEProjectCardLayerOrder(tCards[tLOI], pStackNode["backgrounds"]) into tLOOrder
+      if the number of lines in tLOOrder < 2 then next repeat
+      go card tLOI of stack tNewStackName
+      put the id of card tLOI of stack tNewStackName into tLOCardID
+      -- bottom-up: each object in turn is sent to the bottom, the first one last
+      repeat with tLOK = the number of lines in tLOOrder down to 1
+         try
+            set the layer of control id (line tLOK of tLOOrder) of card id tLOCardID of stack tNewStackName to 1
+         catch tLOUnused
+         end try
+      end repeat
+   end repeat
    unlock messages
    go card 1 of stack tNewStackName
    lock messages
@@ -9904,15 +11128,12 @@ on revIDEProjectReconstructStack pStackNode, pFolderPath, pParentStackName, @pDe
                end if
             end repeat
             set the mainStack of stack tSubName to tNewStackName
-            if tIsRowTplStack then
-               -- Keep DataGridTemplates stack in memory (hidden) so datagrid behavior
-               -- can access the row template group. Hiding is fine; the datagrid behavior
-               -- works with hidden template stacks (same as normal LC IDE workflow).
-               set the destroyStack of stack tSubName to false
-               hide stack tSubName
-            else
-               close stack tSubName
-            end if
+            -- A closed substack stays in memory with its mainstack, so the
+            -- datagrid behavior can still reach the row template group. It
+            -- used to be left open but hidden, which kept the whole stack in
+            -- memory after the user closed it (destroyStack could not purge
+            -- it) and made the next load of the project collide on the name.
+            close stack tSubName
          end if
       end repeat
    end if
@@ -10398,6 +11619,19 @@ on revIDEProjectReconstructControl pControlNode, pStackName, pCardID, pGroupID, 
             put tChildControls[k] into tChildNode
             revIDEProjectReconstructControl tChildNode, pStackName, pCardID, tNewControlID, pFolderPath, pDeferredBehaviors, pDeferredIcons, pDeferredDgData
          end repeat
+      end if
+      -- An unlocked group shrinks to fit its children as they are added; put back
+      -- the size it was saved with. Only when its top left is where it was saved:
+      -- moving a group moves its children, which are already in place.
+      local tSavedGroupRect, tNowGroupRect, tGroupRectUnused
+      put pControlNode["properties"]["rect"] into tSavedGroupRect
+      put the rect of tStackRef into tNowGroupRect
+      if tSavedGroupRect is not empty and tNowGroupRect is not tSavedGroupRect \
+            and item 1 to 2 of tNowGroupRect is item 1 to 2 of tSavedGroupRect then
+         try
+            set the rect of tStackRef to tSavedGroupRect
+         catch tGroupRectUnused
+         end try
       end if
    end if
    
@@ -13798,13 +15032,18 @@ end revIDEGenerateDictionaryHTML
 local sNamesToColorsA, sColorsToNamesA
 
 private on __fetchNamesToColors
-   local tColorRGB
+   local tColorRGB, tOldOverlay
    
+   -- The template graphic is only borrowed to turn names into RGB values.
+   -- Put its overlay back afterwards, or every graphic created from then on
+   -- is tinted with the last colour in the list (YellowGreen).
+   put the colorOverlay of the templateGraphic into tOldOverlay
    repeat for each line tColorName in the colorNames
    	  set the colorOverlay["color"] of the templateGraphic to tColorName
    	  put the colorOverlay["color"] of the templateGraphic into tColorRGB
   		put tColorRGB into sNamesToColorsA[tColorName]
    end repeat
+   set the colorOverlay of the templateGraphic to tOldOverlay
 end __fetchNamesToColors
 
 private on __fetchColorsToNames

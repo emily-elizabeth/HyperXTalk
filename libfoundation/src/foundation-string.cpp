@@ -4914,6 +4914,9 @@ bool MCStringSubstring(MCStringRef self, MCRange p_range)
     if (p_range . offset + p_range . length != self -> char_count)
         __MCStringShrinkAt(self, p_range . length, self -> char_count - p_range . length);
 
+    // Whatever was known about the string as a number no longer holds.
+    self -> flags &= ~(kMCStringFlagHasNumber | kMCStringFlagIsNotNumber);
+
     // We succeeded.
     return true;
 }
@@ -5317,6 +5320,9 @@ bool MCStringFindAndReplaceChar(MCStringRef self, char_t p_pattern, char_t p_rep
 			if (__MCNativeChar_Fold(self -> native_chars[i]) == t_from)
 				self -> native_chars[i] = p_replacement;
 	}
+    
+	// Whatever was known about the string as a number no longer holds.
+	self -> flags &= ~(kMCStringFlagHasNumber | kMCStringFlagIsNotNumber);
     
 	return true;
 }
@@ -5773,6 +5779,9 @@ bool MCStringFindAndReplaceChar(MCStringRef self, codepoint_t p_pattern, codepoi
                 self -> chars[i] = p_replacement;
         }
     }
+    
+    // Whatever was known about the string as a number no longer holds.
+    self -> flags &= ~(kMCStringFlagHasNumber | kMCStringFlagIsNotNumber);
     
       return true;
 }
@@ -6265,6 +6274,7 @@ static void __MCStringChanged(MCStringRef self, uindex_t basic, uindex_t trivial
 
     self -> flags &= ~kMCStringFlagIsChecked;
     self -> flags &= ~kMCStringFlagHasNumber;
+    self -> flags &= ~kMCStringFlagIsNotNumber;
     
     __MCStringSetFlags(self, basic, trivial, native);
 }
@@ -7013,6 +7023,33 @@ bool MCStringGetNumericValue(MCStringRef self, double &r_value)
     }
     else
         return false;
+}
+
+MC_DLLEXPORT_DEF
+bool MCStringSetIsNotNumeric(MCStringRef self)
+{
+	__MCAssertIsString(self);
+
+    if (__MCStringIsIndirect(self))
+        self = self -> string;
+    
+    if (MCStringIsMutable(self))
+        return false;
+    
+    self -> flags |= kMCStringFlagIsNotNumber;
+    
+    return true;
+}
+
+MC_DLLEXPORT_DEF
+bool MCStringIsNotNumeric(MCStringRef self)
+{
+	__MCAssertIsString(self);
+
+    if (__MCStringIsIndirect(self))
+        self = self -> string;
+    
+    return (self -> flags & kMCStringFlagIsNotNumber) != 0;
 }
 
 MC_DLLEXPORT bool

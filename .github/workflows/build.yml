@@ -12,8 +12,23 @@ on:
           - Release
           - Debug
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
+
+# A newer push to the same pull request cancels the run still going for the
+# older one. Runs on main and on release tags are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only by default; the release job asks for the one write it needs.
+permissions:
+  contents: read
 
 # Opt in to Node.js 24 for all actions runners.
 # actions/checkout, setup-python, upload-artifact etc. ship Node.js 24-compatible
@@ -79,7 +94,11 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   build-linux:
     name: Linux x86_64
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now Ubuntu 26.04, which has no libpcre3-dev, so
+    # the package list below no longer installs there. 24.04 is what this job
+    # was written for, and its older glibc keeps the AppImage running on more
+    # distributions.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -91,7 +110,7 @@ jobs:
           sudo apt-get install -y \
             build-essential python3 python3-pip pkg-config \
             meson ninja-build \
-            libssl-dev libcurl4-openssl-dev \
+            libssl-dev libcurl4-openssl-dev libidn2-dev libbrotli-dev \
             libgtk-3-dev libglib2.0-dev \
             libpng-dev libjpeg-dev libfreetype6-dev libfontconfig1-dev \
             libx11-dev libxext-dev libxrender-dev \
@@ -101,7 +120,8 @@ jobs:
             flex bison gawk \
             libmysqlclient-dev libpq-dev \
             default-jdk \
-            fuse libfuse2
+            fuse libfuse2 \
+            imagemagick patchelf
 
       - name: Prepare cairo-features.h for Linux
         run: |
@@ -155,6 +175,57 @@ jobs:
           name: HyperXTalk-Linux-x86_64-${{ inputs.build_type || 'Release' }}
           path: linux-x86_64-bin/
           retention-days: 30
+          if-no-files-found: ignore
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Linux x86_64 engine tests
+  #
+  # Runs the test suites in tests/ (and the extensions' own tests) against the
+  # Linux build above, headless, with tools/ci/run_engine_tests.py. Tests that
+  # already fail are listed in tools/ci/engine-tests-baseline*.txt, so this
+  # check fails only on a NEW failure. When a fix makes a listed test pass, the
+  # job summary says so and the line can be removed from the list.
+  # ─────────────────────────────────────────────────────────────────────────────
+  test-linux:
+    name: Linux x86_64 tests
+    needs: build-linux
+    runs-on: ubuntu-24.04     # the same system as the build
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The libraries the engine links against (the -dev packages pull in
+      # the right runtime versions), and gdb for a stack trace if a test
+      # crashes the engine.
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev gdb
+
+      - name: Download the Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-${{ inputs.build_type || 'Release' }}
+          path: linux-x86_64-bin
+
+      # Artifacts don't keep the executable bit.
+      - name: Make the build's programs executable
+        run: find linux-x86_64-bin -type f -exec chmod +x {} +
+
+      - name: Engine tests
+        timeout-minutes: 45
+        run: python3 tools/ci/run_engine_tests.py --bin linux-x86_64-bin --jobs 4 --log engine-tests.log
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-tests-linux-x86_64
+          path: engine-tests.log
+          retention-days: 14
           if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────────────────────
@@ -375,12 +446,15 @@ jobs:
         shell: cmd
         run: build-release-x64.bat
 
+      - name: Package portable Windows IDE
+        run: python packaging/windows/build-portable.py build-win-x86_64/hyperxtalk/Release dist/HyperXTalk-Windows-x86_64-Portable.zip
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: HyperXTalk-Windows-x86_64-${{ inputs.build_type || 'Release' }}
-          # Release output: HyperXTalk.exe, standalone-community.exe, externals, DB drivers
-          path: build-win-x86_64\hyperxtalk\Release\
+          path: dist/HyperXTalk-Windows-x86_64-Portable.zip
+          if-no-files-found: error
           retention-days: 30
 
   # ─────────────────────────────────────────────────────────────────────────────
@@ -409,10 +483,8 @@ jobs:
           fi
           # The AppImage is already a single file
           cp HyperXTalk-Linux-x86_64-AppImage/*.AppImage . 2>/dev/null || true
-          # Zip the Windows build
-          if [ -d "HyperXTalk-Windows-x86_64-Release" ]; then
-            (cd HyperXTalk-Windows-x86_64-Release && zip -r ../HyperXTalk-Windows-x86_64.zip .)
-          fi
+          # The Windows build is already packaged as a portable ZIP.
+          cp HyperXTalk-Windows-x86_64-Release/HyperXTalk-Windows-x86_64-Portable.zip .
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -421,4 +493,4 @@ jobs:
           files: |
             artifacts/HyperXTalk-macOS-ARM64.zip
             artifacts/HyperXTalk-*.AppImage
-            artifacts/HyperXTalk-Windows-x86_64.zip
+            artifacts/HyperXTalk-Windows-x86_64-Portable.zip

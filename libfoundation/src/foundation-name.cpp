@@ -20,6 +20,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "foundation-string-hash.h"
 
+#include <atomic>
 #include <mutex>
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -38,6 +39,16 @@ static uindex_t s_name_table_capacity;
 // Using recursive_mutex because __MCNameDestroy can call MCValueRelease on
 // names that belong to the same equivalence class, re-entering this lock.
 static std::recursive_mutex s_name_table_mutex;
+
+// The names of the small non-negative integers are in constant demand as
+// array keys - every access to tArray[i] needs the name for i. Each one is
+// therefore kept, with a reference of its own, from the first time it is
+// asked for by index, so that asking again is just a matter of retaining it.
+enum
+{
+    kMCNameIndexCacheSize = 4096,
+};
+static std::atomic<__MCName *> s_name_index_cache[kMCNameIndexCacheSize];
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -377,8 +388,36 @@ bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 	return t_success;
 }
 
+static bool __MCNameCreateWithIndexUncached(index_t p_index, MCNameRef& r_name);
+
 MC_DLLEXPORT_DEF
 bool MCNameCreateWithIndex(index_t p_index, MCNameRef& r_name)
+{
+    if (p_index < 0 || p_index >= kMCNameIndexCacheSize)
+        return __MCNameCreateWithIndexUncached(p_index, r_name);
+    
+    __MCName *t_name;
+    t_name = s_name_index_cache[p_index] . load(std::memory_order_relaxed);
+    if (t_name == nil)
+    {
+        if (!__MCNameCreateWithIndexUncached(p_index, t_name))
+            return false;
+        
+        // The reference just obtained becomes the cache's, unless another
+        // thread has filled the slot in the meantime.
+        __MCName *t_existing = nil;
+        if (!s_name_index_cache[p_index] . compare_exchange_strong(t_existing, t_name))
+        {
+            MCValueRelease(t_name);
+            t_name = t_existing;
+        }
+    }
+    
+    r_name = MCValueRetain(t_name);
+    return true;
+}
+
+static bool __MCNameCreateWithIndexUncached(index_t p_index, MCNameRef& r_name)
 {
     std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
     char_t t_chars[11];
@@ -822,6 +861,14 @@ bool __MCNameInitialize(void)
 
 void __MCNameFinalize(void)
 {
+    for(uindex_t i = 0; i < kMCNameIndexCacheSize; i++)
+    {
+        __MCName *t_name;
+        t_name = s_name_index_cache[i] . exchange(nil);
+        if (t_name != nil)
+            MCValueRelease(t_name);
+    }
+
 	MCValueRelease(kMCEmptyName);
 	kMCEmptyName = nil;
 

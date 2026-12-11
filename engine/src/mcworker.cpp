@@ -491,6 +491,9 @@ void MCWorker::RunLoop()
     // This must happen after all ValueRef-holding objects are destroyed above
     // so that no pool slot is re-allocated during teardown.
     __MCValueDrainPoolForThread();
+
+    // Likewise for the blocks cached by the frame allocator.
+    MCFrameDrainForThread();
 }
 
 // ---------------------------------------------------------------------------
