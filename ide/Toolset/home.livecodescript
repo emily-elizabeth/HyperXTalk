@@ -345,15 +345,6 @@ private command revInternal__SetupPaths
          put the folder into tOldFolder
          set the folder to "~"
 
-         // HTX
-         --         put the folder & slash & ".hyperxtalk/hyperxtalk/enterprise/preferences" into sOldPreferencesPath
-         --         if there is no folder sOldPreferencesPath then
-         --            put the folder & slash & ".hyperxtalk/hyperxtalk/studio/preferences" into sOldPreferencesPath
-         --         end if
-         --         if there is no folder sOldPreferencesPath then
-         --            put the folder & slash & ".hyperxtalk/hyperxtalk/media/preferences" into sOldPreferencesPath
-         --         end if
-         
          put the folder & slash & ".runrev/preferences" into sOldPreferencesPath
          put the folder & slash & ".hyperxtalk/preferences" into sPreferencesPath
          put the folder & slash & ".hyperxtalk/cache" into sCachePath
@@ -366,15 +357,7 @@ private command revInternal__SetupPaths
          break
       case "MacOS"
          
-         // HyperXTalk
-         --         put specialFolderPath("Preferences") & "/Runtime Revolution/Revolution Enterprise" into sOldPreferencesPath
-         --         if there is no folder sOldPreferencesPath then
-         --            put specialFolderPath("Preferences") & "/Runtime Revolution/Revolution Studio" into sOldPreferencesPath
-         --         end if
-         --         if there is no folder sOldPreferencesPath then
-         --            put specialFolderPath("Preferences") & "/Runtime Revolution/Revolution Media" into sOldPreferencesPath
-         --         end if
-         
+         put specialFolderPath("Preferences") & "/RunRev" into sOldPreferencesPath
          put specialFolderPath("Preferences") & "/HyperXTalk" into sPreferencesPath
          put specialFolderPath("cusr") & "/Library/Application Support/HyperXTalk/Cache" into sCachePath
          put specialFolderPath("cusr") & "/Library/Application Support/HyperXTalk/Crash Logs" into sCrashLogPath
@@ -384,16 +367,8 @@ private command revInternal__SetupPaths
          put item 1 to -5 of tEnginePath into tEnginePath
          break
       case "Win32"
-         // HXT
-         --         -- We put prefereces into the 'Roaming' AppData folder.
-         --         put specialFolderPath(0x001a) & "/Runtime Revolution/Revolution Enterprise/Preferences" into sOldPreferencesPath
-         --         if there is no folder sOldPreferencesPath then
-         --            put specialFolderPath(0x001a) & "/Runtime Revolution/Revolution Studio/Preferences" into sOldPreferencesPath
-         --         end if
-         --         if there is no folder sOldPreferencesPath then
-         --            put specialFolderPath(0x001a) & "/Runtime Revolution/Revolution Media/Preferences" into sOldPreferencesPath
-         --         end if
 
+         put specialFolderPath(0x001a) & "/RunRev/Preferences" into sOldPreferencesPath
          put specialFolderPath(0x001a) & "/HyperXTalk/Preferences" into sPreferencesPath
          -- We put everything else in the 'Local' AppData folder.
          put specialFolderPath(0x001c) & "/HyperXTalk/Cache" into sCachePath
@@ -605,11 +580,8 @@ private function legacyPreferencesFile
 	local tLegacyEnterprisePreferencesStackFile # "reventerprise.rev"
 
 	put sOldPreferencesPath & "/livecode7.rev" into tLegacyPreferencesStackFile
-	--put sPreferencesPath & "/reventerprise.rev" into tLegacyEnterprisePreferencesStackFile
 	if there is a file tLegacyPreferencesStackFile then
 		put tLegacyPreferencesStackFile into tLegacyFile
-	--else if there is a file tLegacyEnterprisePreferencesStackFile then
-		--put tLegacyEnterprisePreferencesStackFile into tLegacyFile
 	end if
 
 	return tLegacyFile
@@ -941,7 +913,22 @@ command __revInternal_SavePreferences
    lock messages
    -- MM-2014-02-22: [[ Bug 11442 ]] Saving the prefs stack when security permissions is true is not possible.
    try
-		set the customproperties of stack "revPreferences" to sPreferenceArrayCache
+      # if we've been loading the preferences before setting them
+      # then there's no need for this
+      
+      --      # see if there's anything new added by plugins etc
+      --      local tDifferenceArray
+      --      put the customproperties of stack "revPreferences" into tDifferenceArray
+      --      difference tDifferenceArray with sPreferenceArrayCache
+      --      local tKeys
+      --      put the keys of tDifferenceArray into tKeys
+      --      repeat for each line tKey in tKeys
+      --         if "palette_rect_/" is not in tKey then
+      --            put tDifferenceArray[tKey] into sPreferenceArrayCache[tKey]
+      --         end if
+      --      end repeat
+      --      set the customproperties of stack "revPreferences" to sPreferenceArrayCache
+      
       save stack "revPreferences" with format "7.0"
       local tJSON
       put serialize (sPreferenceArrayCache) into tJSON
@@ -953,7 +940,6 @@ command __revInternal_SavePreferences
          put tJSON into url ("file:" & tPreferencesStackFileTxt)
       end if
    catch tError
---answer tError
    end try
    unlock messages
 end __revInternal_SavePreferences
@@ -1160,7 +1146,6 @@ command revInternal__InitialiseSystem
    
    put true into tSuccess
    
-   --get the cCrashReportStyle of stack "revPreferences"
 	get revIDEGetPreference("cCrashReportStyle")
    if it is empty then
       get "Small"
@@ -1188,7 +1173,6 @@ command revInternal__InitialiseSystem
    -- before any palette opens. Older engines have no preferredAppearance
    -- property, so the set goes through "do" inside try and is simply skipped.
    local tAppearance
-   put the cAppearance of stack "revPreferences" into tAppearance
 	put revIDEGetPreference("cAppearance") into tAppearance
    if tAppearance is not among the items of "system,light,dark" then
       put "system" into tAppearance
@@ -2517,19 +2501,23 @@ tags: preferences
 Example: revIDESetPreference "text size", 12
 */
 command revIDESetPreference pPreferenceName, pValue
+   # reload the stack's preferences in case they were updated
+   # from somewhere outside the ide
+   put the customproperties of stack "revpreferences" into sPreferenceArrayCache
    if sPreferenceArrayCache[pPreferenceName] is not pValue then
-      set the pPreferenceName of stack "revpreferences" to pValue
-      put pValue into sPreferenceArrayCache[pPreferenceName]
-      revInternal__SavePreferences
-      ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
+      if "palette_rect_/" is not in pPreferenceName then
+         set the pPreferenceName of stack "revpreferences" to pValue
+         put pValue into sPreferenceArrayCache[pPreferenceName]
+         revInternal__SavePreferences
+         ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
+      end if
    end if
 end revIDESetPreference
 
 /*
 Gets a preference.
 
-pPreferenceName (String): The name of the preference to set
-pValue (Any): The value to set the preference to
+pPreferenceName (String): The name of the preference to retrieve
 tags: preferences
 Example: put revIDEGetPreference("text size") into tTextSize
 Returns (Any): The value of the preference
@@ -2541,9 +2529,14 @@ function revIDEGetPreference pPreferenceName
    put __DevPreference (pPreferenceName) into tValue
    
    if tValue is empty then
-		put sPreferenceArrayCache[pPreferenceName] into tValue
+      put sPreferenceArrayCache[pPreferenceName] into tValue
       if tValue is empty and there is a stack "revPreferences" then
          put the pPreferenceName of stack "revPreferences" into tValue
+         # some plugin or other third-party stack might have written a property
+         # so add it to the cache in memory
+         if tValue is not empty then
+            put tValue into sPreferenceArrayCache[pPreferenceName]
+         end if
       end if
    end if
    
@@ -2591,6 +2584,9 @@ command hxtIDEDeletePreferenceOfSet pSetName, pPreferenceName
 	put hxtIDEGetPropertySet(pSetName) into tArray
    delete variable tArray[pPreferenceName]
    put tArray into sPreferenceArrayCache[pSetName]
+
+	set the customProperties[pSetName] of stack "revPreferences" to tArray
+
    revInternal__SavePreferences
    
    local tParams
@@ -2602,6 +2598,11 @@ end hxtIDEDeletePreferenceOfSet
 /* this is only called when deleting an extension (in revextensionlibrary.livecodescript) */
 command revIDEDeletePreferenceSet pSetName
    delete variable sPreferenceArrayCache[pSetName]
+	local tCustomProps
+	put the customProperties of stack "revPreferences" into tCustomProps
+	delete variable tCustomProps[pSetName]
+	set the customProperties of stack "revPreferences" to tCustomProps
+
    revInternal__SavePreferences
 end revIDEDeletePreferenceSet
 
