@@ -57,10 +57,13 @@ Workers persist until explicitly removed with <destroy worker> or
 <delete worker>.
 
 >*Note:* Each worker runs on its own OS thread, providing true concurrency
-> independent of the main engine thread. Script contexts and message routing
-> are fully isolated between workers and the main thread. Use
-> <dispatch to worker> for fire-and-forget calls and <dispatch to caller>
-> for results to be returned asynchronously to the calling stack.
+> independent of the main engine thread. Each worker has its own script
+> context (its own stack, local variables, <it> and <the result>) and its
+> own message queue, so messages are routed separately for each worker.
+> Global variables are the exception: they are shared with the main script
+> and with other workers (see <worker>). Use <dispatch to worker> for
+> fire-and-forget calls and <dispatch to caller> for results to be returned
+> asynchronously to the calling stack.
 
 References: destroy worker (command), delete worker (command),
 dispatch to worker (command), dispatch to caller (command),

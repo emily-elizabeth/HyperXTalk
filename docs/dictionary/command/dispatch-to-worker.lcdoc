@@ -23,11 +23,6 @@ on mouseUp
   dispatch "processData" to worker "dataWorker" with tData
 end mouseUp
 
-Example:
-# Dispatching a function and using the return value
-dispatch function "squareRoot" to worker "mathWorker" with 144
-put the result into tAnswer
-
 Parameters:
 message:
 The name of the handler to invoke in the worker's script.
@@ -48,18 +43,17 @@ runs concurrently on its own OS thread. To receive results, use
 <dispatch to caller> inside the worker and handle the returned message in
 a handler on the calling stack.
 
-The <dispatch> command's standard <it> behaviour applies: after the call,
-<it> is set to "handled", "unhandled", or "passed" depending on whether
-a matching handler was found in the worker.
+Unlike the standard <dispatch> command, <dispatch to worker> does not set
+<it>, because it returns before the worker has run: it cannot report
+whether a matching handler was found. For the same reason, a value
+returned by a worker handler is not passed back to the caller, and the
+<function> form of <dispatch> does not return a value for a worker.
 
 From within the worker handler, use <dispatch to caller> to send messages
 or results back to the stack that made the call.
 
-Use <dispatch function ... to worker> to invoke a function handler and
-retrieve a return value via <the result>.
-
 References: create worker (command), destroy worker (command),
 dispatch to caller (command), dispatch (command),
-worker (keyword), caller (keyword), it (keyword)
+worker (keyword), caller (keyword)
 
 Tags: workers
