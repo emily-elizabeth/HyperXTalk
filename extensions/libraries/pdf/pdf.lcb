@@ -1,0 +1,418 @@
+/**
+Opens PDF files, reports page count and page
+size, extracts page text and renders pages to pixel data, using PDFium
+(https://pdfium.googlesource.com/pdfium/) through LCB's foreign function
+interface.  There is no C glue: every PDFium call is bound directly.
+
+A document is referred to from script by the integer
+that pdfOpen returns.  Pages are numbered from 1.
+*/
+
+library com.hyperxtalk.library.pdf
+
+use com.livecode.foreign
+
+metadata title is "PDF"
+metadata author is "Stam Kapetanakis"
+metadata version is "0.2.0"
+
+--------------------------------------------------------------------------------
+-- PDFium
+
+private foreign handler FPDF_InitLibrary() returns nothing \
+   binds to "c:pdfium>FPDF_InitLibrary"
+private foreign handler FPDF_GetLastError() returns CULong \
+   binds to "c:pdfium>FPDF_GetLastError"
+
+private foreign handler FPDF_LoadDocument(in pPath as ZStringUTF8, in pPassword as ZStringUTF8) returns optional Pointer \
+   binds to "c:pdfium>FPDF_LoadDocument"
+private foreign handler FPDF_CloseDocument(in pDocument as Pointer) returns nothing \
+   binds to "c:pdfium>FPDF_CloseDocument"
+private foreign handler FPDF_GetPageCount(in pDocument as Pointer) returns CInt \
+   binds to "c:pdfium>FPDF_GetPageCount"
+
+private foreign handler FPDF_LoadPage(in pDocument as Pointer, in pIndex as CInt) returns optional Pointer \
+   binds to "c:pdfium>FPDF_LoadPage"
+private foreign handler FPDF_ClosePage(in pPage as Pointer) returns nothing \
+   binds to "c:pdfium>FPDF_ClosePage"
+private foreign handler FPDF_GetPageWidthF(in pPage as Pointer) returns CFloat \
+   binds to "c:pdfium>FPDF_GetPageWidthF"
+private foreign handler FPDF_GetPageHeightF(in pPage as Pointer) returns CFloat \
+   binds to "c:pdfium>FPDF_GetPageHeightF"
+
+private foreign handler FPDFBitmap_Create(in pWidth as CInt, in pHeight as CInt, in pAlpha as CInt) returns optional Pointer \
+   binds to "c:pdfium>FPDFBitmap_Create"
+private foreign handler FPDFBitmap_FillRect(in pBitmap as Pointer, in pLeft as CInt, in pTop as CInt, in pWidth as CInt, in pHeight as CInt, in pColor as CULong) returns CInt \
+   binds to "c:pdfium>FPDFBitmap_FillRect"
+private foreign handler FPDFBitmap_GetBuffer(in pBitmap as Pointer) returns Pointer \
+   binds to "c:pdfium>FPDFBitmap_GetBuffer"
+private foreign handler FPDFBitmap_GetStride(in pBitmap as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFBitmap_GetStride"
+private foreign handler FPDFBitmap_Destroy(in pBitmap as Pointer) returns nothing \
+   binds to "c:pdfium>FPDFBitmap_Destroy"
+private foreign handler FPDF_RenderPageBitmap(in pBitmap as Pointer, in pPage as Pointer, in pStartX as CInt, in pStartY as CInt, in pSizeX as CInt, in pSizeY as CInt, in pRotate as CInt, in pFlags as CInt) returns nothing \
+   binds to "c:pdfium>FPDF_RenderPageBitmap"
+
+private foreign handler FPDFText_LoadPage(in pPage as Pointer) returns optional Pointer \
+   binds to "c:pdfium>FPDFText_LoadPage"
+private foreign handler FPDFText_ClosePage(in pTextPage as Pointer) returns nothing \
+   binds to "c:pdfium>FPDFText_ClosePage"
+private foreign handler FPDFText_CountChars(in pTextPage as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_CountChars"
+private foreign handler FPDFText_GetText(in pTextPage as Pointer, in pStart as CInt, in pCount as CInt, in pBuffer as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_GetText"
+
+private foreign handler FPDFText_FindStart(in pTextPage as Pointer, in pFindWhat as ZStringUTF16, in pFlags as CULong, in pStartIndex as CInt) returns optional Pointer \
+   binds to "c:pdfium>FPDFText_FindStart"
+private foreign handler FPDFText_FindNext(in pSearch as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_FindNext"
+private foreign handler FPDFText_GetSchResultIndex(in pSearch as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_GetSchResultIndex"
+private foreign handler FPDFText_GetSchCount(in pSearch as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_GetSchCount"
+private foreign handler FPDFText_FindClose(in pSearch as Pointer) returns nothing \
+   binds to "c:pdfium>FPDFText_FindClose"
+private foreign handler FPDFText_CountRects(in pTextPage as Pointer, in pStart as CInt, in pCount as CInt) returns CInt \
+   binds to "c:pdfium>FPDFText_CountRects"
+private foreign handler FPDFText_GetRect(in pTextPage as Pointer, in pIndex as CInt, out rLeft as CDouble, out rTop as CDouble, out rRight as CDouble, out rBottom as CDouble) returns CInt \
+   binds to "c:pdfium>FPDFText_GetRect"
+private foreign handler FPDF_PageToDevice(in pPage as Pointer, in pStartX as CInt, in pStartY as CInt, in pSizeX as CInt, in pSizeY as CInt, in pRotate as CInt, in pPageX as CDouble, in pPageY as CDouble, out rDeviceX as CInt, out rDeviceY as CInt) returns CInt \
+   binds to "c:pdfium>FPDF_PageToDevice"
+
+-- FPDF_RenderPageBitmap flags
+constant kRenderAnnotations is 1
+constant kRenderReverseByteOrder is 16
+
+--------------------------------------------------------------------------------
+-- Engine functions, used to turn PDFium's buffers into engine values.  An
+-- empty library name binds to the engine itself.
+
+private foreign handler MCMemoryAllocate(in pSize as UIntSize, out rBlock as Pointer) returns CBool \
+   binds to "MCMemoryAllocate"
+private foreign handler MCMemoryDeallocate(in pBlock as Pointer) returns nothing \
+   binds to "MCMemoryDeallocate"
+private foreign handler MCStringCreateWithChars(in pChars as Pointer, in pCount as LCUIndex, out rString as String) returns CBool \
+   binds to "MCStringCreateWithChars"
+private foreign handler MCDataCreateWithBytes(in pBytes as Pointer, in pCount as LCUIndex, out rData as Data) returns CBool \
+   binds to "MCDataCreateWithBytes"
+
+--------------------------------------------------------------------------------
+
+private variable mInitialised as Boolean
+private variable mDocuments as Array
+private variable mLastId as Integer
+
+private handler EnsureInitialised() returns nothing
+   if mInitialised then
+      return
+   end if
+   unsafe
+      FPDF_InitLibrary()
+   end unsafe
+   put the empty array into mDocuments
+   put 0 into mLastId
+   put true into mInitialised
+end handler
+
+private handler DocumentKey(in pDocument as Integer) returns String
+   return pDocument formatted as string
+end handler
+
+private handler FetchDocument(in pDocument as Integer) returns Pointer
+   EnsureInitialised()
+   variable tKey as String
+   put DocumentKey(pDocument) into tKey
+   if tKey is not among the keys of mDocuments then
+      throw "pdf: no open document" && tKey
+   end if
+   return mDocuments[tKey]
+end handler
+
+private unsafe handler LoadPage(in pDocument as Pointer, in pPage as Integer) returns Pointer
+   if pPage < 1 or pPage > FPDF_GetPageCount(pDocument) then
+      throw "pdf: no page" && (pPage formatted as string)
+   end if
+   variable tPage as optional Pointer
+   put FPDF_LoadPage(pDocument, pPage - 1) into tPage
+   if tPage is nothing then
+      throw "pdf: could not load page" && (pPage formatted as string)
+   end if
+   return tPage
+end handler
+
+private handler LoadErrorText(in pCode as Integer) returns String
+   if pCode is 2 then
+      return "file not found or could not be opened"
+   else if pCode is 3 then
+      return "not a PDF file or the file is damaged"
+   else if pCode is 4 then
+      return "a password is needed or the password is wrong"
+   else if pCode is 5 then
+      return "unsupported security scheme"
+   end if
+   return "error" && (pCode formatted as string)
+end handler
+
+--------------------------------------------------------------------------------
+
+/**
+Summary: Opens a PDF file.
+
+pPath: The path of the PDF file.
+pPassword: The password, or empty if the file has none.
+
+Returns: An integer that identifies the open document in the other handlers.
+
+Description:
+Throws an error if the file cannot be opened. Close the document with
+<pdfClose> when it is no longer needed; the file stays open until then.
+*/
+public handler pdfOpen(in pPath as String, in pPassword as String) returns Integer
+   EnsureInitialised()
+   variable tDocument as optional Pointer
+   variable tError as Integer
+   unsafe
+      put FPDF_LoadDocument(pPath, pPassword) into tDocument
+      if tDocument is nothing then
+         put FPDF_GetLastError() into tError
+      end if
+   end unsafe
+   if tDocument is nothing then
+      throw "pdf: could not open" && pPath & ":" && LoadErrorText(tError)
+   end if
+   add 1 to mLastId
+   put tDocument into mDocuments[DocumentKey(mLastId)]
+   return mLastId
+end handler
+
+/**
+Summary: Closes a document opened with <pdfOpen>.
+
+pDocument: The document.
+*/
+public handler pdfClose(in pDocument as Integer) returns nothing
+   variable tDocument as Pointer
+   put FetchDocument(pDocument) into tDocument
+   unsafe
+      FPDF_CloseDocument(tDocument)
+   end unsafe
+   delete mDocuments[DocumentKey(pDocument)]
+end handler
+
+/**
+Summary: The number of pages in a document.
+
+pDocument: The document.
+
+Returns: The number of pages.
+*/
+public handler pdfPageCount(in pDocument as Integer) returns Integer
+   variable tDocument as Pointer
+   put FetchDocument(pDocument) into tDocument
+   unsafe
+      return FPDF_GetPageCount(tDocument)
+   end unsafe
+end handler
+
+/**
+Summary: The size of a page.
+
+pDocument: The document.
+pPage: The page number, from 1.
+
+Returns: The width and height in points (1/72 inch), separated by a comma.
+*/
+public handler pdfPageSize(in pDocument as Integer, in pPage as Integer) returns String
+   variable tDocument as Pointer
+   put FetchDocument(pDocument) into tDocument
+   variable tWidth as Number
+   variable tHeight as Number
+   unsafe
+      variable tPage as Pointer
+      put LoadPage(tDocument, pPage) into tPage
+      put FPDF_GetPageWidthF(tPage) into tWidth
+      put FPDF_GetPageHeightF(tPage) into tHeight
+      FPDF_ClosePage(tPage)
+   end unsafe
+   return (tWidth formatted as string) & "," & (tHeight formatted as string)
+end handler
+
+/**
+Summary: The text of a page.
+
+pDocument: The document.
+pPage: The page number, from 1.
+
+Returns: The text of the page, in reading order as PDFium works it out.
+*/
+public handler pdfPageText(in pDocument as Integer, in pPage as Integer) returns String
+   variable tDocument as Pointer
+   put FetchDocument(pDocument) into tDocument
+   variable tText as String
+   put "" into tText
+   unsafe
+      variable tPage as Pointer
+      put LoadPage(tDocument, pPage) into tPage
+      variable tTextPage as optional Pointer
+      put FPDFText_LoadPage(tPage) into tTextPage
+      if tTextPage is not nothing then
+         variable tCount as Integer
+         put FPDFText_CountChars(tTextPage) into tCount
+         if tCount > 0 then
+            -- UTF-16 with a terminating zero
+            variable tBuffer as Pointer
+            if MCMemoryAllocate((tCount + 1) * 2, tBuffer) then
+               variable tWritten as Integer
+               put FPDFText_GetText(tTextPage, 0, tCount, tBuffer) into tWritten
+               if tWritten > 1 then
+                  MCStringCreateWithChars(tBuffer, tWritten - 1, tText)
+               end if
+               MCMemoryDeallocate(tBuffer)
+            end if
+         end if
+         FPDFText_ClosePage(tTextPage)
+      end if
+      FPDF_ClosePage(tPage)
+   end unsafe
+   return tText
+end handler
+
+/**
+Summary: Finds text on a page.
+
+pDocument: The document.
+pPage: The page number, from 1.
+pText: The text to look for.
+pCaseSensitive: Whether upper and lower case must match.
+
+Returns: One line for each rectangle covered by a match, as
+"match,left,top,right,bottom". The match number counts from 1; a match that
+runs over two lines of the page has two rectangles. The rectangle is in
+points from the top left of the page, so multiply it by the scale given to
+<pdfRenderPage> to place it on the rendered page. Empty if nothing matches.
+*/
+public handler pdfFindText(in pDocument as Integer, in pPage as Integer, in pText as String, in pCaseSensitive as Boolean) returns String
+   variable tDocument as Pointer
+   put FetchDocument(pDocument) into tDocument
+   variable tResult as String
+   put "" into tResult
+   if pText is "" then
+      return tResult
+   end if
+   variable tFlags as Integer
+   put 0 into tFlags
+   if pCaseSensitive then
+      put 1 into tFlags
+   end if
+   unsafe
+      variable tPage as Pointer
+      put LoadPage(tDocument, pPage) into tPage
+      -- Work in hundredths of a point, as PDFium converts to whole numbers.
+      variable tWidth as Integer
+      variable tHeight as Integer
+      put the rounded of (FPDF_GetPageWidthF(tPage) * 100) into tWidth
+      put the rounded of (FPDF_GetPageHeightF(tPage) * 100) into tHeight
+      variable tTextPage as optional Pointer
+      put FPDFText_LoadPage(tPage) into tTextPage
+      if tTextPage is not nothing then
+         variable tSearch as optional Pointer
+         put FPDFText_FindStart(tTextPage, pText, tFlags, 0) into tSearch
+         if tSearch is not nothing then
+            variable tMatch as Integer
+            put 0 into tMatch
+            repeat while FPDFText_FindNext(tSearch) is not 0
+               add 1 to tMatch
+               variable tRectCount as Integer
+               put FPDFText_CountRects(tTextPage, FPDFText_GetSchResultIndex(tSearch), FPDFText_GetSchCount(tSearch)) into tRectCount
+               variable tRect as Integer
+               repeat with tRect from 0 up to tRectCount - 1
+                  variable tL as Number
+                  variable tT as Number
+                  variable tR as Number
+                  variable tB as Number
+                  variable tX1 as Integer
+                  variable tY1 as Integer
+                  variable tX2 as Integer
+                  variable tY2 as Integer
+                  FPDFText_GetRect(tTextPage, tRect, tL, tT, tR, tB)
+                  FPDF_PageToDevice(tPage, 0, 0, tWidth, tHeight, 0, tL, tT, tX1, tY1)
+                  FPDF_PageToDevice(tPage, 0, 0, tWidth, tHeight, 0, tR, tB, tX2, tY2)
+                  if tResult is not "" then
+                     put "\n" after tResult
+                  end if
+                  put (tMatch formatted as string) & "," & \
+                        (((the minimum of tX1 and tX2) / 100) formatted as string) & "," & \
+                        (((the minimum of tY1 and tY2) / 100) formatted as string) & "," & \
+                        (((the maximum of tX1 and tX2) / 100) formatted as string) & "," & \
+                        (((the maximum of tY1 and tY2) / 100) formatted as string) after tResult
+               end repeat
+            end repeat
+            FPDFText_FindClose(tSearch)
+         end if
+         FPDFText_ClosePage(tTextPage)
+      end if
+      FPDF_ClosePage(tPage)
+   end unsafe
+   return tResult
+end handler
+
+/**
+Summary: Renders a page to pixel data.
+
+pDocument: The document.
+pPage: The page number, from 1.
+pScale: Pixels per point. 1 gives 72 dpi, 2 gives 144 dpi.
+
+Returns: An array with the keys "width" and "height" (in pixels) and
+"imageData", which can be set as the imageData of an image of that size.
+
+Description:
+The page is drawn on a white background, with its annotations.
+*/
+public handler pdfRenderPage(in pDocument as Integer, in pPage as Integer, in pScale as Number) returns Array
+   variable tDocument as Pointer
+   put FetchDocument(pDocument) into tDocument
+   if pScale <= 0 then
+      throw "pdf: the scale must be more than 0"
+   end if
+
+   variable tWidth as Integer
+   variable tHeight as Integer
+   variable tPixels as Data
+   variable tRendered as Boolean
+   put false into tRendered
+   unsafe
+      variable tPage as Pointer
+      put LoadPage(tDocument, pPage) into tPage
+      put the maximum of 1 and the rounded of (FPDF_GetPageWidthF(tPage) * pScale) into tWidth
+      put the maximum of 1 and the rounded of (FPDF_GetPageHeightF(tPage) * pScale) into tHeight
+
+      variable tBitmap as optional Pointer
+      put FPDFBitmap_Create(tWidth, tHeight, 1) into tBitmap
+      if tBitmap is not nothing then
+         FPDFBitmap_FillRect(tBitmap, 0, 0, tWidth, tHeight, 4294967295)
+         FPDF_RenderPageBitmap(tBitmap, tPage, 0, 0, tWidth, tHeight, 0, kRenderAnnotations + kRenderReverseByteOrder)
+         put MCDataCreateWithBytes(FPDFBitmap_GetBuffer(tBitmap), FPDFBitmap_GetStride(tBitmap) * tHeight, tPixels) into tRendered
+         FPDFBitmap_Destroy(tBitmap)
+      end if
+      FPDF_ClosePage(tPage)
+   end unsafe
+   if not tRendered then
+      throw "pdf: not enough memory to render page" && (pPage formatted as string)
+   end if
+
+   -- PDFium wrote R,G,B,A for each pixel and imageData wants x,R,G,B.  The
+   -- page is opaque, so moving everything along by one byte gives exactly that.
+   variable tImageData as Data
+   put the byte with code 255 into tImageData
+   put byte 1 to -2 of tPixels after tImageData
+
+   variable tResult as Array
+   put the empty array into tResult
+   put tWidth into tResult["width"]
+   put tHeight into tResult["height"]
+   put tImageData into tResult["imageData"]
+   return tResult
+end handler
+
+end library
