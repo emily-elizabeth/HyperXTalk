@@ -21,7 +21,7 @@ customProperties
 textFont												
 textSize												
 textStyle												
-lockLoc							true					
+lockLoc							false					
 blendLevel												
 ink												
 dropShadow												

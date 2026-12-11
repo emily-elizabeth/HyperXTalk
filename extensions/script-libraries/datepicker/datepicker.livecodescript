@@ -114,6 +114,8 @@ constant kFootTop = 268
 constant kFootH = 28
 constant kCalWidth = 248
 constant kCalHeight = 308
+constant kMinFieldWidth = 90
+constant kMinFieldHeight = 22
 constant kPopupGap = 4
 constant kMinSerial = -719162
 constant kMaxSerial = 2932896
@@ -176,7 +178,7 @@ command hxtCreateDateField pName, pRect, pOwner
    set the style of graphic "ico1" of tGroup to "roundRect"
    set the roundRadius of graphic "ico1" of tGroup to 5
    set the textSize of tGroup to 13
-   set the lockLoc of tGroup to true
+   set the lockLoc of tGroup to false
    set the selectGroupedControls of tGroup to false
    set the cHxtKind of tGroup to "field"
    set the cFirstDay of tGroup to "auto"
@@ -1350,6 +1352,10 @@ on hxtdpLayout pRect
    put item 2 of pRect into tTop
    put item 3 of pRect into tRight
    put item 4 of pRect into tBottom
+   # Never smaller than a short date and the button need.
+   put max(tRight, tLeft + kMinFieldWidth) into tRight
+   put max(tBottom, tTop + kMinFieldHeight) into tBottom
+   put box(tLeft, tTop, tRight, tBottom) into pRect
    put tBottom - tTop into tHigh
    lock screen
    lock messages
@@ -1383,9 +1389,26 @@ on hxtdpLayout pRect
 end hxtdpLayout
 
 # The group was resized, with the pointer tool or by setting its rect.
+# A date field takes any size. A calendar has one size, so it is put back
+# to it, from its top left corner, and is never cut off.
 on resizeControl
-   if myKind() is not "field" then pass resizeControl
-   dispatch "hxtdpLayout" to me with the rect of me
+   local tLeft, tTop
+   switch myKind()
+      case "field"
+         dispatch "hxtdpLayout" to me with the rect of me
+         break
+      case "calendar"
+         put the left of graphic "bg" of me into tLeft
+         put the top of graphic "bg" of me into tTop
+         if the left of me > tLeft then put the left of me into tLeft
+         if the top of me > tTop then put the top of me into tTop
+         lock messages
+         set the rect of me to box(tLeft, tTop, tLeft + kCalWidth, tTop + kCalHeight)
+         unlock messages
+         break
+      default
+         pass resizeControl
+   end switch
 end resizeControl
 
 private command styleField
