@@ -19,5 +19,7 @@ com.livecode.interface.classic.Slider
 com.livecode.interface.classic.LittleArrows
 com.livecode.interface.classic.Scrollbar
 com.livecode.interface.classic.Splitter
+com.livecode.interface.classic.DateField
+com.livecode.interface.classic.Calendar
 com.livecode.interface.classic.Image
 com.livecode.interface.classic.Player

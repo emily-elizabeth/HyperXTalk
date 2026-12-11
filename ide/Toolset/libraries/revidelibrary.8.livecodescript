@@ -50,6 +50,13 @@ constant kSplitterLibraryNames = "com.hyperxtalk.library.splitter,hxtSplitter"
 # What the inspector shows for a side of a splitter that has no control.
 constant kSplitterNoControl = "none"
 
+# The script library that makes date fields and calendars and is their
+# behaviour. Controls made by a copy of the library under its own name
+# ("hxtDatePicker") are recognised too.
+constant kDatePickerLibrary = "com.hyperxtalk.library.datepicker"
+constant kDatePickerLibraryNames = "com.hyperxtalk.library.datepicker,hxtDatePicker"
+constant kDatePickerWeekdays = "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"
+
 # Reads in all the tool data
 local sToolDefinition
 private on __toolDefinitionsRead
@@ -724,6 +731,9 @@ on the values of the object's properties.
 function ideObjectTypeFromObject pObjectID
    if __objectIsSplitter(pObjectID) then
       return "com.livecode.interface.classic.Splitter"
+   end if
+   if __datePickerType(pObjectID) is not empty then
+      return __datePickerType(pObjectID)
    end if
    switch word 1 of the name of pObjectID
       case "stack"
@@ -1900,7 +1910,7 @@ function revIDEClassicControls
    local tReturnData
    repeat for each key tIndex in sClassicObjectProperties
       if tIndex is "com.livecode.interface.classic.widget" then next repeat
-      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter" then
+      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter,date field,calendar" then
          put sClassicObjectProperties[tIndex] into tReturnData[tIndex]
       end if
    end repeat
@@ -3968,9 +3978,29 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
             put "graphic" into tObjectType
          end if
          
-         # A classic control
-         do "create" && tObjectType
-         put the long ID of the last control into tCreatedControlID
+         if tObjectType is among the items of "date field,calendar" then
+            # A date field or calendar is a group that the date picker
+            # library makes, and is the behaviour of.
+            if there is not a stack kDatePickerLibrary then
+               return __revIDEError("The Date Picker library is not loaded")
+            end if
+            # The library is told where: a dispatched handler has the
+            # library's own stack as its default stack.
+            local tDatePickerOwner
+            put the long id of this card into tDatePickerOwner
+            unlock messages
+            if tObjectType is "date field" then
+               dispatch "hxtCreateDateField" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
+            else
+               dispatch "hxtCreateCalendar" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
+            end if
+            put the result into tCreatedControlID
+            lock messages
+         else
+            # A classic control
+            do "create" && tObjectType
+            put the long ID of the last control into tCreatedControlID
+         end if
       end if
       
       put sClassicObjectProperties[pObjectTypeID]["properties"] into tObjPropsA
@@ -6747,6 +6777,121 @@ function revIDESplitterControlOptions
    end repeat
    return tList
 end revIDESplitterControlOptions
+
+################################################################################
+# Date field and calendar
+################################################################################
+
+# The object type of a date field or calendar; empty for anything else.
+private function __datePickerType pObjectID
+   local tBehavior, tKind
+   if word 1 of the name of pObjectID is not "group" then
+      return empty
+   end if
+   try
+      put the behavior of pObjectID into tBehavior
+      if tBehavior is not empty then
+         if the short name of tBehavior is among the items of kDatePickerLibraryNames then
+            put the cHxtKind of pObjectID into tKind
+         end if
+      end if
+   end try
+   switch tKind
+      case "field"
+         return "com.livecode.interface.classic.DateField"
+      case "calendar"
+         return "com.livecode.interface.classic.Calendar"
+   end switch
+   return empty
+end __datePickerType
+
+/**
+The getter the property inspector uses for the properties of a date field
+or calendar. The first day of the week is shown by name.
+*/
+function revIDEGetDatePickerProperty pObject, pProperty
+   local tValue
+   switch pProperty
+      case "hxtDate"
+         put the hxtDate of pObject into tValue
+         break
+      case "hxtMinDate"
+         put the hxtMinDate of pObject into tValue
+         break
+      case "hxtMaxDate"
+         put the hxtMaxDate of pObject into tValue
+         break
+      case "hxtFirstDayOfWeek"
+         put the hxtFirstDayOfWeek of pObject into tValue
+         if tValue is an integer then
+            put item tValue of kDatePickerWeekdays into tValue
+         end if
+         break
+      case "hxtAppearance"
+         put the hxtAppearance of pObject into tValue
+         break
+      case "hxtAccentColor"
+         put the hxtAccentColor of pObject into tValue
+         break
+      case "hxtDateFormat"
+         put the hxtDateFormat of pObject into tValue
+         break
+      case "hxtPlaceholder"
+         put the hxtPlaceholder of pObject into tValue
+         break
+   end switch
+   return tValue
+end revIDEGetDatePickerProperty
+
+/**
+The setter the property inspector uses for the properties of a date field
+or calendar. A date is typed as the user of the control would type it. A
+value the control does not accept is reported and leaves the property as
+it was.
+*/
+on revIDESetDatePickerProperty pObject, pProperty, pValue
+   local tError
+   try
+      switch pProperty
+         case "hxtDate"
+            set the hxtDate of pObject to pValue
+            break
+         case "hxtMinDate"
+            set the hxtMinDate of pObject to pValue
+            break
+         case "hxtMaxDate"
+            set the hxtMaxDate of pObject to pValue
+            break
+         case "hxtFirstDayOfWeek"
+            if pValue is among the items of kDatePickerWeekdays then
+               put itemOffset(pValue, kDatePickerWeekdays) into pValue
+            end if
+            set the hxtFirstDayOfWeek of pObject to pValue
+            break
+         case "hxtAppearance"
+            set the hxtAppearance of pObject to pValue
+            break
+         case "hxtAccentColor"
+            set the hxtAccentColor of pObject to pValue
+            break
+         case "hxtDateFormat"
+            set the hxtDateFormat of pObject to pValue
+            break
+         case "hxtPlaceholder"
+            set the hxtPlaceholder of pObject to pValue
+            break
+      end switch
+   catch tError
+      # The library's own errors read "hxtDatePicker: ..."; anything else
+      # is an engine error, which would mean nothing to the user.
+      if tError begins with "hxtDatePicker:" then
+         delete word 1 of tError
+      else
+         put "that value cannot be used here" into tError
+      end if
+      answer error "Date picker:" && tError
+   end try
+end revIDESetDatePickerProperty
 
 on revIDESetDataGridProperty pObj, pProperty, pValue
    switch pProperty 
