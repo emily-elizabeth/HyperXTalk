@@ -88,6 +88,22 @@ on TestOpenPrintingBadDest
       EE_PRINT_UNKNOWNDST
 end TestOpenPrintingBadDest
 
+-- The printerOutput is read and then set to "device" again, as a script
+-- does after printing to a file. Reading it ended the engine (a C string
+-- formatted with %@ in exec-printing.cpp), and setting it to "device"
+-- threw: the parser went on to look for "file:" after taking "device".
+on TestThePrinterOutputCanBeReadAndSetToDevice
+   TestSkipIfNot "desktop"
+
+   local tOutput
+   put the printerOutput into tOutput
+   TestAssert "the printerOutput can be read", tOutput is not empty
+   set the printerOutput to "device"
+   TestAssert "the printerOutput can be set to device", \
+         the printerOutput is "device"
+   set the printerOutput to tOutput
+end TestThePrinterOutputCanBeReadAndSetToDevice
+
 -- OXT-Beyond: the printer's settings that are text (the printerOutput's
 -- file, the printTitle, the printCommand and the printFontTable) and its
 -- printRanges, each set again. The engine freed the text with delete when
