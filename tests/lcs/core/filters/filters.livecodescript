@@ -217,6 +217,25 @@ TestAssert "test", urldecode("%3F") is "?"
 TestAssert "test", urldecode("abcde") is "abcde"
 
 end TestFiltersUrldecode
+
+on TestFiltersUrldecodeTrailingPercent
+   -- A hex digit missing at the end reads as 0. The second one used to be
+   -- read from one byte past the text, so a trailing "%" gave a different
+   -- result from run to run and from build to build.
+   local tSame
+   put true into tSame
+   repeat 200 times
+      if urlDecode("5%") is not ("5" & numToByte(0)) then
+         put false into tSame
+      end if
+   end repeat
+   TestAssert "a trailing % is a zero byte, every time", tSame
+   TestAssert "a lone % is a zero byte", urlDecode("%") is numToByte(0)
+   TestAssert "a % with one digit at the end", urlDecode("5%4") is "5@"
+   TestAssert "a lone % with one digit", urlDecode("%4") is "@"
+   TestAssert "a full escape at the end is unchanged", urlDecode("a%3F") is "a?"
+   TestAssert "a %0D is dropped, as before", urlDecode("a%0Db") is "ab"
+end TestFiltersUrldecodeTrailingPercent
 on TestFiltersUrlencode
 
 TestAssert "test", urlencode(" ") is "%20" // HXT changed from '+'

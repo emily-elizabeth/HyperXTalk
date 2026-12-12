@@ -185,3 +185,91 @@ TEST(string, surrogate_unicode_props)
     const int kSPUA_B_Upper = 0x10FFFD + 1; // non-inclusive
     check_bidi_of_surrogate_range(kSPUA_B_Lower, kSPUA_B_Upper);
 }
+
+// The native character set's "e acute" (U+00E9), whichever set it is.
+static char_t native_e_acute()
+{
+    const unichar_t t_char = 0x00E9;
+    MCAutoStringRef t_string;
+    if (!MCStringCreateWithChars(&t_char, 1, &t_string) || !MCStringIsNative(*t_string))
+        return 0;
+    return MCStringGetNativeCharAtIndex(*t_string, 0);
+}
+
+TEST(string, nativize_after_composing)
+//
+// Text whose characters do not map to native ones, but compose to ones that
+// do ("e" and a combining acute accent make a native "e acute"), is made
+// native from its normalised copy, which is then native itself: its bytes
+// were read as 16-bit characters, past its end.
+//
+{
+    const unichar_t t_decomposed[] = {'C', 'a', 'f', 'e', 0x0301, ' ', 'a', 'u', ' ', 'l', 'a', 'i', 't'};
+    MCAutoStringRef t_string;
+    ASSERT_TRUE(MCStringCreateWithChars(t_decomposed, sizeof(t_decomposed) / sizeof(t_decomposed[0]), &t_string));
+
+    uindex_t t_length = 0;
+    const char_t *t_native = MCStringGetNativeCharPtrAndLength(*t_string, t_length);
+    ASSERT_NE(t_native, nullptr);
+    ASSERT_EQ(t_length, 12u);
+    char_t t_e_acute = native_e_acute();
+    ASSERT_NE(t_e_acute, 0);
+    const char_t t_expected[] = {'C', 'a', 'f', t_e_acute, ' ', 'a', 'u', ' ', 'l', 'a', 'i', 't'};
+    EXPECT_EQ(0, memcmp(t_native, t_expected, sizeof(t_expected)));
+    EXPECT_EQ(t_native[t_length], 0);
+}
+
+TEST(string, nativize_after_composing_with_unmappable)
+//
+// The same with a character that has no native form: that grapheme becomes
+// "?", the composed one its native character.
+//
+{
+    const unichar_t t_chars[] = {'e', 0x0301, 0xD83D, 0xDE00, 'x'};
+    MCAutoStringRef t_string;
+    ASSERT_TRUE(MCStringCreateWithChars(t_chars, 5, &t_string));
+
+    uindex_t t_length = 0;
+    const char_t *t_native = MCStringGetNativeCharPtrAndLength(*t_string, t_length);
+    ASSERT_NE(t_native, nullptr);
+    ASSERT_EQ(t_length, 3u);
+    char_t t_e_acute = native_e_acute();
+    EXPECT_EQ(t_native[0], t_e_acute);
+    EXPECT_EQ(t_native[1], '?');
+    EXPECT_EQ(t_native[2], 'x');
+}
+
+TEST(string, map_codepoint_indices_after_surrogate_pair)
+//
+// Codepoint ranges count codepoints all the way: the walk used to stop by
+// code units, so a range after a surrogate pair came out short or empty.
+//
+{
+    // "a", U+1F600, "b", U+1F601, "c"
+    const unichar_t t_chars[] = {'a', 0xD83D, 0xDE00, 'b', 0xD83D, 0xDE01, 'c'};
+    MCAutoStringRef t_string;
+    ASSERT_TRUE(MCStringCreateWithChars(t_chars, 7, &t_string));
+
+    const uindex_t t_expected[][2] = {{0, 1}, {1, 2}, {3, 1}, {4, 2}, {6, 1}, {7, 0}};
+    for (uindex_t i = 0; i < 6; i++)
+    {
+        MCRange t_units;
+        ASSERT_TRUE(MCStringMapCodepointIndices(*t_string, MCRangeMake(i, 1), t_units));
+        EXPECT_EQ(t_units.offset, t_expected[i][0]) << "codepoint " << i + 1;
+        EXPECT_EQ(t_units.length, t_expected[i][1]) << "codepoint " << i + 1;
+    }
+
+    MCRange t_units;
+    ASSERT_TRUE(MCStringMapCodepointIndices(*t_string, MCRangeMake(1, 3), t_units));
+    EXPECT_EQ(t_units.offset, 1u);
+    EXPECT_EQ(t_units.length, 5u);
+    ASSERT_TRUE(MCStringMapCodepointIndices(*t_string, MCRangeMake(0, UINDEX_MAX), t_units));
+    EXPECT_EQ(t_units.offset, 0u);
+    EXPECT_EQ(t_units.length, 7u);
+
+    // and back
+    MCRange t_codepoints;
+    ASSERT_TRUE(MCStringUnmapCodepointIndices(*t_string, MCRangeMake(3, 3), t_codepoints));
+    EXPECT_EQ(t_codepoints.offset, 2u);
+    EXPECT_EQ(t_codepoints.length, 2u);
+}

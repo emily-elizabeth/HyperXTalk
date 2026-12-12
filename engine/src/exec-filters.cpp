@@ -194,14 +194,21 @@ bool MCFiltersUrlDecode(MCStringRef p_source, bool p_use_utf8, MCStringRef& r_re
 	{
 		if (*sptr == '%')
 		{
-            uint1 source = MCS_toupper(*++sptr);
+            // OXT-Beyond: a digit missing at the end ("5%", "5%4") reads
+            // as 0, as the zero byte that ends the copy always gave for
+            // the first of them. The second used to be read from one byte
+            // past the copy, so "5%" gave "5" and a zero byte on 0.2.7,
+            // "5" and a tab on 0.2.8-dp.4, and now and then anything.
+            uint1 source = sptr + 1 < eptr ? MCS_toupper(sptr[1]) : 0;
+            sptr++;
 			uint1 value = 0;
 			if (isdigit(source))
 				value = (source - '0') << 4;
 			else
 				if (source >= 'A' && source <= 'F')
 					value = (source - 'A' + 10) << 4;
-			source = MCS_toupper(*++sptr);
+			source = sptr + 1 < eptr ? MCS_toupper(sptr[1]) : 0;
+			sptr++;
 			if (isdigit(source))
 				value += source - '0';
 			else
