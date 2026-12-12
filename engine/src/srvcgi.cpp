@@ -543,6 +543,18 @@ static uindex_t strchr_limit(MCDataRef p_data, char_t p_char, uindex_t p_index)
     return t_found_index;
 }
 
+// OXT-Beyond: whether the byte at p_index of p_data is p_byte, where an index
+// at or past the data's end is no byte at all. cgi_unescape_url asks about the
+// bytes at its own count less one and less two, and that count is not the
+// data's length (see below): an index it gave could name a byte past the end,
+// or, below zero, wrap round to about four billion. MCDataGetByteAtIndex
+// checks nothing, so the first read memory past the decoded bytes and the
+// second ended the page ("?a=ab%zzz" made the engine exit on signal 11).
+static bool cgi_data_byte_is(MCDataRef p_data, uindex_t p_index, byte_t p_byte)
+{
+	return p_index < MCDataGetLength(p_data) && MCDataGetByteAtIndex(p_data, p_index) == p_byte;
+}
+
 static void cgi_unescape_url(MCDataRef p_url, MCRange p_url_range, MCDataRef &r_unescaped_url)
 {
     uindex_t t_index;
@@ -582,9 +594,17 @@ static void cgi_unescape_url(MCDataRef p_url, MCRange p_url_range, MCDataRef &r_
 
             t_index += 3;
 
+            // OXT-Beyond: t_unescaped_length counts the bytes a "+" or a "%xx"
+            //   made, not the bytes copied as they were, and is not lowered
+            //   when a CR is removed, so it is not the data's length and these
+            //   two bytes are not always the last two. What a request decodes
+            //   to has always followed from that (an encoded CR LF mostly keeps
+            //   its CR), and server scripts rely on it, so the count is left as
+            //   it was. Only an index past the data's end changes: it matches
+            //   nothing, where it used to read past the bytes or crash.
             if (MCDataGetLength(*t_unescaped_url) >= 2
-                    && MCDataGetByteAtIndex(*t_unescaped_url, t_unescaped_length - 1) == 10
-                    && MCDataGetByteAtIndex(*t_unescaped_url, t_unescaped_length - 2) == 13)
+                    && cgi_data_byte_is(*t_unescaped_url, t_unescaped_length - 1, 10)
+                    && cgi_data_byte_is(*t_unescaped_url, t_unescaped_length - 2, 13))
                 MCDataRemove(*t_unescaped_url, MCRangeMake(t_unescaped_length - 2, 1));
 
         }
