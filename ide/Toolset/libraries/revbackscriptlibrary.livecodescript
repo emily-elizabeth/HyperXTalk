@@ -2194,13 +2194,25 @@ on revSEDelayTogglePalettes pShow
       end repeat
       
       delete variable sHiddenPalettes
+      
+      # Docked layout: the panes are back, so lay them out again (the
+      # divider between them, and the area left for the user's stacks).
+      revIDEDockLayout
    else
       if the mode of stack "revErrorDisplay" is not 0 and revIDEGetPreference("cSEHideErrors") then
          hide stack "revErrorDisplay"
          put empty into sHiddenPalettes["revErrorDisplay"]
       end if
       
-      if revIDEGetPreference ("cSEHidePalettes") then
+      # Docked layout: the docked panes (and the dividers between them)
+      # fill the edges of the screen and would sit on top of the Script
+      # Editor, so they always make way for it, as if both of these
+      # preferences were ticked. Everything else, a detached pane included,
+      # is an ordinary palette and follows the preferences.
+      local tHidePalettes, tDocked
+      put revIDEGetPreference ("cSEHidePalettes") is true into tHidePalettes
+      put revIDEDockIsOn() into tDocked
+      if tHidePalettes or tDocked then
          local tOpenStacks
          put the openStacks into tOpenStacks
          repeat for each line tStackName in tOpenStacks
@@ -2210,6 +2222,12 @@ on revSEDelayTogglePalettes pShow
             
             if not the visible of stack tStackName then
                next repeat
+            end if
+            
+            if not tHidePalettes then
+               if not (revIDEDockManages(tStackName) or tStackName begins with "revIDEDockDivider") then
+                  next repeat
+               end if
             end if
             
             if (tStackName is not among the items of kDontHide) and the mode of stack tStackName is 4 then
@@ -2229,7 +2247,7 @@ on revSEDelayTogglePalettes pShow
          end repeat
       end if
       -- must be after the others
-      if the mode of stack "Message Box" is not 0 and revIDEGetPreference("cSEHideMessageBox") then
+      if the mode of stack "Message Box" is not 0 and (revIDEGetPreference("cSEHideMessageBox") or (tDocked and revIDEDockManages("Message Box"))) then
          hide stack "Message Box"
          put empty into sHiddenPalettes["Message Box"]
       end if

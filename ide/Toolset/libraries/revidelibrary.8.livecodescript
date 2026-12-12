@@ -50,6 +50,13 @@ constant kSplitterLibraryNames = "com.hyperxtalk.library.splitter,hxtSplitter"
 # What the inspector shows for a side of a splitter that has no control.
 constant kSplitterNoControl = "none"
 
+# The script library that makes date fields and calendars and is their
+# behaviour. Controls made by a copy of the library under its own name
+# ("hxtDatePicker") are recognised too.
+constant kDatePickerLibrary = "com.hyperxtalk.library.datepicker"
+constant kDatePickerLibraryNames = "com.hyperxtalk.library.datepicker,hxtDatePicker"
+constant kDatePickerWeekdays = "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"
+
 # Reads in all the tool data
 local sToolDefinition
 private on __toolDefinitionsRead
@@ -724,6 +731,9 @@ on the values of the object's properties.
 function ideObjectTypeFromObject pObjectID
    if __objectIsSplitter(pObjectID) then
       return "com.livecode.interface.classic.Splitter"
+   end if
+   if __datePickerType(pObjectID) is not empty then
+      return __datePickerType(pObjectID)
    end if
    switch word 1 of the name of pObjectID
       case "stack"
@@ -1900,7 +1910,7 @@ function revIDEClassicControls
    local tReturnData
    repeat for each key tIndex in sClassicObjectProperties
       if tIndex is "com.livecode.interface.classic.widget" then next repeat
-      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter" then
+      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter,date field,calendar" then
          put sClassicObjectProperties[tIndex] into tReturnData[tIndex]
       end if
    end repeat
@@ -2093,10 +2103,39 @@ function ideUserMainStacks
    return __ideRemoveIDEStackNamesFromList(the mainstacks)
 end ideUserMainStacks
 
-private function __ideRemoveIDEStackNamesFromList pStackNames
+# Some of the IDE's own stacks have names that do not mark them as such
+# ("Color Chooser", "Print Dialog", script libraries installed as
+# extensions). They are loaded whenever the dictionary is rebuilt, and then
+# showed up in the Project Browser as if they were the user's. Tell them by
+# where their file is: inside the IDE itself or one of the extensions,
+# libraries or plugins folders.
+private function __ideStackFileIsPartOfIDE pStackName
+   local tFile, tFolder, tFolders
+   if there is not a stack pStackName then return false
+   put the effective filename of stack pStackName into tFile
+   if tFile is empty then return false
+   
+   put revIDESpecialFolderPath("IDE") into tFolders
+   put return & revIDESpecialFolderPath("extensions") after tFolders
+   put return & revIDESpecialFolderPath("user extensions") after tFolders
+   put return & revIDESpecialFolderPath("user libraries") after tFolders
+   put return & revIDESpecialFolderPath("user plugins") after tFolders
+   if not revEnvironmentIsInstalled() then
+      put return & revEnvironmentRepositoryPath() & "/extensions" after tFolders
+   end if
+   repeat for each line tFolder in tFolders
+      if tFolder is empty then next repeat
+      if tFile begins with (tFolder & slash) then return true
+   end repeat
+   return false
+end __ideStackFileIsPartOfIDE
+
+private function __ideRemoveIDEStackNamesFromList pStackNames, pByNameOnly
    local tFiltered
    repeat for each line tName in pStackNames
       if revIDEStackNameIsIDEStack(tName) then next repeat
+      if __ideStackIsAutoCompletePopup(tName) then next repeat
+      if pByNameOnly is not true and __ideStackFileIsPartOfIDE(tName) then next repeat
       if tFiltered is empty then
          put tName into tFiltered
       else
@@ -2106,7 +2145,10 @@ private function __ideRemoveIDEStackNamesFromList pStackNames
    return tFiltered
 end __ideRemoveIDEStackNamesFromList
 
-private function __ideFilterStackNameListWithPreference pStackNames
+# pByNameOnly: true to leave out only the stacks whose names mark them as
+# the IDE's, as this always did. Otherwise stacks are also left out by where
+# their file is: see __ideStackFileIsPartOfIDE.
+private function __ideFilterStackNameListWithPreference pStackNames, pByNameOnly
    # Are IDE stacks required
    local tShowIDEStacks
    put revIDEGetPreference("cShowRevolutionStacks") into tShowIDEStacks
@@ -2115,8 +2157,28 @@ private function __ideFilterStackNameListWithPreference pStackNames
       return pStackNames
    end if
    
-   return __ideRemoveIDEStackNamesFromList(pStackNames)
+   return __ideRemoveIDEStackNamesFromList(pStackNames, pByNameOnly)
 end __ideFilterStackNameListWithPreference
+
+/**
+Returns true if the named stack belongs to the IDE or to something installed
+alongside it (an extension, library or plugin), as opposed to being a stack
+the user is working on.
+*/
+function revIDEStackIsPartOfIDE pStackName
+   if __ideStackIsAutoCompletePopup(pStackName) then return true
+   return revIDEStackNameIsIDEStack(pStackName) or __ideStackFileIsPartOfIDE(pStackName)
+end revIDEStackIsPartOfIDE
+
+# The Script Editor's autocomplete popups are made at run time, so they have
+# no file to go by, and their names do not mark them as the IDE's. They are
+# recognised here by name, for the lists only. They must NOT be made IDE
+# stacks in the full sense (the _ideoverride property): the Script Editor
+# hides the IDE's palettes while it is in front, and the popup would then be
+# hidden the moment it appeared.
+private function __ideStackIsAutoCompletePopup pStackName
+   return pStackName begins with "ideAutoCompletePopup"
+end __ideStackIsAutoCompletePopup
 
 private function __ideRemoveIDEObjectIDsFromList pObjectList
    local tFiltered
@@ -2260,7 +2322,9 @@ returns (array): A numerically keyed (for ordering) array with property:value pa
 function revIDEStacksInUse
    # Get the list of frontscripts
    local tStacksInUse
-   put __ideFilterStackNameListWithPreference(the stacksInUse) into tStacksInUse
+   # By name only: the user's own libraries live in the libraries and
+   # extensions folders, and this section is where they are asked for.
+   put __ideFilterStackNameListWithPreference(the stacksInUse, true) into tStacksInUse
    
    # Create the list of properties to retrieve
    local tProperties
@@ -3865,9 +3929,29 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
             put "graphic" into tObjectType
          end if
          
-         # A classic control
-         do "create" && tObjectType
-         put the long ID of the last control into tCreatedControlID
+         if tObjectType is among the items of "date field,calendar" then
+            # A date field or calendar is a group that the date picker
+            # library makes, and is the behaviour of.
+            if there is not a stack kDatePickerLibrary then
+               return __revIDEError("The Date Picker library is not loaded")
+            end if
+            # The library is told where: a dispatched handler has the
+            # library's own stack as its default stack.
+            local tDatePickerOwner
+            put the long id of this card into tDatePickerOwner
+            unlock messages
+            if tObjectType is "date field" then
+               dispatch "hxtCreateDateField" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
+            else
+               dispatch "hxtCreateCalendar" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
+            end if
+            put the result into tCreatedControlID
+            lock messages
+         else
+            # A classic control
+            do "create" && tObjectType
+            put the long ID of the last control into tCreatedControlID
+         end if
       end if
       
       put sClassicObjectProperties[pObjectTypeID]["properties"] into tObjPropsA
@@ -5029,6 +5113,10 @@ If the palette is being opened for the first time, it is placed in a predetermin
 on revIDEPositionPalette pStackName
    if there is not a stack pStackName then exit revIDEPositionPalette
    
+   # Docked layout: a pane is placed by the docked layout, not put back at
+   # the position it had when it was a floating palette.
+   if revIDEDockIsOn() and revIDEDockManages(pStackName) then exit revIDEPositionPalette
+   
    local tRect
    put revIDEGetPaletteRectPreference(pStackName) into tRect
    
@@ -5138,6 +5226,13 @@ function __isRect pRect
 end __isRect
 
 on revIDESetPaletteRectPreference pStackName
+   # Docked layout: the rect of a docked pane is not its floating position.
+   # Every other stack (the toolbar, the Dictionary, a detached pane) keeps
+   # its position as usual.
+   if revIDEDockIsOn() and revIDEDockManages(pStackName) then
+      exit revIDESetPaletteRectPreference
+   end if
+   
    # If the stack is iconic its topleft is -32000,-32000, so don't store the rect
    if the iconic of stack pStackName then
       exit revIDESetPaletteRectPreference
@@ -5197,6 +5292,9 @@ command revIDEOpenPalette pPaletteName
    if there is not a stack tStackName then return __revIDEError("No such palette:" && pPaletteName)
    
    hide stack tStackName
+   # Docked layout: put a pane where it belongs before it is shown, or it
+   # appears at its floating position for a moment and then jumps.
+   revIDEDockPlaceBeforeShowing tStackName
    switch pPaletteName
       case "message box"
          -- The message box needs to be brought to the front as it takes keyboard focus
@@ -5218,7 +5316,13 @@ command revIDEOpenPalette pPaletteName
       case "plugin preferences"
       case "about"
          // HXT      case "resource center"
-         modeless stack tStackName
+         if pPaletteName is "project browser" and revIDEDockIsOn() and revIDEDockManages(tStackName) then
+            # Docked layout: every pane is a palette, the Project Browser
+            # included. The dock library says why.
+            palette stack tStackName
+         else
+            modeless stack tStackName
+         end if
          break
       case "dictionary"
       case "guide"
@@ -5246,6 +5350,7 @@ command revIDEOpenPalette pPaletteName
    end switch
    show stack tStackName
    revIDEMessageSend "ideOpenPalette", pPaletteName
+   revIDEDockLayout
 end revIDEOpenPalette
 
 function revIDEPaletteIsVisible pPaletteName
@@ -6645,6 +6750,121 @@ function revIDESplitterControlOptions
    end repeat
    return tList
 end revIDESplitterControlOptions
+
+################################################################################
+# Date field and calendar
+################################################################################
+
+# The object type of a date field or calendar; empty for anything else.
+private function __datePickerType pObjectID
+   local tBehavior, tKind
+   if word 1 of the name of pObjectID is not "group" then
+      return empty
+   end if
+   try
+      put the behavior of pObjectID into tBehavior
+      if tBehavior is not empty then
+         if the short name of tBehavior is among the items of kDatePickerLibraryNames then
+            put the cHxtKind of pObjectID into tKind
+         end if
+      end if
+   end try
+   switch tKind
+      case "field"
+         return "com.livecode.interface.classic.DateField"
+      case "calendar"
+         return "com.livecode.interface.classic.Calendar"
+   end switch
+   return empty
+end __datePickerType
+
+/**
+The getter the property inspector uses for the properties of a date field
+or calendar. The first day of the week is shown by name.
+*/
+function revIDEGetDatePickerProperty pObject, pProperty
+   local tValue
+   switch pProperty
+      case "hxtDate"
+         put the hxtDate of pObject into tValue
+         break
+      case "hxtMinDate"
+         put the hxtMinDate of pObject into tValue
+         break
+      case "hxtMaxDate"
+         put the hxtMaxDate of pObject into tValue
+         break
+      case "hxtFirstDayOfWeek"
+         put the hxtFirstDayOfWeek of pObject into tValue
+         if tValue is an integer then
+            put item tValue of kDatePickerWeekdays into tValue
+         end if
+         break
+      case "hxtAppearance"
+         put the hxtAppearance of pObject into tValue
+         break
+      case "hxtAccentColor"
+         put the hxtAccentColor of pObject into tValue
+         break
+      case "hxtDateFormat"
+         put the hxtDateFormat of pObject into tValue
+         break
+      case "hxtPlaceholder"
+         put the hxtPlaceholder of pObject into tValue
+         break
+   end switch
+   return tValue
+end revIDEGetDatePickerProperty
+
+/**
+The setter the property inspector uses for the properties of a date field
+or calendar. A date is typed as the user of the control would type it. A
+value the control does not accept is reported and leaves the property as
+it was.
+*/
+on revIDESetDatePickerProperty pObject, pProperty, pValue
+   local tError
+   try
+      switch pProperty
+         case "hxtDate"
+            set the hxtDate of pObject to pValue
+            break
+         case "hxtMinDate"
+            set the hxtMinDate of pObject to pValue
+            break
+         case "hxtMaxDate"
+            set the hxtMaxDate of pObject to pValue
+            break
+         case "hxtFirstDayOfWeek"
+            if pValue is among the items of kDatePickerWeekdays then
+               put itemOffset(pValue, kDatePickerWeekdays) into pValue
+            end if
+            set the hxtFirstDayOfWeek of pObject to pValue
+            break
+         case "hxtAppearance"
+            set the hxtAppearance of pObject to pValue
+            break
+         case "hxtAccentColor"
+            set the hxtAccentColor of pObject to pValue
+            break
+         case "hxtDateFormat"
+            set the hxtDateFormat of pObject to pValue
+            break
+         case "hxtPlaceholder"
+            set the hxtPlaceholder of pObject to pValue
+            break
+      end switch
+   catch tError
+      # The library's own errors read "hxtDatePicker: ..."; anything else
+      # is an engine error, which would mean nothing to the user.
+      if tError begins with "hxtDatePicker:" then
+         delete word 1 of tError
+      else
+         put "that value cannot be used here" into tError
+      end if
+      answer error "Date picker:" && tError
+   end try
+end revIDESetDatePickerProperty
 
 on revIDESetDataGridProperty pObj, pProperty, pValue
    switch pProperty 
@@ -12280,6 +12500,7 @@ on revIDETogglePalette pPaletteName
       revIDEOpenPalette pPaletteName
    else
       close stack tStackName
+      revIDEDockLayout
    end if
 end revIDETogglePalette
 
@@ -13198,7 +13419,11 @@ command revIDERestoreDevelopmentTools
    set the defaultMenuBar to the long id of group "revMenuBar" of stack revIDEPaletteToStackName("menubar")
    set the width of stack "revMenuBar" to the width of stack "revMenuBar" + 1 -- bug 1806
    set the width of stack "revMenuBar" to the width of stack "revMenuBar" - 1
-   ideSetWindowBoundingRect
+   if revIDEDockIsOn() then
+      revIDEDockLayout "startup"
+   else
+      ideSetWindowBoundingRect
+   end if
    choose gREVRestore["tool"]
    
    -- Restore the script debug mode
@@ -15770,7 +15995,11 @@ private function hasConnection
 end hasConnection
 
 on ideDesktopChanged
-   ideSetWindowBoundingRect
+   if revIDEDockIsOn() then
+      revIDEDockLayout
+   else
+      ideSetWindowBoundingRect
+   end if
 end ideDesktopChanged
 
 /**
@@ -15780,6 +16009,12 @@ Update the window bounding rect for the current IDE palette layout
 */
 
 command ideSetWindowBoundingRect
+   # Docked layout: the space between the panes is the bounding rect.
+   if revIDEDockIsOn() then
+      revIDEDockSetBoundingRect
+      exit ideSetWindowBoundingRect
+   end if
+   
    local tMenuBar
    put revIDEPaletteToStackName("menubar") into tMenuBar
    
