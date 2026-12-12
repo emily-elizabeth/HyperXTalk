@@ -86,6 +86,14 @@ bool s_wm_is_muffin = false;
 // and handles extra backdrop stacking correctly, so spanning-window workarounds
 // must not activate there.
 static bool s_wm_is_marco  = false;
+// True under labwc (Raspberry Pi OS's default compositor; HXT runs there
+// through XWayland).  labwc ignores _NET_WM_STATE_ABOVE for XWayland windows,
+// so palettes get no "above" layer, and when a window that is transient for
+// another is activated it raises the whole transient tree (parent included).
+// Stacks are transient for the backdrop, so activating one raised the backdrop
+// over the palettes.  On labwc palettes are made transient for the backdrop
+// too, so they are raised with the tree and always stay above the backdrop.
+static bool s_wm_is_labwc  = false;
 
 // GObject-ref'd list of HXT stack windows currently registered with the
 // backdrop via assignbackdrop().  Used by backdrop_focus_gained/lost() to
@@ -1056,6 +1064,15 @@ Boolean MCScreenDC::open()
                            strstr(t_wm, "Marco")  != nullptr));   // MATE/Metacity
         s_wm_is_marco  = (t_wm != nullptr &&
                            strstr(t_wm, "Marco")  != nullptr);    // MATE/Metacity only
+
+        // labwc: XWayland reports a generic wlroots WM name, so go by the
+        // environment.  labwc exports LABWC_PID to the programs it starts;
+        // XDG_CURRENT_DESKTOP covers sessions started some other way.
+        const char *t_desktop = getenv("XDG_CURRENT_DESKTOP");
+        s_wm_is_labwc  = (getenv("LABWC_PID") != nullptr ||
+                          (t_desktop != nullptr &&
+                           (strstr(t_desktop, "labwc") != nullptr ||
+                            strstr(t_desktop, "LABWC") != nullptr)));
     }
 
     /*GdkPixmap *cdata = gdk_pixmap_new(getroot(), 16, 16, 1);
@@ -1321,6 +1338,11 @@ void MCScreenDC::openwindow(Window window, Boolean override)
                                  (x11::Atom)4, 32, PropModeReplace,
                                  (unsigned char*)&t_above, 1);
             x11::XFlush(t_xdpy);
+
+            // labwc: every stack, palettes included, must be transient for
+            // the backdrop before it is mapped (see s_wm_is_labwc).
+            if (s_wm_is_labwc)
+                gdk_window_set_transient_for(window, backdrop);
         }
     }
 
@@ -2882,7 +2904,12 @@ void MCScreenDC::assignbackdrop(Window_mode p_mode, Window p_window)
             // NORMAL layer, so transient_for would demote a palette window out
             // of the ABOVE layer (where its own _NET_WM_STATE_ABOVE placed it),
             // causing it to appear behind script editors that stay in ABOVE.
-            if (!s_wm_is_muffin && p_mode != WM_PALETTE)
+            //
+            // labwc is the exception: it has no ABOVE layer for XWayland
+            // windows, so a palette outside the backdrop's transient tree is
+            // left behind when activating a stack raises that tree.  There
+            // palettes join the tree as well (see s_wm_is_labwc).
+            if (!s_wm_is_muffin && (p_mode != WM_PALETTE || s_wm_is_labwc))
                 gdk_window_set_transient_for(p_window, backdrop);
             else
                 gdk_property_delete(p_window,
