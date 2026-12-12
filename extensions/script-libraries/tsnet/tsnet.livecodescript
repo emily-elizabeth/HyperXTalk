@@ -52,7 +52,7 @@ Author: Stam Kapetanakis
 
 Type: library
 
-Version: 0.3.4
+Version: 0.3.5
 
 Description:
 A compatibility layer, purely for existing projects written for the tsNet

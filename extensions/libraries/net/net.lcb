@@ -42,10 +42,11 @@ use com.livecode.system
 use com.livecode.typeconvert
 use com.livecode.byte
 use com.livecode.math
+use com.livecode.date
 
 metadata title is "hxtNet"
 metadata author is "Stam Kapetanakis"
-metadata version is "0.3.4"
+metadata version is "0.3.5"
 
 --------------------------------------------------------------------------------
 -- libcurl.  The engine loads "libcurl" from the extension's code folder
@@ -127,6 +128,13 @@ constant kOptHeaderFunction is 20079
 constant kOptUpload is 46
 constant kOptInFileSize is 14
 constant kOptReadFunction is 20012
+constant kOptSeekFunction is 20167
+constant kOptSeekData is 10168
+constant kOptPost is 47
+constant kOptUploadBufferSize is 280
+-- These take a curl_off_t, which is 8 bytes everywhere.
+constant kOptInFileSizeLarge is 30115
+constant kOptPostFieldSizeLarge is 30120
 constant kOptReadData is 10009
 constant kOptUseSsl is 119
 constant kOptFtpFileMethod is 138
@@ -241,6 +249,8 @@ private variable mBodyFunction as Pointer
 private variable mHeadFunction as Pointer
 private variable mDebugFunction as Pointer
 private variable mReadFunction as Pointer
+private variable mSeekFunction as Pointer
+private variable mUploads as Integer
 private variable mHostKeyFunction as Pointer
 private variable mKnownHosts as optional String
 private variable mKnownHostsFolder as String
@@ -320,14 +330,70 @@ private handler OnDebugData(in pEasy as Pointer, in pType as CInt, in pBytes as 
    return 0
 end handler
 
--- libcurl calls this for the next piece of an upload that is not HTTP.  It
--- must fill the buffer and return how many bytes it put there; 0 ends the
--- upload.
+-- Opens a file to upload and works out its size, which libcurl wants
+-- before it starts.  The engine has no way to ask a file's size that is
+-- sound for every file name, so the end is found by seeking: doubling to
+-- pass it, then halving to meet it.  Seeking past the end is an error, and
+-- leaves the file unreadable until it is opened again.  The answer is the size, "busy" if the
+-- file is open already (a file is known by its path, so it cannot be open
+-- twice), or "error".
+constant kUploadOpenScript is "local tPath, tLow, tHigh, tMiddle, tFound\nput param(1) into tPath\nif tPath is among the lines of the openFiles then return \qbusy\q\nopen file tPath for binary read\nif the result is not empty then return \qerror\q\nread from file tPath for 1\nif the number of bytes in it is 0 then return 0\nput 0 into tLow\nput 1 into tHigh\nrepeat\ntry\nseek to tHigh in file tPath\nif the result is empty then\nread from file tPath for 1\nput the number of bytes in it into tFound\nelse\nput 0 into tFound\nend if\ncatch tError\nput 0 into tFound\nend try\nif tFound is 0 then\nclose file tPath\nopen file tPath for binary read\nend if\nif tFound is 0 then exit repeat\nput tHigh into tLow\nput tHigh * 2 into tHigh\nend repeat\nrepeat while tHigh - tLow > 1\nput (tLow + tHigh) div 2 into tMiddle\ntry\nseek to tMiddle in file tPath\nif the result is empty then\nread from file tPath for 1\nput the number of bytes in it into tFound\nelse\nput 0 into tFound\nend if\ncatch tError\nput 0 into tFound\nend try\nif tFound is 0 then\nclose file tPath\nopen file tPath for binary read\nend if\nif tFound is 0 then\nput tMiddle into tHigh\nelse\nput tMiddle into tLow\nend if\nend repeat\nseek to 0 in file tPath\nreturn tHigh\n"
+
+-- Opens the file at pPath to be uploaded a piece at a time.  Returns its
+-- size, or -1 if it cannot be read that way.
+private handler OpenUpload(in pPath as String) returns Number
+   variable tAnswer as Array
+   put the empty array into tAnswer
+   execute script kUploadOpenScript with [pPath]
+   put the result into tAnswer["size"]
+   return SettingNumber(tAnswer, "size", -1)
+end handler
+
+-- libcurl calls this for the next piece of an upload.  It must fill the
+-- buffer and return how many bytes it put there; 0 ends the upload.  A
+-- file is read as it is asked for, so that no more of it is in memory
+-- than the piece being sent.
 private handler OnReadData(in pBuffer as Pointer, in pSize as UIntSize, in pCount as UIntSize, in pUser as UIntPtr) returns UIntSize
    variable tKey as String
    put TransferKey(pUser) into tKey
    if tKey is not among the keys of mTransfers then
       return 0
+   end if
+   if "uploadFile" is among the keys of mTransfers[tKey] then
+      variable tSpace as Integer
+      put pSize * pCount into tSpace
+      variable tRead as optional any
+      execute script "read from file param(1) for param(2); return it" with [mTransfers[tKey]["uploadFile"], tSpace]
+      put the result into tRead
+      variable tPiece as Data
+      put the empty data into tPiece
+      if tRead is a data then
+         put tRead into tPiece
+      else if tRead is a string then
+         variable tReadText as String
+         put tRead into tReadText
+         if tReadText is not "" then
+            unsafe
+               MCStringEncode(tReadText, kEncodingNative, false, tPiece)
+            end unsafe
+         end if
+      end if
+      variable tLength as Integer
+      put the number of bytes in tPiece into tLength
+      if tLength is 0 then
+         return 0
+      end if
+      if tLength > tSpace then
+         -- CURL_READFUNC_ABORT
+         return 268435456
+      end if
+      unsafe
+         variable tPieceStream as Pointer
+         MCMemoryInputStreamCreate(MCDataGetBytePtr(tPiece), tLength, tPieceStream)
+         MCStreamRead(tPieceStream, pBuffer, tLength)
+         MCValueRelease(tPieceStream)
+      end unsafe
+      return tLength
    end if
    if "uploadStream" is not among the keys of mTransfers[tKey] then
       return 0
@@ -351,6 +417,30 @@ private handler OnReadData(in pBuffer as Pointer, in pSize as UIntSize, in pCoun
       end if
    end unsafe
    return tWanted
+end handler
+
+-- libcurl calls this to go back in a file being uploaded, which it needs
+-- when a request is sent again: after a redirect, or once a server has
+-- asked for a name and password.  The answer is 0 if that was done and 2
+-- if it cannot be.
+private handler OnSeekData(in pUser as UIntPtr, in pOffset as UIntPtr, in pOrigin as CInt) returns CInt
+   variable tKey as String
+   put TransferKey(pUser) into tKey
+   if tKey is not among the keys of mTransfers then
+      return 2
+   end if
+   if "uploadFile" is not among the keys of mTransfers[tKey] or pOrigin is not 0 then
+      return 2
+   end if
+   variable tOffset as Number
+   put pOffset into tOffset
+   variable tOutcome as optional any
+   execute script "seek to param(2) in file param(1); return the result" with [mTransfers[tKey]["uploadFile"], tOffset]
+   put the result into tOutcome
+   if tOutcome is a string and tOutcome is not "" then
+      return 2
+   end if
+   return 0
 end handler
 
 -- The script that works out the fingerprints of a server's key: the MD5
@@ -481,6 +571,7 @@ private handler EnsureInitialised() returns nothing
       MCHandlerGetFunctionPtr(OnHeaderData, mHeadFunction)
       MCHandlerGetFunctionPtr(OnDebugData, mDebugFunction)
       MCHandlerGetFunctionPtr(OnReadData, mReadFunction)
+      MCHandlerGetFunctionPtr(OnSeekData, mSeekFunction)
       MCHandlerGetFunctionPtr(OnHostKey, mHostKeyFunction)
    end unsafe
    if mMulti is nothing then
@@ -509,6 +600,7 @@ private handler EnsureInitialised() returns nothing
    put nothing into mSyncMulti
    put 0 into mWatched
    put 0 into mPolls
+   put 0 into mUploads
    put "" into mProxy
    put "" into mNoProxy
    put "" into mProxyUsername
@@ -570,6 +662,15 @@ private unsafe handler SetPointer(in pEasy as Pointer, in pOption as Integer, in
 end handler
 
 private unsafe handler SetNumberAsPointer(in pEasy as Pointer, in pOption as Integer, in pValue as Integer) returns nothing
+   variable tValue as UIntPtr
+   put pValue into tValue
+   curl_easy_setopt(pEasy, pOption, tValue)
+end handler
+
+-- A size for an option that takes a curl_off_t.  It goes as a number the
+-- width of a pointer, which is 8 bytes on every platform there is a
+-- libcurl for here, and holds a size past what a C long does on Windows.
+private unsafe handler SetSize(in pEasy as Pointer, in pOption as Integer, in pValue as Number) returns nothing
    variable tValue as UIntPtr
    put pValue into tValue
    curl_easy_setopt(pEasy, pOption, tValue)
@@ -991,17 +1092,43 @@ private unsafe handler MakeTransfer(in pMethod as String, in pURL as String, in 
    else if pBody is a data then
       put pBody into tBody
    end if
+   -- A file to upload is read a piece at a time as libcurl asks for it.
+   -- One that cannot be opened for that (it is open already, here or in
+   -- the caller's script) is read whole, as a body is.
+   variable tFileSize as Number
+   put -1 into tFileSize
+   if "uploadfile" is among the keys of pSettings then
+      variable tUploadPath as String
+      put SettingText(pSettings, "uploadfile", "") into tUploadPath
+      put OpenUpload(tUploadPath) into tFileSize
+      if tFileSize >= 0 then
+         put tUploadPath into tTransfer["uploadFile"]
+         add 1 to mUploads
+         -- Pieces of half a megabyte: fewer, larger reads of the file.
+         SetLong(tEasy, kOptUploadBufferSize, 524288)
+         SetPointer(tEasy, kOptReadFunction, mReadFunction)
+         SetNumberAsPointer(tEasy, kOptReadData, mLastId)
+         SetPointer(tEasy, kOptSeekFunction, mSeekFunction)
+         SetNumberAsPointer(tEasy, kOptSeekData, mLastId)
+      else
+         put FileContents(tUploadPath) into tBody
+      end if
+   end if
    variable tHasBody as Boolean
    put tBody is not the empty data into tHasBody
    if tKind is not "http" then
       -- FTP and its kin, and mail: something to send is an upload, which
       -- libcurl asks for piece by piece.  The method means nothing here,
       -- except that PUT says to upload even when there is nothing to send.
-      if tHasBody or tMethod is "PUT" then
+      if tFileSize >= 0 then
+         SetLong(tEasy, kOptUpload, 1)
+         SetSize(tEasy, kOptInFileSizeLarge, tFileSize)
+      else if tHasBody or tMethod is "PUT" then
          variable tStream as Pointer
          put tBody into tTransfer["uploadData"]
          MCMemoryInputStreamCreate(MCDataGetBytePtr(tBody), MCDataGetLength(tBody), tStream)
          put tStream into tTransfer["uploadStream"]
+         add 1 to mUploads
          SetLong(tEasy, kOptUpload, 1)
          SetLong(tEasy, kOptInFileSize, MCDataGetLength(tBody))
          SetPointer(tEasy, kOptReadFunction, mReadFunction)
@@ -1013,7 +1140,13 @@ private unsafe handler MakeTransfer(in pMethod as String, in pURL as String, in 
       put "" into tMethod
       put false into tHasBody
    end if
-   if tHasBody then
+   if tKind is "http" and tFileSize >= 0 then
+      -- A POST with no body given: libcurl asks for it, and is told how
+      -- much there is so that it need not send it in chunks.
+      SetLong(tEasy, kOptPost, 1)
+      SetSize(tEasy, kOptPostFieldSizeLarge, tFileSize)
+      put true into tHasBody
+   else if tHasBody then
       SetLong(tEasy, kOptPostFieldSize, MCDataGetLength(tBody))
       if "uploadfile" is among the keys of pSettings then
          -- A file can be large: libcurl sends it from our copy, which is
@@ -1403,6 +1536,11 @@ private unsafe handler FinishTransfer(in pKey as String, in pCode as Integer, in
    end repeat
    if "uploadStream" is among the keys of tTransfer then
       MCValueRelease(tTransfer["uploadStream"])
+      subtract 1 from mUploads
+   end if
+   if "uploadFile" is among the keys of tTransfer then
+      subtract 1 from mUploads
+      execute script "close file param(1)" with [tTransfer["uploadFile"]]
    end if
    return tTransfer
 end handler
@@ -1618,7 +1756,8 @@ with these parameters:
   "sentHeaders" (the headers that were sent) and "curlCode" (libcurl's
   number for a failure), each present only where it applies
 
-A file to upload is read into memory before it is sent.
+A file to upload is read from the disk a piece at a time as it is sent, so
+a large one takes no more memory than a small one.
 
 To wait for the answer instead, use <hxtNetSendSync>.
 
@@ -1642,15 +1781,12 @@ private handler ResolveRequest(in pRequest as Array, out rMethod as String, out 
       if not FileExists(tPath) then
          throw "net: there is no file to upload at " & tPath
       end if
-      unsafe
-         put FileContents(tPath) into rBody
-      end unsafe
    else if "body" is among the keys of pRequest then
       put pRequest["body"] into rBody
    end if
    variable tDefault as String
    put "GET" into tDefault
-   if (rBody is a data and rBody is not the empty data) or (rBody is a string and rBody is not "") then
+   if "uploadfile" is among the keys of pRequest or (rBody is a data and rBody is not the empty data) or (rBody is a string and rBody is not "") then
       put "POST" into tDefault
    end if
    put SettingText(pRequest, "method", tDefault) into rMethod
@@ -2116,6 +2252,18 @@ public handler hxtNetPoll() returns Boolean
    add 1 to mPolls
    unsafe
       curl_multi_perform(mMulti, tRunning)
+      if mUploads > 0 then
+         -- libcurl sends one piece of a file each time it is called, which
+         -- once a tick would be slow.  So it is called again for as long
+         -- as a connection is ready, for most of the tick; when none is,
+         -- the wait is libcurl's, not a loop of ours.
+         variable tUntil as Number
+         put the universal time + 0.008 into tUntil
+         repeat while tRunning > 0 and the universal time < tUntil
+            curl_multi_poll(mMulti, nothing, 0, 2, nothing)
+            curl_multi_perform(mMulti, tRunning)
+         end repeat
+      end if
       -- Files are written every time; progress is told ten times a second.
       ServiceWatched(mPolls mod 10 is 0)
    end unsafe
