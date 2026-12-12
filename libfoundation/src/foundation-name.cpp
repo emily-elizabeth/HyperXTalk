@@ -139,15 +139,21 @@ static void __MCNameIndexToNativeChars(index_t p_value, char_t r_chars[16], uind
     
     r_char_count = 0;
     
-    uindex_t t_value;
+    // OXT-Beyond: negated as an unsigned value. -p_value overflows for
+    // INT32_MIN (undefined behaviour, which UBSan reports); 0 - p_value in
+    // the unsigned type gives the digits it always had. The digits are
+    // counted, then written, from the same magnitude.
+    uindex_t t_magnitude;
     if (p_value < 0)
     {
         r_chars[r_char_count++] = '-';
-        p_value = -p_value;
+        t_magnitude = uindex_t(0) - uindex_t(p_value);
     }
-    
-    t_value = p_value;
-    
+    else
+        t_magnitude = uindex_t(p_value);
+
+    uindex_t t_value = t_magnitude;
+
     uint32_t t_length = 1;
     for (;;) {
         if (t_value < 10) break;
@@ -158,8 +164,8 @@ static void __MCNameIndexToNativeChars(index_t p_value, char_t r_chars[16], uind
         t_length += 4;
     }
     
-    t_value = p_value;
-    
+    t_value = t_magnitude;
+
     r_char_count += t_length;
     
     uindex_t t_next =

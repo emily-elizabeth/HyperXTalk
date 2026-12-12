@@ -422,6 +422,86 @@ int inet_aton(const char *cp, struct in_addr *inp)
 // SIGCHLD handler.
 pid_t waitedpid;
 
+// OXT-Beyond: how the engine ends after a crash: a SIGSEGV, SIGBUS or
+// SIGILL, or a SIGABRT with no UI (abort(), which glibc calls when it finds
+// the heap damaged, and which assert() and C++ call). The handler used to
+// call exit(), which runs the C++ destructors and the atexit handlers.
+// They free memory, and after a crash in malloc or free (heap corruption,
+// most often) the heap's lock is still held: the free waited for it
+// forever, so a crashed engine with no UI hung instead of ending, and
+// whatever ran it (a test runner, a build, a CGI host) waited with it.
+// Every heap-corruption crash that fuzzing HyperCard import found did so
+// (2026-12-05). _exit() runs none of them, which a crash cannot trust
+// anyway. What exit() did that a person or a script could see is kept:
+// the output the engine had buffered (stdout, files open for writing) is
+// written first, and the exit status is the same.
+static void exit_after_crash(int p_status)
+{
+    fflush(NULL);
+    _exit(p_status);
+}
+
+// OXT-Beyond: writes "<engine> exiting on signal <n>", as the handler always
+// has, without taking memory when it can: converting the engine's path to
+// the system's text allocates, and would wait for the heap's lock as
+// exit() did (see exit_after_crash). A path in ASCII is the same in every
+// encoding a Linux system uses, so it is copied as it is (reading a
+// string's chars allocates nothing); any other is converted as before.
+static void print_crash_message(int p_signal)
+{
+    char t_ascii[1024];
+    uindex_t t_length = 0;
+    bool t_is_ascii = false;
+    if (MCcmd != nullptr)
+    {
+        t_length = MCStringGetLength(MCcmd);
+        t_is_ascii = t_length < sizeof(t_ascii);
+    }
+    for (uindex_t i = 0; t_is_ascii && i < t_length; i++)
+    {
+        unichar_t t_char = MCStringGetCharAtIndex(MCcmd, i);
+        if (t_char == 0 || t_char >= 0x80)
+            t_is_ascii = false;
+        else
+            t_ascii[i] = char(t_char);
+    }
+
+    if (t_is_ascii)
+    {
+        t_ascii[t_length] = '\0';
+        fprintf(stderr, "%s exiting on signal %d\n", t_ascii, p_signal);
+        return;
+    }
+
+    MCAutoStringRefAsSysString t_cmd;
+    /* UNCHECKED */ t_cmd.Lock(MCcmd);
+    fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, p_signal);
+}
+
+// OXT-Beyond: KillAll (MCS_killall) for a crash. The processes the engine
+// opened are killed and waited for, last first, as KillAll does it, but
+// their names are not released: that frees memory, and would wait for the
+// heap's lock as exit() did (see exit_after_crash). The engine is about to
+// end, so nothing needs them freed.
+static void kill_processes_after_crash(void)
+{
+    struct sigaction action;
+    memset((char *)&action, 0, sizeof(action));
+    action.sa_handler = (void (*)(int))SIG_IGN;
+    sigaction(SIGCHLD, &action, NULL);
+
+    for (uindex_t i = MCnprocesses; i > 0; i--)
+    {
+        Streamnode &t_process = MCprocesses[i - 1];
+        if (t_process.pid != 0
+                && (t_process.ihandle != NULL || t_process.ohandle != NULL))
+        {
+            kill(t_process.pid, SIGKILL);
+            waitpid(t_process.pid, NULL, 0);
+        }
+    }
+}
+
 static void handle_signal(int sig)
 {
     MCHandler handler(HT_MESSAGE);
@@ -448,23 +528,35 @@ static void handle_signal(int sig)
         default:
             break;
         }
+        {
+            // A TERM that shutDownRequest does not take ends the engine as
+            // it always has: the heap is whole, so exit() may run
+            MCAutoStringRefAsSysString t_cmd;
+            /* UNCHECKED */ t_cmd.Lock(MCcmd);
+            fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, sig);
+            MCS_killall();
+            exit(-1);
+        }
     case SIGILL:
     case SIGBUS:
     case SIGSEGV:
-    {
-        MCAutoStringRefAsSysString t_cmd;
-        /* UNCHECKED */ t_cmd.Lock(MCcmd);
-        fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, sig);
-        MCS_killall();
-        exit(-1);
-    }
+        print_crash_message(sig);
+        kill_processes_after_crash();
+        exit_after_crash(-1);
+        break;
     case SIGHUP:
     case SIGINT:
     case SIGQUIT:
     case SIGIOT:
             fprintf(stderr,"\n\nGot SIGIOT\n");
         if (MCnoui)
+        {
+            // An abort is a crash (exit_after_crash); a HUP, INT or QUIT
+            // is a request to end, and ends as it always has
+            if (sig == SIGIOT)
+                exit_after_crash(1);
             exit(1);
+        }
         MCabortscript = True;
         break;
     case SIGFPE:

@@ -69,7 +69,10 @@ struct MCHashIntImpl<
     static hash_t hash(Signed i)
     {
         using Unsigned = typename std::make_unsigned<Signed>::type;
-        return MCHashInt<Unsigned>(i >= 0 ? i : -i);
+        // OXT-Beyond: negated as an unsigned value. -i overflows for the
+        // most negative value (undefined behaviour, which UBSan reports);
+        // 0 - i in the unsigned type gives the bits the hash always had.
+        return MCHashInt<Unsigned>(i >= 0 ? Unsigned(i) : Unsigned(0) - Unsigned(i));
     }
 };
 
