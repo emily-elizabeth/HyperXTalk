@@ -66,8 +66,20 @@ struct MCFrameBlockList
     size_t count;
 };
 
-// Zero-initialised for each thread, so no set-up is needed.
+// Until a worker thread exists everything runs on the main thread, which uses
+// plain static lists: reaching a thread_local is not free on every platform and
+// this is hit on every handler call.  Once threading is enabled each thread
+// uses its own thread_local lists.  A free block is just a block of memory, so
+// it does not matter which list one came from or goes back to.  Both are
+// zero-initialised, so no set-up is needed.
+static MCFrameBlockList s_unthreaded_frame_blocks[kMCFrameBlockListCount];
 static thread_local MCFrameBlockList s_frame_blocks[kMCFrameBlockListCount];
+
+static inline MCFrameBlockList& MCFrameBlockListFor(size_t p_index)
+{
+    return g_MCVariableThreadingActive.load(std::memory_order_relaxed)
+            ? s_frame_blocks[p_index] : s_unthreaded_frame_blocks[p_index];
+}
 
 void *MCFrameAllocate(size_t p_size)
 {
@@ -77,7 +89,7 @@ void *MCFrameAllocate(size_t p_size)
     // A request for no bytes still gets a distinct block.
     size_t t_index = p_size == 0 ? 0 : (p_size - 1) / kMCFrameBlockGranularity;
     
-    MCFrameBlockList& t_list = s_frame_blocks[t_index];
+    MCFrameBlockList& t_list = MCFrameBlockListFor(t_index);
     if (t_list.head != nullptr)
     {
         MCFrameBlock *t_block = t_list.head;
@@ -102,7 +114,7 @@ void MCFrameDeallocate(void *p_block, size_t p_size)
     
     size_t t_index = p_size == 0 ? 0 : (p_size - 1) / kMCFrameBlockGranularity;
     
-    MCFrameBlockList& t_list = s_frame_blocks[t_index];
+    MCFrameBlockList& t_list = MCFrameBlockListFor(t_index);
     if ((t_list.count + 1) * (t_index + 1) * kMCFrameBlockGranularity > kMCFrameBlockListLimit)
     {
         ::operator delete(p_block);
