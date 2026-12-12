@@ -1362,3 +1362,8 @@ void MCPlatformShareContent(MCPlatformWindowRef, MCPlatformShareType, MCValueRef
 
 
 
+// OXT-Beyond: Windows has no file modes; a file takes the access list of the
+// folder it is made in (the sessionSavePath).
+void MCSystemMakeFilePrivate(MCSystemFileHandle *p_file)
+{
+}
