@@ -38,6 +38,7 @@ lcs: core/interface/delete: TestDeleteSelectedCantDelete
 lcs: core/interface/relayer: TestSetLayerOfGroupedControl
 lcs: core/interface/snapshot: TestImportScreenSnapshotFromRectNoUI
 lcs: core/interface/snapshot: TestImportSnapshotFromStack
+lcs: core/interface/snapshot: TestSnapshotOfHugeGroup  # it throws the right error, but TestAssertThrow cannot name errors until the error list is numbered again (see core/math/errors)
 lcs: core/math/arithmetic-commands: TestAdd
 lcs: core/math/arithmetic-commands: TestDivide
 lcs: core/math/arithmetic-commands: TestMultiply
