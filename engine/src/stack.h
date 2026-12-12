@@ -313,6 +313,11 @@ protected:
 	// HXT themes: the colours the stack's objects take when they have none of
 	// their own, in light and in dark appearance. nil if the stack has no theme.
 	struct MCAppColorTheme *m_app_theme;
+
+	// HXT: [[ ShowInTaskbar ]] Whether the stack's window may have a taskbar
+	// button. Saved with the stack. false keeps the window off the taskbar;
+	// true leaves it to the window's mode, as before.
+	bool m_show_in_taskbar;
 	
 	// IM-2014-05-27: [[ Bug 12321 ]] Indicate if we need to purge fonts when reopening the window
 	bool m_purge_fonts;
@@ -689,6 +694,9 @@ public:
 	void updatemodifiedmark(void);
     
     void updateignoremouseevents(void);
+
+    // HXT: [[ ShowInTaskbar ]] Applies m_show_in_taskbar to the stack's window.
+    void updateshowintaskbar(void);
 
     // MW-2008-10-28: [[ ParentScripts ]]
 	// This method is used to resolve any
@@ -1315,6 +1323,11 @@ public:
     // SN-2014-06-25: [[ IgnoreMouseEvents ]] Setter and getter added
     void SetIgnoreMouseEvents(MCExecContext &ctxt, bool p_ignore);
     void GetIgnoreMouseEvents(MCExecContext &ctxt, bool &r_ignored);
+
+    // HXT: [[ ShowInTaskbar ]] Setter and getter
+    void SetShowInTaskbar(MCExecContext &ctxt, bool p_show);
+    void GetShowInTaskbar(MCExecContext &ctxt, bool &r_show);
+    bool getshowintaskbar(void) const { return m_show_in_taskbar; }
     
     // MERG-2015-08-31: [[ ScriptOnly ]] Setter and getter added
     void GetScriptOnly(MCExecContext &ctxt, bool &r_script_only);

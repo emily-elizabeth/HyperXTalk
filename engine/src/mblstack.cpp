@@ -142,6 +142,11 @@ void MCStack::updateignoremouseevents(void)
 {
 }
 
+// HXT: [[ ShowInTaskbar ]] There is no taskbar on this platform.
+void MCStack::updateshowintaskbar(void)
+{
+}
+
 void MCStack::redrawicon(void)
 {
 }

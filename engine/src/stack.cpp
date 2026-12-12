@@ -179,6 +179,7 @@ MCPropertyInfo MCStack::kProperties[] =
 	DEFINE_RO_OBJ_EFFECTIVE_PROPERTY(P_DEFER_SCREEN_UPDATES, Bool, MCStack, DeferScreenUpdates)
     
     DEFINE_RW_OBJ_PROPERTY(P_IGNORE_MOUSE_EVENTS, Bool, MCStack, IgnoreMouseEvents)
+    DEFINE_RW_OBJ_PROPERTY(P_SHOW_IN_TASKBAR, Bool, MCStack, ShowInTaskbar)
     
     DEFINE_RW_OBJ_CUSTOM_PROPERTY(P_DECORATIONS, InterfaceDecoration, MCStack, Decorations)
 
@@ -352,6 +353,7 @@ MCStack::MCStack()
 
     m_is_ide_stack = false;
     m_app_theme = nil;
+    m_show_in_taskbar = true;
 }
 
 MCStack::MCStack(const MCStack &sref)
@@ -578,6 +580,7 @@ MCStack::MCStack(const MCStack &sref)
 
     m_is_ide_stack = sref.m_is_ide_stack;
     m_app_theme = MCInterfaceThemeCopy(sref.m_app_theme);
+    m_show_in_taskbar = sref.m_show_in_taskbar;
 }
 
 MCStack::~MCStack()

@@ -368,6 +368,51 @@ void MCPlatformSetTaskbarProgress(void *p_hwnd, double p_value)
     }
 }
 
+// ── Taskbar button (ITaskbarList::AddTab / DeleteTab) ───────────────────────
+//
+// HXT: [[ ShowInTaskbar ]] Adds or removes the taskbar button of a window that
+// is already showing. On its own this does not last: Explorer decides again
+// whenever the window is shown, from its owner and extended styles. So the
+// stack sets those too (see MCStack::updateshowintaskbar in w32stack.cpp), and
+// this only makes a change take effect at once instead of at the next show.
+
+void MCWin32SetTaskbarTabVisible(void *p_hwnd, bool p_visible)
+{
+    if (p_hwnd == nil)
+        return;
+
+    HWND t_hwnd = (HWND)p_hwnd;
+
+    // Lazy-init: create one ITaskbarList3 for the process lifetime.
+    static ITaskbarList3 *s_taskbar   = NULL;
+    static bool           s_init_done = false;
+
+    if (!s_init_done)
+    {
+        s_init_done = true;
+        ITaskbarList3 *t_tbl = NULL;
+        HRESULT t_hr = CoCreateInstance(s_CLSID_TaskbarList, NULL,
+                                        CLSCTX_INPROC_SERVER,
+                                        __uuidof(ITaskbarList3),
+                                        (void **)&t_tbl);
+        if (SUCCEEDED(t_hr) && t_tbl != NULL)
+        {
+            if (SUCCEEDED(t_tbl->HrInit()))
+                s_taskbar = t_tbl;
+            else
+                t_tbl->Release();
+        }
+    }
+
+    if (s_taskbar == NULL)
+        return;
+
+    if (p_visible)
+        s_taskbar->AddTab(t_hwnd);
+    else
+        s_taskbar->DeleteTab(t_hwnd);
+}
+
 // ── Taskbar overlay icon (ITaskbarList3::SetOverlayIcon) ─────────────────────
 
 void MCPlatformSetTaskbarOverlayIcon(void *p_hwnd, MCStringRef p_icon_path)

@@ -316,6 +316,12 @@ void MCStack::updateignoremouseevents(void)
 	MCPlatformSetWindowBoolProperty(window, kMCPlatformWindowPropertyIgnoreMouseEvents, getextendedstate(ECS_IGNORE_MOUSE_EVENTS) == True);
 }
 
+// HXT: [[ ShowInTaskbar ]] macOS has no per-window taskbar buttons (the Dock
+// shows the application), so the property is kept but has no effect here.
+void MCStack::updateshowintaskbar(void)
+{
+}
+
 // MW-2011-09-11: [[ Redraw ]] Force an immediate update of the window within the given
 //   region. The actual rendering is done by deferring to the 'redrawwindow' method.
 void MCStack::view_platform_updatewindow(MCRegionRef p_region)

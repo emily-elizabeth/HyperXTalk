@@ -2290,6 +2290,23 @@ void MCStack::GetIgnoreMouseEvents(MCExecContext &ctxt, bool &r_ignored)
     r_ignored = getextendedstate(ECS_IGNORE_MOUSE_EVENTS);
 }
 
+// HXT: [[ ShowInTaskbar ]] Setter and getter for the P_SHOW_IN_TASKBAR property.
+// A window that exists is updated at once; otherwise the setting is applied
+// when the window is created or opened.
+void MCStack::SetShowInTaskbar(MCExecContext &ctxt, bool p_show)
+{
+    if (m_show_in_taskbar == p_show)
+        return;
+    m_show_in_taskbar = p_show;
+    if (window != nil)
+        updateshowintaskbar();
+}
+
+void MCStack::GetShowInTaskbar(MCExecContext &ctxt, bool &r_show)
+{
+    r_show = m_show_in_taskbar;
+}
+
 // MERG-2015-08-31: [[ ScriptOnly ]] Setter and getter for scriptOnly
 void MCStack::GetScriptOnly(MCExecContext& ctxt, bool& r_script_only)
 {

@@ -866,6 +866,9 @@ void MCStack::sethints()
 
     gdk_window_set_type_hint(window, t_type_hint);
 
+    // HXT: [[ ShowInTaskbar ]] Every time the window is opened.
+    updateshowintaskbar();
+
     // XFCE workaround: Set additional hints for palette windows to prevent focus issues
     if (is_xfce && mode == WM_PALETTE)
     {
@@ -1484,6 +1487,26 @@ void MCStack::updatemodifiedmark(void)
 // MERG-2014-06-02: [[ IgnoreMouseEvents ]] Stub for ignoreMouseEvents.
 void MCStack::updateignoremouseevents(void)
 {
+}
+
+// HXT: [[ ShowInTaskbar ]] Sets _NET_WM_STATE_SKIP_TASKBAR (and SKIP_PAGER,
+// so the window stays out of workspace pagers and switchers too). GDK writes
+// the state before the window is mapped and asks the window manager to change
+// it once it is, so this works on an open window as well as at open time.
+// Whether the button really goes is up to the taskbar: most honour it.
+void MCStack::updateshowintaskbar(void)
+{
+    if (window == nullptr)
+        return;
+
+    // A popover's window is a child window inside a GtkPopover, which never
+    // has a taskbar button: the hints only apply to toplevel windows.
+    if (getmode() == WM_POPOVER)
+        return;
+
+    gboolean t_skip = m_show_in_taskbar ? FALSE : TRUE;
+    gdk_window_set_skip_taskbar_hint(window, t_skip);
+    gdk_window_set_skip_pager_hint(window, t_skip);
 }
 
 void MCStack::redrawicon(void)

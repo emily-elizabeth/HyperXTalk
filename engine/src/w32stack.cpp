@@ -225,6 +225,11 @@ void MCStack::getstyle(uint32_t &wstyle, uint32_t &exstyle)
 
 	if (getextendedstate(ECS_IGNORE_MOUSE_EVENTS) == True)
 		exstyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+
+	// HXT: [[ ShowInTaskbar ]] WS_EX_APPWINDOW (from the forceTaskbar
+	// decoration) would put the button back: showInTaskbar false wins.
+	if (!m_show_in_taskbar)
+		exstyle &= ~WS_EX_APPWINDOW;
 }
 
 static RECT getwrect(MCRectangle rect, DWORD wstyle, DWORD exstyle)
@@ -310,7 +315,7 @@ void MCStack::setopacity(uint1 p_level)
 
             MCAutoStringRefAsWString t_window_name;
             /* UNCHECKED */ t_window_name.Lock(MCNameGetString(getname()));
-            window -> handle . window = (MCSysWindowHandle)CreateWindowExW(t_ex_style, MC_WIN_CLASS_NAME_W, *t_window_name, t_style | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, t_rect . left, t_rect . top, t_rect . right - t_rect . left, t_rect . bottom - t_rect . top, NULL, NULL, MChInst, NULL);
+            window -> handle . window = (MCSysWindowHandle)CreateWindowExW(t_ex_style, MC_WIN_CLASS_NAME_W, *t_window_name, t_style | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, t_rect . left, t_rect . top, t_rect . right - t_rect . left, t_rect . bottom - t_rect . top, m_show_in_taskbar ? NULL : static_cast<MCScreenDC *>(MCscreen) -> getinvisiblewindow(), NULL, MChInst, NULL);
 			
 			// MW-2010-10-22: [[ Bug 8151 ]] Make sure we update the title string.
 			MCscreen -> setname(window, titlestring);
@@ -426,7 +431,15 @@ void MCStack::realize()
 		if (getflag(F_DECORATIONS) && (decorations & WD_NOSHADOW) != 0)
 			isxpmenu = False;
 
+		// HXT: [[ ShowInTaskbar ]] Windows never gives an owned window a
+		// taskbar button (unless it has WS_EX_APPWINDOW, which getstyle()
+		// removes), so a stack kept off the taskbar is owned by the engine's
+		// hidden window. Being owned by a window that is never shown has no
+		// other visible effect, and unlike removing the button through
+		// ITaskbarList it lasts however often the window is hidden and shown.
 		HWND t_parenthwnd = NULL;
+		if (!m_show_in_taskbar)
+			t_parenthwnd = static_cast<MCScreenDC *>(MCscreen) -> getinvisiblewindow();
 
         MCAutoStringRefAsWString t_window_name;
         /* UNCHECKED */ t_window_name.Lock(MCNameGetString(getname()));
@@ -689,6 +702,65 @@ void MCStack::updateignoremouseevents(void)
 	getstyle(t_window_style, t_window_style_ex);
 	
 	SetWindowLongA((HWND)getw() -> handle . window, GWL_EXSTYLE, t_window_style_ex);
+}
+
+// Defined in w32-core-compat.cpp.
+extern void MCWin32SetTaskbarTabVisible(void *p_hwnd, bool p_visible);
+
+// HXT: [[ ShowInTaskbar ]] Applies showInTaskbar to a window that exists. The
+// window is owned by the engine's hidden window while it is kept off the
+// taskbar (see realize()); an owner set by anything else, such as a host
+// application's main window, is left alone. Changing the owner and styles
+// only counts the next time the window is shown, so a visible window also has
+// its button added or removed through ITaskbarList straight away.
+void MCStack::updateshowintaskbar(void)
+{
+	if (window == NULL || window -> handle . window == 0)
+		return;
+
+	HWND t_hwnd = (HWND)window -> handle . window;
+	HWND t_hidden_owner = static_cast<MCScreenDC *>(MCscreen) -> getinvisiblewindow();
+	HWND t_owner = GetWindow(t_hwnd, GW_OWNER);
+
+	LONG t_exstyle = GetWindowLongA(t_hwnd, GWL_EXSTYLE);
+	LONG t_new_exstyle = t_exstyle;
+
+	if (!m_show_in_taskbar)
+	{
+		if (t_owner == NULL && t_hidden_owner != NULL)
+		{
+			SetWindowLongPtrA(t_hwnd, GWLP_HWNDPARENT, (LONG_PTR)t_hidden_owner);
+			t_owner = t_hidden_owner;
+		}
+		t_new_exstyle &= ~WS_EX_APPWINDOW;
+	}
+	else
+	{
+		if (t_owner != NULL && t_owner == t_hidden_owner)
+		{
+			SetWindowLongPtrA(t_hwnd, GWLP_HWNDPARENT, 0);
+			t_owner = NULL;
+		}
+
+		// Put back WS_EX_APPWINDOW if the stack's decorations ask for it.
+		uint32_t t_style, t_style_ex;
+		getstyle(t_style, t_style_ex);
+		if ((t_style_ex & WS_EX_APPWINDOW) != 0)
+			t_new_exstyle |= WS_EX_APPWINDOW;
+	}
+
+	if (t_new_exstyle != t_exstyle)
+		SetWindowLongA(t_hwnd, GWL_EXSTYLE, t_new_exstyle);
+
+	if (IsWindowVisible(t_hwnd))
+	{
+		// The rule Explorer itself uses: a button if the window asks for one,
+		// otherwise if it is neither a tool window nor owned.
+		bool t_has_button = m_show_in_taskbar &&
+			((t_new_exstyle & WS_EX_APPWINDOW) != 0 ||
+			 ((t_new_exstyle & WS_EX_TOOLWINDOW) == 0 && t_owner == NULL));
+		MCWin32SetTaskbarTabVisible(t_hwnd, t_has_button);
+	}
 }
 
 void MCStack::enablewindow(bool p_enable)

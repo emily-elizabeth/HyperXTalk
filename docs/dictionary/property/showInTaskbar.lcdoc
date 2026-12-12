@@ -1,0 +1,60 @@
+Name: showInTaskbar
+
+Type: property
+
+Syntax: set the showInTaskbar of <stack> to {true | false}
+
+Syntax: get the showInTaskbar of <stack>
+
+Summary:
+Specifies whether a <stack|stack's> window can have a button on the
+taskbar.
+
+Introduced: 1.0.0
+
+OS: windows, linux
+
+Platforms: desktop
+
+Example:
+set the showInTaskbar of stack "Tool Panel" to false
+
+Example:
+set the showInTaskbar of this stack to not the showInTaskbar of this stack
+
+Value:
+The <showInTaskbar> of a <stack> is true or false. By default, the
+<showInTaskbar> of a newly created <stack> is true.
+
+Description:
+Set the <showInTaskbar> of a <stack> to false to keep its window off
+the taskbar, so that only the windows you choose appear there. The
+property can be set whether the stack is open or not: an open window
+loses (or gets back) its taskbar button at once, and a closed one has
+the setting applied when it opens. The setting is saved with the stack,
+so it also applies in a standalone application.
+
+Setting the <showInTaskbar> to true does not force a button onto the
+taskbar: the window then has one or not as it always has, according to
+its <mode>. On Windows, for example, <palette> and <modeless> windows
+have no taskbar button even when the <showInTaskbar> is true. To give
+such a window a button, include "forceTaskbar" in its <decorations>.
+Setting the <showInTaskbar> to false takes precedence over
+"forceTaskbar".
+
+On Windows, a stack kept off the taskbar is an owned window. One effect
+of this is that when it is minimized, it is minimized to the desktop,
+not to the taskbar.
+
+On Linux, the window is marked to be skipped by taskbars and pagers
+(_NET_WM_STATE_SKIP_TASKBAR and _NET_WM_STATE_SKIP_PAGER). Most
+taskbars honour this, but whether the button is removed is up to the
+desktop environment.
+
+On macOS, which has no taskbar buttons for windows, the property can be
+set and read but has no effect.
+
+References: decorations (property), mode (property),
+palette (command), modeless (command), stack (object)
+
+Tags: windowing

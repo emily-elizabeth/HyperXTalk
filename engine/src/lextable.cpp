@@ -1704,6 +1704,8 @@ const LT factor_table[] =
         {"showgroups", TT_PROPERTY, P_UNDERLINE_LINKS},
         {"showhilite", TT_PROPERTY, P_SHOW_HILITE},
         {"showicon", TT_PROPERTY, P_SHOW_ICON},
+        // HXT: [[ ShowInTaskbar ]] showInTaskbar stack property
+        {"showintaskbar", TT_PROPERTY, P_SHOW_IN_TASKBAR},
         {"showinvisibles", TT_PROPERTY, P_SHOW_INVISIBLES},
         {"showlines", TT_PROPERTY, P_SHOW_LINES},
         {"showname", TT_PROPERTY, P_SHOW_NAME},

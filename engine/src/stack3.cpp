@@ -76,6 +76,10 @@ extern "C" bool MCplatformIsDarkMode(void);
 // HXT themes: the stack's light and dark colour themes follow. An engine that
 // does not know this flag skips the data.
 #define STACK_EXTRA_APPTHEME (1U << 1)
+// HXT: [[ ShowInTaskbar ]] Set when the stack's showInTaskbar is false. The
+// flag is the whole of it: no data follows. An engine that does not know it
+// ignores it, so the stack opens with a taskbar button as before.
+#define STACK_EXTRA_HIDEFROMTASKBAR (1U << 2)
 
 extern uint32_t MCInterfaceThemeMeasure(const struct MCAppColorTheme *p_theme);
 extern IO_stat MCInterfaceThemeSave(MCObjectOutputStream& p_stream, const struct MCAppColorTheme *p_theme);
@@ -139,6 +143,9 @@ IO_stat MCStack::extendedload(MCObjectInputStream& p_stream, uint32_t p_version,
 
 		if (t_stat == IO_NORMAL && (t_flags & STACK_EXTRA_APPTHEME))
 			t_stat = checkloadstat(MCInterfaceThemeLoad(p_stream, m_app_theme));
+
+		if (t_stat == IO_NORMAL && (t_flags & STACK_EXTRA_HIDEFROMTASKBAR))
+			m_show_in_taskbar = false;
 
 		if (t_stat == IO_NORMAL)
 			t_stat = checkloadstat(p_stream . Skip(t_length));
@@ -570,6 +577,11 @@ IO_stat MCStack::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
 		t_flags |= STACK_EXTRA_APPTHEME;
 		t_size += MCInterfaceThemeMeasure(m_app_theme);
 	}
+
+	//    if hidefromtaskbar then
+	//      nothing: the flag alone says showInTaskbar is false
+	if (!m_show_in_taskbar)
+		t_flags |= STACK_EXTRA_HIDEFROMTASKBAR;
 
 	IO_stat t_stat;
 	t_stat = p_stream . WriteTag(t_flags, t_size);
