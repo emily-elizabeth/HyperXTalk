@@ -556,7 +556,7 @@ void MCWorkerRemove(MCStringRef p_name)
     }
 }
 
-MCWorker *MCWorkerGetCurrent()
+MCWorker *MCWorkerGetCurrentSlow()
 {
     return tls_current_worker;
 }

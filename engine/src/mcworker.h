@@ -9,6 +9,7 @@ Software Foundation.  */
 #ifndef __MC_WORKER_H__
 #define __MC_WORKER_H__
 
+#include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <thread>
@@ -166,7 +167,20 @@ void      MCWorkerRemove(MCStringRef p_name);
 
 // Returns the worker currently executing on THIS thread, or nullptr.
 // Used by MCWorkerExecDispatchToCaller to identify the caller.
-MCWorker *MCWorkerGetCurrent();
+// Set (and never cleared) just before the first worker thread is started;
+// defined in variable.cpp.  Until then every thread is the main thread.
+extern std::atomic<bool> g_MCVariableThreadingActive;
+
+// The out-of-line version reads a thread_local, which is not free on every
+// platform, so MCWorkerGetCurrent() only calls it once a worker has ever been
+// started.  Before that there is no worker thread, so the answer is nullptr.
+MCWorker *MCWorkerGetCurrentSlow();
+
+inline MCWorker *MCWorkerGetCurrent()
+{
+    return g_MCVariableThreadingActive.load(std::memory_order_relaxed)
+            ? MCWorkerGetCurrentSlow() : nullptr;
+}
 
 // ---------------------------------------------------------------------------
 // Engine exec helpers — called from cmdsc.cpp and cmdse.cpp
