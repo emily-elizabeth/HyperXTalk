@@ -1138,6 +1138,7 @@
 			'test/test_ctype.cpp',
 			'test/test_irle.cpp',
 			'test/test_stackfile.cpp',
+			'test/test_numbertext.cpp',
 		],
 	},
 	
