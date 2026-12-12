@@ -252,6 +252,10 @@ on moveStack
    end if
    revIDESetPaletteRectPreference the short name of me
    ideSetWindowBoundingRect
+   # Docked layout: where the toolbar can be dragged, the panes follow it.
+   if the platform is not "MacOS" and revIDEDockIsOn() then
+      revIDEDockToolbarMoved
+   end if
    
    pass moveStack
 end moveStack
@@ -318,10 +322,27 @@ on idePreferenceChanged pPreference
       case "cToolbarIcons"
          lock screen
          show me
+         # Docked layout, where the toolbar has a title bar: it stays where
+         # it is. Sent back to the corner of the screen, the window manager
+         # moves it down again to keep the title bar on screen, but only
+         # after the panes have been laid out against the wrong place.
+         local tKeepTopLeft
+         if the platform is not "MacOS" and revIDEDockIsOn() then
+            put the topLeft of me into tKeepTopLeft
+         end if
          updateMenubarPreference
          layoutMenu
          ideSetWindowBoundingRect
-         dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         if tKeepTopLeft is empty then
+            dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         else if the topLeft of me is not tKeepTopLeft then
+            set the topLeft of me to tKeepTopLeft
+         end if
+         # Docked layout: the panes start below the toolbar, so they
+         # move with a change in its height.
+         if revIDEDockIsOn() then
+            revIDEDockLayout
+         end if
          unlock screen
          break
    end switch
@@ -670,7 +691,27 @@ on layoutMenu
    local tLastDivide, tLastDivideLight
    local tLastWasDivide
    put false into tLastWasDivide
-   repeat for each item tItem in revMenubarItems()
+   # Docked layout: the dock library's Inspectors button (which shows and
+   # hides the Project Browser and the inspector) comes first, then the
+   # Message Box button, so that the two that show and hide things are
+   # together, then Code.
+   local tItems, tPanelsLeft
+   put revMenubarItems() into tItems
+   if revIDEDockIsOn() then
+      put "Inspector,Message Box,Code," & item 4 to -1 of tItems into tItems
+      put tLeft into tPanelsLeft
+      add revIDEDockPanelsButtonWidth(the long id of me) to tLeft
+   end if
+   
+   repeat for each item tItem in tItems
+      if tItem is "Inspector" and revIDEDockIsOn() and not revIDEDockIsDetached("revPropertyInspector") then
+         # Docked layout: the inspector is always there with the Project
+         # Browser, so this button has nothing to do. The Inspectors
+         # button takes its place and its icon.
+         hide button "Inspector" of group "toolbar" of me
+         hide button "Inspector-DM" of group "toolbar" of me
+         next repeat
+      end if
       if tItem is "Divide" then
          local tName
          put tItem & tDividerCount into tName
@@ -714,7 +755,10 @@ on layoutMenu
    hide group "tutorial" of me
    hide group "upgrade" of me
    
-   set the width of me to tLeft
+   # Docked layout: the tool buttons go after the toolbar\'s own, and the
+   # toolbar then runs the width of the screen.
+   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft
+   set the width of me to the result
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me
    set the topleft of group "revMenuBar" of me to 0,0
@@ -1660,8 +1704,17 @@ private function revMenubarToolsMenu pContext
    put "-" & return after tTools
    put toggleMenuItem("&Tools Palette/T", revIDEPaletteIsVisible("tools")) & return after tTools
    put "!i:wrench.and.screwdriver " before line -1 of tTools  -- added RK 7.4.26
+   if revIDEDockIsOn() then
+      # Docked layout: the toolbar stands in for the Tools palette, which
+      # is kept closed, so the item is disabled.
+      put "(" before line -1 of tTools
+   end if
    put toggleMenuItem("&Paint and Draw Tools", "paint" is among the items of revIDEGetPreference("revTools_show")) & return after tTools
    put "!i:paintpalette " before line -1 of tTools  -- added RK 7.4.26
+   if revIDEDockIsOn() then
+      # Docked layout: this item only changes the Tools palette.
+      put "(" before line -1 of tTools
+   end if
    put "-" & return after tTools
    
    put toggleMenuItem("Project Browser/Cmd Shift P", revIDEPaletteIsVisible("project browser")) & return after tTools
@@ -2112,6 +2165,8 @@ private function revMenubarViewMenu pContext
    put "-" & return after tView
    put toggleMenuItem("Palettes", gREVPalettes is empty) & return after tView
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
+   put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & return after tView
+   put "!i:rectangle.split.3x1 " before line -1 of tView
    put "-" & return after tView
    put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & return after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
@@ -3345,6 +3400,9 @@ on revMenubarViewMenuPick pWhich
          break
       case "Palettes"
          revIDETogglePaletteView
+         break
+      case "Docked Layout"
+         revIDEDockToggle
          break
    end switch
 end revMenubarViewMenuPick

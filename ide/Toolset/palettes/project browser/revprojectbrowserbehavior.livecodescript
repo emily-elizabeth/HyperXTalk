@@ -57,20 +57,29 @@ on preOpenStack
    # Navigation
    
    # Footer Actions
-   addFrameItem "alignLeft","footer", "action", "Align left", "object align left", "","alignControls", the long id of me, "left"
-   addFrameItem "alignTop","footer", "action", "Align top", "object align top", "","alignControls", the long id of me, "top"
-   addFrameItem "alignRight","footer", "action", "Align right", "object align right", "","alignControls", the long id of me, "right"
-   addFrameItem "alignBottom","footer", "action", "Align bottom", "object align bottom", "","alignControls", the long id of me, "bottom"
+   # The eleven align and distribute icons set how narrow the browser can
+   # be (over 400 pixels with all sixteen in one row at the medium bar
+   # size). In the docked layout the browser shares a narrow column with
+   # the inspector, so there they go in a second row of their own, above
+   # the others.
+   local tAlignRow
+   put "footer" into tAlignRow
+   if revIDEDockIsOn() then put "footer2" into tAlignRow
    
-   addFrameItem "centerX","footer", "action", "Center horizontally", "object align horizontal center", "","centerControls", the long id of me, "horizontal"
-   addFrameItem "centerY","footer", "action", "Center vertically", "object align vertical center", "","centerControls", the long id of me, "vertical"
+   addFrameItem "alignLeft",tAlignRow, "action", "Align left", "object align left", "","alignControls", the long id of me, "left"
+   addFrameItem "alignTop",tAlignRow, "action", "Align top", "object align top", "","alignControls", the long id of me, "top"
+   addFrameItem "alignRight",tAlignRow, "action", "Align right", "object align right", "","alignControls", the long id of me, "right"
+   addFrameItem "alignBottom",tAlignRow, "action", "Align bottom", "object align bottom", "","alignControls", the long id of me, "bottom"
    
-   addFrameItem "equalizeWidth","footer", "action", "Equalize width", "object justify horizontal", "","equalizeControls", the long id of me, "width"
-   addFrameItem "equalizeHeight","footer", "action", "Equalize height", "object justify vertical", "","equalizeControls", the long id of me, "height"
-   addFrameItem "equalizeRect","footer", "action", "Equalize rect", "object justify both", "","equalizeControls", the long id of me, "rect"
+   addFrameItem "centerX",tAlignRow, "action", "Center horizontally", "object align horizontal center", "","centerControls", the long id of me, "horizontal"
+   addFrameItem "centerY",tAlignRow, "action", "Center vertically", "object align vertical center", "","centerControls", the long id of me, "vertical"
    
-   addFrameItem "distributeVertically","footer", "action", "Layout vertically", "resize vertical", "","distributeControls", the long id of me, "vertical"
-   addFrameItem "distributeHorizontally","footer", "action", "Layout horizontally", "resize horizontal", "","distributeControls", the long id of me, "horizontal"
+   addFrameItem "equalizeWidth",tAlignRow, "action", "Equalize width", "object justify horizontal", "","equalizeControls", the long id of me, "width"
+   addFrameItem "equalizeHeight",tAlignRow, "action", "Equalize height", "object justify vertical", "","equalizeControls", the long id of me, "height"
+   addFrameItem "equalizeRect",tAlignRow, "action", "Equalize rect", "object justify both", "","equalizeControls", the long id of me, "rect"
+   
+   addFrameItem "distributeVertically",tAlignRow, "action", "Layout vertically", "resize vertical", "","distributeControls", the long id of me, "vertical"
+   addFrameItem "distributeHorizontally",tAlignRow, "action", "Layout horizontally", "resize horizontal", "","distributeControls", the long id of me, "horizontal"
    
    addFrameItem "newControl","footer", "action", "New control", "file alt", "","newControls", the long id of me
    addFrameItem "groupControl","footer", "action", "Group controls", "folder open alt", "","groupControls", the long id of me
@@ -148,9 +157,31 @@ end openStack
 // only path that produces a reliably dark body is to set the stack, the
 // objectList group, and the internal dvBackground graphic directly.
 command hxtApplyAppearance
-   local tRowColor, tTextColor
+   local tRowColor, tTextColor, tAlternateColor
    put revIDEColor("dataView_rowColor") into tRowColor
+   put revIDEColor("dataView_rowAlternateColor") into tAlternateColor
    put revIDEColor("text_1") into tTextColor
+   
+   # Docked layout, light mode: the list is white where the toolbar and the
+   # inspector beside it are the window grey, so the panes do not read as
+   # one unit. Use the palette background for the rows, with a slightly
+   # darker shade for the alternate rows. Dark mode already matches.
+   if revIDEDockIsOn() and the systemAppearance is not "dark" then
+      put revIDEColor("palette_background") into tRowColor
+      if char 1 of tRowColor is "#" and the length of tRowColor is 7 then
+         # The system window colour comes as #rrggbb
+         put baseConvert(char 2 to 3 of tRowColor, 16, 10) & comma & \
+               baseConvert(char 4 to 5 of tRowColor, 16, 10) & comma & \
+               baseConvert(char 6 to 7 of tRowColor, 16, 10) into tRowColor
+      end if
+      put tRowColor into tAlternateColor
+      if the number of items of tRowColor is 3 then
+         local tChannel
+         repeat with tChannel = 1 to 3
+            put max(0, item tChannel of tRowColor - 9) into item tChannel of tAlternateColor
+         end repeat
+      end if
+   end if
 
    set the backgroundColor of me to tRowColor
    //set the foregroundColor of me to tTextColor  // HXT
@@ -162,7 +193,7 @@ command hxtApplyAppearance
       end try
       // Re-apply the row color viewProps too in case any code path reads them
       set the viewProp["row color"] of group "objectList" of me to tRowColor
-      set the viewProp["alternate row color"] of group "objectList" of me to revIDEColor("dataView_rowAlternateColor")
+      set the viewProp["alternate row color"] of group "objectList" of me to tAlternateColor
       set the viewProp["hilite color"] of group "objectList" of me to revIDEColor("dataView_HiliteColor")
    end if
 end hxtApplyAppearance
@@ -170,8 +201,53 @@ end hxtApplyAppearance
 on resizeStack
    lock screen
    set the rect of group "content" of card 1 of me to the contentRect of me
+   updateEmptyLabel
    unlock screen
 end resizeStack
+
+constant kEmptyLabel = "No open stacks"
+
+# Shows a large dimmed label in the middle of the list while there is nothing
+# to list, so that an empty Project Browser does not look broken.
+command updateEmptyLabel
+   local tEmpty, tOldDefault, tCantModify, tRect
+   put sDisplayArray["visible object keys"] is empty into tEmpty
+   
+   if there is not a field "emptyLabel" of card 1 of me then
+      if not tEmpty then exit updateEmptyLabel
+      
+      put the defaultStack into tOldDefault
+      put the cantModify of me into tCantModify
+      lock messages
+      set the cantModify of me to false
+      set the defaultStack to the short name of me
+      reset the templateField
+      create field "emptyLabel"
+      reset the templateField
+      set the lockText of field "emptyLabel" of card 1 of me to true
+      set the traversalOn of field "emptyLabel" of card 1 of me to false
+      set the opaque of field "emptyLabel" of card 1 of me to false
+      set the showBorder of field "emptyLabel" of card 1 of me to false
+      set the threeD of field "emptyLabel" of card 1 of me to false
+      set the showFocusBorder of field "emptyLabel" of card 1 of me to false
+      set the textAlign of field "emptyLabel" of card 1 of me to "center"
+      set the textSize of field "emptyLabel" of card 1 of me to 18
+      set the blendLevel of field "emptyLabel" of card 1 of me to 50
+      set the text of field "emptyLabel" of card 1 of me to kEmptyLabel
+      set the cantModify of me to tCantModify
+      set the defaultStack to tOldDefault
+      unlock messages
+   end if
+   
+   if tEmpty then
+      put the contentRect of me into tRect
+      set the rect of field "emptyLabel" of card 1 of me to \
+            item 1 of tRect + 10, (item 2 of tRect + item 4 of tRect) div 2 - 16, \
+            item 3 of tRect - 10, (item 2 of tRect + item 4 of tRect) div 2 + 16
+      set the layer of field "emptyLabel" of card 1 of me to top
+   end if
+   set the visible of field "emptyLabel" of card 1 of me to tEmpty
+end updateEmptyLabel
 
 on closeStack
    local tExpanded
@@ -213,6 +289,28 @@ on ideNewControl pTarget
    
    put the long id of pTarget into pTarget
    if word  1 of pTarget is "stack" or  word  1 of pTarget is "card" then
+      exit ideNewControl
+   end if
+   
+   # A control on a stack that is not listed (the Script Editor's
+   # autocomplete popups are built as the user types, for one) has no place
+   # in the list: trying to open out its card would fail.
+   local tOwnerStack
+   put revIDEStackOfObject(pTarget) into tOwnerStack
+   if tOwnerStack is empty or not exists(tOwnerStack) then
+      exit ideNewControl
+   end if
+   if getRow(the long id of tOwnerStack) is empty then
+      exit ideNewControl
+   end if
+   
+   # Open out the card (and any groups) the new control is in, so that it
+   # is listed straight away. Opening a collapsed card lists everything on
+   # it, the new control included, so only add the control by hand if that
+   # did not happen: adding it twice leaves a blank row.
+   showObjects pTarget
+   if getRow(pTarget) is not empty then
+      refreshProjectView
       exit ideNewControl
    end if
    
@@ -280,8 +378,36 @@ on ideDestroyStack pTarget
 end ideDestroyStack
 
 on ideResumeStack pTarget
+   refreshScriptSectionsIfChanged
    ideSelectedObjectChanged
 end ideResumeStack
+
+local sScriptSectionsSignature
+
+# What the Front Scripts, Back Scripts and Stacks in use sections are built
+# from. Nothing tells the IDE when a script is inserted into the front or
+# back, or a stack is put in use, so the sections went on showing what was
+# there when the list was last built.
+private function scriptSectionsSignature
+   return the frontScripts & return & "--" & return & the backScripts & return & "--" & return & the stacksInUse
+end scriptSectionsSignature
+
+# Rebuilds the list if any of those has changed and its section is showing.
+# Called when one of the user's stacks comes to the front, which is where
+# they land after running whatever made the change.
+command refreshScriptSectionsIfChanged
+   local tSections, tSignature
+   put revIDEGetPreference("pb_sections") into tSections
+   if "Front Scripts" is not among the items of tSections \
+         and "Back Scripts" is not among the items of tSections \
+         and "Stacks in use" is not among the items of tSections then
+      exit refreshScriptSectionsIfChanged
+   end if
+   
+   put scriptSectionsSignature() into tSignature
+   if tSignature is sScriptSectionsSignature then exit refreshScriptSectionsIfChanged
+   buildProjectView true
+end refreshScriptSectionsIfChanged
 
 on ideNameChanged pOldName, pNewName, pTarget
    # if the target is a stack, we need to deal with the name change
@@ -464,6 +590,16 @@ command buildProjectView pRememberExpansion
    
    put revIDEGetPreference("pb_sections") into tSections
    
+   # Which stacks are listed already. A row that addStackToProjectBrowser
+   # put in just before this rebuild is marked as new and does not count.
+   local tOldStacksA
+   repeat for each key tKey in sDisplayArray["objects"]
+      if sDisplayArray["objects"][tKey]["type"] is "stack" \
+            and sDisplayArray["objects"][tKey]["justAdded"] is not true then
+         put true into tOldStacksA[sDisplayArray["objects"][tKey]["long id"]]
+      end if
+   end repeat
+   
    if pRememberExpansion then
       repeat for each key tKey in sDisplayArray["objects"]
          if sDisplayArray["objects"][tKey]["expanded"] is true then
@@ -516,6 +652,7 @@ command buildProjectView pRememberExpansion
       put revIDEStacksInUse() into tLibraryStacks
    end if
    
+   put scriptSectionsSignature() into sScriptSectionsSignature
    put itemise(tStacks,tFrontScripts,tBackScripts,tLibraryStacks) into sDisplayArray
    put topLevelRows(sDisplayArray["objects"]) into tVisibleRows
    put tVisibleRows into sDisplayArray["visible object keys"]
@@ -539,9 +676,61 @@ command buildProjectView pRememberExpansion
       end if
    end repeat
    
+   # A stack starts opened out to its cards' controls. That is done once,
+   # when the stack first appears in the list, so collapsing it sticks.
+   discloseNewStacks tOldStacksA
+   
    refreshProjectView
    unlock screen
 end buildProjectView
+
+constant kDiscloseMaxCards = 10
+
+# Expands the row of each stack that was not in the list before, and the
+# rows of its cards, so that its controls are listed without any clicking.
+# Only the first few cards of a long stack are opened out.
+#
+# pOldStacksA: the long ids of the stacks that were already listed, as keys
+private command discloseNewStacks pOldStacksA
+   local tStacks, tKey, tStack, tCard
+   repeat for each key tKey in sDisplayArray["objects"]
+      if sDisplayArray["objects"][tKey]["type"] is not "stack" then next repeat
+      put sDisplayArray["objects"][tKey]["long id"] into tStack
+      if tStack is empty or pOldStacksA[tStack] then next repeat
+      # Only the user's own stacks. With "Show IDE Stacks In Lists" on
+      # there are hundreds of the IDE's, and opening every one of them
+      # out took half a minute.
+      if exists(tStack) then
+         if revIDEStackIsPartOfIDE(the short name of tStack) then next repeat
+      end if
+      put tStack & return after tStacks
+   end repeat
+   
+   repeat for each line tStack in tStacks
+      if not exists(tStack) then next repeat
+      discloseRow tStack
+      repeat with tCard = 1 to min(the number of cards of tStack, kDiscloseMaxCards)
+         discloseRow the long id of card tCard of tStack
+      end repeat
+   end repeat
+end discloseNewStacks
+
+private command discloseRow pObject
+   local tRow, tVisibleRows, tVisibleRowNumber
+   put getRow(pObject) into tRow
+   if tRow is empty then exit discloseRow
+   if sDisplayArray["objects"][tRow]["expanded"] is true then exit discloseRow
+   if sDisplayArray["objects"][tRow]["childCount"] is 0 then exit discloseRow
+   
+   set the wholeMatches to true
+   put sDisplayArray["visible object keys"] into tVisibleRows
+   put itemOffset(tRow, tVisibleRows) into tVisibleRowNumber
+   if tVisibleRowNumber is 0 then exit discloseRow
+   
+   put false into sDisplayArray["objects"][tRow]["expanded"]
+   addChildren pObject, tRow, false
+   dispatch "TreeToggleRow" to group "objectList" with sDisplayArray, tVisibleRowNumber, 0, true
+end discloseRow
 
 on refreshProjectView
    updateListeners
@@ -550,6 +739,7 @@ on refreshProjectView
    lock messages
    send "RenderView" to group "objectList" of me
    unlock messages
+   updateEmptyLabel
    ideSelectedObjectChanged
 end refreshProjectView
 
@@ -673,10 +863,13 @@ command showObjects pObject
       ## Expand if necessary
       put sDisplayArray["visible object keys"] into tVisibleRows
       put getRow(tObject) into tRow
+      # An owner that is not listed cannot be opened out.
+      if tRow is empty then next repeat
       if sDisplayArray["objects"][tRow]["expanded"] is not true then
+         put itemOffset(tRow, tVisibleRows) into tVisibleRowNumber
+         if tVisibleRowNumber is 0 then next repeat
          put false into  sDisplayArray["objects"][tRow]["expanded"] 
          addChildren tObject, tRow
-         put itemOffset(tRow, tVisibleRows) into tVisibleRowNumber
          dispatch "TreeToggleRow" to group "objectList" with sDisplayArray, tVisibleRowNumber, 0, true 
       end if
    end repeat
@@ -1639,6 +1832,7 @@ on addStackToProjectBrowser pTarget
    
    put tIndex into sLongIDToRow[pTarget]
    put revIDEStackProperties(pTarget, 1) into sDisplayArray["objects"][tIndex]
+   put true into sDisplayArray["objects"][tIndex]["justAdded"]
    
    if tVisibleRows is empty then
       put tIndex into tVisibleRows
@@ -2476,19 +2670,23 @@ end revUpdatePalette
 on updateSelection pRows
    lock screen
    lock messages
-   set the style of the templateGraphic to "rectangle"
-   set the opaque of the templateGraphic to false
-   set the dashes of the templateGraphic to 4
-   set the foreColor of the templateGraphic to "black"
-   
+   # The selection outlines are set up one by one, leaving the template
+   # graphic alone. Setting them up through the template and then resetting
+   # it wiped out the style, colours and line size of the drawing tool the
+   # user had just chosen, so the next graphic drawn was a plain rectangle.
    local tNumSelected
    put the number of items in pRows into tNumSelected
    repeat with tCount = 1 to tNumSelected
       if there is not a graphic ("selection" && tCount) of group "selections" of me then
-         create invisible graphic ("selection" && tCount) in group "selections" of me 
+         create invisible graphic ("selection" && tCount) in group "selections" of me
+         set the style of it to "rectangle"
+         set the opaque of it to false
+         set the lineSize of it to 1
+         set the dashes of it to 4
+         set the foreColor of it to "black"
+         set the colorOverlay of it to empty
       end if
    end repeat
-   reset the templateGraphic
    unlock messages
    
    put 1 into tCount
