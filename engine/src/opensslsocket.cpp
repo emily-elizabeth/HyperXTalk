@@ -1754,13 +1754,23 @@ void MCSocket::readsome()
 				if ((l = read(rbuffer + nread, l, secure)) <= 0 || l == SOCKET_ERROR )
 				{
 					int wsaerr = WSAGetLastError();
-					if (!doread && errno != EAGAIN && wsaerr != WSAEWOULDBLOCK && wsaerr != WSAENOTCONN && errno != EINTR)
+					// OXT-Beyond: see the other platforms' test below.
+					if ((sslstate & SSTATE_FATALERROR) ||
+					    (!doread && errno != EAGAIN && wsaerr != WSAEWOULDBLOCK && wsaerr != WSAENOTCONN && errno != EINTR))
 					{
 #else
 				// MM-2014-02-12: [[ SecureSocket ]] If a scoket is secured, all data read should be assumed to be encrypted.
 				if ((l = read(rbuffer + nread, l, secure)) <= 0)
 				{
-					if (!doread && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+					// OXT-Beyond: a read the script asked for (doread) may
+					// find nothing yet, and that is no error; but a handshake
+					// that failed in it is (SSTATE_FATALERROR). It was taken
+					// for "nothing yet", so with a `read ... with message`
+					// waiting when the handshake finished, a certificate for
+					// another host was accepted and the next read delivered
+					// the server's data. LiveCode had the same hole.
+					if ((sslstate & SSTATE_FATALERROR) ||
+					    (!doread && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
 					{
 #endif
 						if (errno != 0)
@@ -2010,6 +2020,14 @@ int4 MCSocket::write(const char *buffer, uint4 towrite, Boolean securewrite)
 	int4 rc = 0;
 	if (securewrite)
 	{
+		// OXT-Beyond: a connection whose handshake failed (the peer's
+		// certificate or its host name was refused) carries nothing more,
+		// whoever asks. See MCSocket::readsome.
+		if (sslstate & SSTATE_FATALERROR)
+		{
+			errno = EPIPE;
+			return -1;
+		}
 		sslstate &= ~SSTATE_RETRYWRITE;
 
 		// Only block SSL writes when the connect/accept handshake is still in
@@ -2086,6 +2104,13 @@ int4 MCSocket::read(char *buffer, uint4 toread, Boolean secureread)
 {
 	if (secureread)
 	{
+		// OXT-Beyond: as in MCSocket::write, nothing is read from a
+		// connection whose handshake failed.
+		if (sslstate & SSTATE_FATALERROR)
+		{
+			errno = EPIPE;
+			return -1;
+		}
 		sslstate &= ~SSTATE_RETRYREAD;
 #if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
 
@@ -2274,6 +2299,7 @@ Boolean MCSocket::sslconnect()
             // and uses the system keychain, unlike OpenSSL's chain builder.
             if (!MCSSLVerifyCertificate(_ssl_conn, *t_hostname, sslerror))
             {
+                sslstate |= SSTATE_FATALERROR;
                 errno = EPIPE;
                 return False;
             }
@@ -2285,6 +2311,10 @@ Boolean MCSocket::sslconnect()
                 MCAutoStringRef t_message;
                 /* UNCHECKED */ MCStringCreateWithCString(X509_verify_cert_error_string(rc), &t_message);
                 sslerror = MCValueRetain(*t_message);
+                // OXT-Beyond: SSL_connect has finished, so the connection
+                // would carry data if anything read or wrote it again; the
+                // flag makes the refusal final (MCSocket::readsome).
+                sslstate |= SSTATE_FATALERROR;
                 errno = EPIPE;
                 return False;
             }
@@ -2305,6 +2335,7 @@ Boolean MCSocket::sslconnect()
 			char errbuf[256];
 			ERR_error_string_n(ossl_err, errbuf, sizeof(errbuf));
 		}
+		sslstate |= SSTATE_FATALERROR;
 		return False;
 	}
 	else
@@ -2471,6 +2502,7 @@ Boolean MCSocket::sslaccept()
             // for trust evaluation rather than OpenSSL's chain builder.
             if (!MCSSLVerifyCertificate(_ssl_conn, *t_hostname, sslerror))
             {
+                sslstate |= SSTATE_FATALERROR;
                 errno = EPIPE;
                 return False;
             }
@@ -2480,7 +2512,11 @@ Boolean MCSocket::sslaccept()
 			rc = post_connection_check(_ssl_conn, *t_host);
 
 			if (rc != X509_V_OK)
+			{
+				sslstate |= SSTATE_FATALERROR;
+				errno = EPIPE;
 				return False;
+			}
 #endif
 		}
 
@@ -2492,6 +2528,7 @@ Boolean MCSocket::sslaccept()
 	errno = SSL_get_error(_ssl_conn, rc);
 	if ((errno != SSL_ERROR_WANT_READ) && (errno != SSL_ERROR_WANT_WRITE))
 	{
+		sslstate |= SSTATE_FATALERROR;
 		return False;
 	}
 	else
