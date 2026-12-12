@@ -66,7 +66,6 @@ lcs: core/math/errors: TestWrapError
 lcs: core/math/math: TestRandomGenLimits
 lcs: core/multimedia/player_control: TestPlayerProperties
 lcs: core/printing/printing: TestOpenPrintingBadDest
-lcs: core/printing/printing: TestPDFPrinter
 lcs: core/strings/matchall: TestMatchAllErrors
 lcs: core/strings/replacetext: TestReplaceTextErrors
 lcs: core/strings/splittext: TestSplitTextErrors

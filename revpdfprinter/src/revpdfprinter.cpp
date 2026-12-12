@@ -199,7 +199,17 @@ void MCPDFPrintingDevice::Destroy(void)
 	// Reset cairo to its virgin state - we need to do this to ensure that the
 	// internal font map that cairo has gets emptied thus unlocking all our
 	// PangoFcFont's FT_Faces.
+	//
+	// Not on desktop Linux, where this external links the system's libcairo, which
+	// the rest of the process (GTK, Pango) shares: resetting its static data
+	// while they still hold fonts in it fails cairo's own assertion
+	// (hash_table->live_entries == 0 in _cairo_hash_table_destroy), and the
+	// abort ended the engine at "close printing" after "open printing to
+	// pdf". cairo documents the call as a debugging aid for memory checkers,
+	// only safe when nothing else uses cairo.
+#if !defined(__linux__) || defined(__ANDROID__)
 	cairo_debug_reset_static_data();
+#endif
 
 	delete this;
 }
