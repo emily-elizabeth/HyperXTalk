@@ -2295,7 +2295,12 @@ Boolean MCParagraph::finsertnew(MCStringRef p_string)
 
 	// MW-2012-02-27: [[ Bug 10028 ]] When editing text that falls before a tab-stop, no
 	//   redraw will occur as the length of the line won't change in most circumstances.
-	if (lines != nil)
+	// OXT-Beyond: only while the lines still match the blocks. Once text has
+	//   been deleted (deletestring, as "replace ... in field" does before it
+	//   inserts) they may hold blocks it freed, and asking them their ranges
+	//   read freed memory. They are laid out again from the blocks before they
+	//   are drawn (flow and noflow make them anew), so they need no marking.
+	if (lines != nil && (state & PS_LINES_NOT_SYNCHED) == 0)
 	{
 		// Make sure we mark the lines of the initial paragraph as zero width so they
 		// redraw on reflow.

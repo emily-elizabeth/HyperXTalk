@@ -212,6 +212,17 @@ IO_stat IO_fgets(char *ptr, uint4 length, IO_handle stream)
 	uint4 bytes = length;
 	if (MCS_readall(ptr, bytes, stream, bytes) == IO_ERROR)
 		return IO_ERROR;
+	// OXT-Beyond: at the end of the stream nothing was read, and the line
+	// was ended at ptr[bytes - 1], 4 GiB past the buffer (one byte before
+	// it in a 32-bit engine): an XBM or XPM picture that ended before its
+	// reader was done crashed the engine. That is an empty line and the
+	// end of the stream now, which the readers take as a picture that
+	// cannot be read.
+	if (bytes == 0)
+	{
+		ptr[0] = '\0';
+		return IO_EOF;
+	}
 	ptr[bytes - 1] = '\0';
 	strtok(ptr, "\n");
 	length = strlen(ptr) + 1;

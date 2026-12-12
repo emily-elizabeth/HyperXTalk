@@ -86,12 +86,23 @@ struct MCHashIntImpl<
 template <typename FloatingPoint>
 inline hash_t MCHashFloatingPoint(FloatingPoint f)
 {
+    // OXT-Beyond: an infinity or a NaN gave the casts below a NaN, which
+    // is undefined; both hashed as 0, and do.
+    if (!std::isfinite(f))
+        return MCHashInt(hash_t(0));
+
     if (f < 0)
         f = -f;
 
     double truncated = std::floor(f + 0.5);
     hash_t t_int_hash = MCHashInt(hash_t(std::fmod(truncated, UINT32_MAX)));
-    return t_int_hash + hash_t((truncated - f) * UINT32_MAX);
+    // OXT-Beyond: through a 64-bit integer. Where the fraction is under a
+    // half, (truncated - f) is negative, and a negative double made a
+    // hash_t is undefined: x86-64 wrapped it (by way of a 64-bit
+    // integer), and arm64 made it 0, so that there every such value
+    // hashed as its nearest integer did. It wraps everywhere now, and
+    // x86-64's hashes are unchanged.
+    return t_int_hash + hash_t(int64_t((truncated - f) * UINT32_MAX));
 }
 
 /* ----------------------------------------------------------------

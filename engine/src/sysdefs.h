@@ -444,7 +444,17 @@ inline uint1 MCS_toupper(uint1 p_char)
 }
 
 extern uint2 MCctypetable[];
-#define _ctype(x, y) ((MCctypetable[(uindex_t) (x)] & (1 << (y))) != 0)
+// OXT-Beyond: the table has the first 256 characters only, and the engine
+// asks it about any character of a string (date parsing asks whether a
+// Unicode character is a digit), which read past its end: a character
+// over 255 had the classes of whatever the memory after the table held.
+// It has none now, as with the character classes of the C libraries of
+// macOS and Windows. A function, so that x is evaluated once.
+static inline bool MCctypeHas(unsigned int p_char, int p_class)
+{
+	return p_char < 256 && (MCctypetable[p_char] & (1 << p_class)) != 0;
+}
+#define _ctype(x, y) (MCctypeHas((unsigned int) (x), (y)))
 #define isalpha(x) (_ctype(x, 0))
 #define isupper(x) (_ctype(x, 1))
 #define islower(x) (_ctype(x, 2))

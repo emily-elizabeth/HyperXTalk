@@ -87,6 +87,12 @@ bool rle_true_encode(const uint4 *sptr, uint4 ssize, uint1 *&dptr, uint4 &dsize)
 	return true;
 }
 
+// OXT-Beyond: this reads the byte after the last one (it compares the last
+// byte with the next, as the first step of a run). Where several planes share
+// one buffer that byte is the next plane's first, and it decides how a lone
+// last byte is written (both ways decode to the same byte), so the comparison
+// stays as it was. Every buffer passed here is allocated with one more byte,
+// zeroed, so the last one is never read from past its end.
 bool rle_run_encode(const uint1 *sptr, uint4 ssize, uint1 *&dptr, uint4 &dsize)
 {
 	uint4 osize = ssize + (ssize >> 1);
@@ -131,15 +137,21 @@ bool rle_run_encode(const uint1 *sptr, uint4 ssize, uint1 *&dptr, uint4 &dsize)
 
 bool rle_plane_encode(const uint8_t *sptr, uindex_t p_stride, uindex_t p_height, uint1 *&dptr, uint4 &dsize)
 {
-	uint2 newbpl = (p_stride + 3) & 0xFFFFFFFC;
+	// OXT-Beyond: the padded row length and the row counter were 16 bits.
+	// A plane of a picture over 524,256 pixels wide (rows of 65,536 bytes
+	// or more) lost its high bits here, so its rows were copied into a
+	// buffer sized by what was left of the length, past its end: setting
+	// the text of an image to a BMP that wide crashed the engine.
+	uindex_t newbpl = (p_stride + 3) & 0xFFFFFFFC;
 	if (newbpl == p_stride)
 		return rle_run_encode(sptr, p_stride * p_height, dptr, dsize);
 	else
 	{
 		uint1 *data = nil;
-		if (!MCMemoryNewArray(newbpl * p_height, data))
+		// One byte more: rle_run_encode reads one past the end.
+		if (!MCMemoryNewArray(newbpl * p_height + 1, data))
 			return false;
-		uint2 y;
+		uindex_t y;
 		for (y = 0 ; y < p_height ; y++)
 			memcpy(&data[y * newbpl], &sptr[y * p_stride], p_stride);
 		bool t_success = rle_run_encode(data, newbpl * p_height, dptr, dsize);
@@ -218,7 +230,9 @@ bool rle_plane_decode(uint1 *sptr, uint4 ssize, uindex_t p_stride, uindex_t p_he
 	if (p_stride * p_height > p_dsize)
 		return false;
 
-	uint2 newbpl = (p_stride + 3) & 0xFFFFFFFC;
+	// OXT-Beyond: 16 bits here too, so rows that long were read from past
+	// the end of the buffer they were decoded into.
+	uindex_t newbpl = (p_stride + 3) & 0xFFFFFFFC;
 	if (newbpl == p_stride)
 		return rle_run_decode(sptr, ssize, p_dptr, p_dsize);
 	else
@@ -249,9 +263,21 @@ uint32_t MCImagePlaneStride(uint32_t p_width)
 bool rle_split_planes(MCImageIndexedBitmap *p_src, uindex_t t_first_plane, uindex_t p_plane_count, uint8_t *&r_planes, uindex_t &r_plane_stride)
 {
 	r_plane_stride = MCImagePlaneStride(p_src->width);
-	uindex_t t_plane_size = r_plane_stride * p_src->height;
 
-	if (!MCMemoryNewArray(t_plane_size * p_plane_count, r_planes))
+	// OXT-Beyond: the size of the planes is 32-bit, and those of a tall,
+	// narrow picture (a BMP one pixel wide and 600 million tall, which run
+	// length encoding makes a file of a few bytes) are more than 4 GB
+	// between them: the size wrapped round to a small buffer, which every
+	// plane after the first was then written far past. Refuse them, as
+	// MCImageBitmapCreate refuses a bitmap of more than 4 GB.
+	uint64_t t_plane_size_64 = uint64_t(r_plane_stride) * p_src->height;
+	if (p_plane_count != 0 && t_plane_size_64 > (UINT32_MAX - 1) / p_plane_count)
+		return false;
+	uindex_t t_plane_size = uindex_t(t_plane_size_64);
+
+	// OXT-Beyond: one byte more, zeroed, for rle_run_encode to read past the
+	// last plane.
+	if (!MCMemoryNewArray(t_plane_size * p_plane_count + 1, r_planes))
 		return false;
 
 	uint8_t *t_src_ptr = p_src->data;
@@ -326,8 +352,9 @@ bool MCImageCompressRLE(MCImageIndexedBitmap *p_indexed, MCImageCompressedBitmap
 			t_plane_size = t_plane_stride * p_indexed->height;
 			
 			// create blank mask plane
+			// OXT-Beyond: one byte more, for rle_run_encode to read.
 			if (t_success)
-				t_success = MCMemoryNewArray(t_plane_size, t_plane);
+				t_success = MCMemoryNewArray(t_plane_size + 1, t_plane);
 			
 			if (t_success)
 				t_success = MCMemoryNewArray(1, t_compressed->planes) &&
@@ -380,7 +407,10 @@ bool MCImageCompressRLE(MCImageIndexedBitmap *p_indexed, MCImageCompressedBitmap
 			MCMemoryDeleteArray(t_planes);
 
 			// move transparency plane to mask
-			if (t_has_transparency)
+			// OXT-Beyond: only when the planes were made. When there was no
+			// memory for them (a picture of hundreds of millions of pixels on
+			// a smaller machine), there are none, and this read through nil.
+			if (t_success && t_has_transparency)
 			{
 				t_compressed->mask = t_compressed->planes[p_indexed->transparent_index];
 				t_compressed->mask_size = t_compressed->plane_sizes[p_indexed->transparent_index];
@@ -406,7 +436,8 @@ bool MCImageCompressRLE(MCImageIndexedBitmap *p_indexed, MCImageCompressedBitmap
 				t_stride = p_indexed->width;
 
 			t_data_size = p_indexed->height * t_stride;
-			t_success = MCMemoryNewArray(t_data_size, t_data);
+			// OXT-Beyond: one byte more, for rle_run_encode to read.
+			t_success = MCMemoryNewArray(t_data_size + 1, t_data);
 
 			if (t_success)
 			{
@@ -444,7 +475,10 @@ bool MCImageCompressRLE(MCImageIndexedBitmap *p_indexed, MCImageCompressedBitmap
 			}
 			MCMemoryDeleteArray(t_data);
 
-			if (t_has_transparency)
+			// OXT-Beyond: only when the colours were encoded; this set
+			// t_success again, so a picture whose colours there was no memory
+			// for came back as compressed, with no data.
+			if (t_success && t_has_transparency)
 			{
 				// extract transparency plane & encode
 				uint8_t *t_mask_plane = nil;
@@ -518,7 +552,8 @@ bool MCImageCompressRLE(MCImageBitmap *p_bitmap, MCImageCompressedBitmap *&r_com
 		// align to 4 bytes so rle_plane_encode won't copy everything to a new buffer
 		uindex_t t_mask_stride = (((p_bitmap->width + 7) / 8) + 3) & ~0x3;
 		uint8_t *t_mask_data = nil;
-		t_success = MCMemoryNewArray(t_mask_stride * p_bitmap->height, t_mask_data);
+		// OXT-Beyond: one byte more, for rle_run_encode to read.
+		t_success = MCMemoryNewArray(t_mask_stride * p_bitmap->height + 1, t_mask_data);
 		if (t_success)
 		{
 			surface_extract_mask(p_bitmap->data, p_bitmap->stride, t_mask_data, t_mask_stride, p_bitmap->width, p_bitmap->height, 0);

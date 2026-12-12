@@ -204,9 +204,20 @@ static void gif_paste_image(MCImageBitmap *p_dst, MCImageBitmap *p_src, int32_t 
 int gif_readFunc(GifFileType *p_gif, GifByteType *p_buffer, int p_byte_count)
 {
 	IO_handle t_stream = (IO_handle)p_gif->UserData;
-	uindex_t t_byte_count = p_byte_count;
-	/* UNCHECKED */	MCS_readfixed(p_buffer, t_byte_count, t_stream);
-	return t_byte_count;
+	// OXT-Beyond: say how many bytes were read. This said all of them, read
+	//   or not, so at the end of a GIF cut short giflib went on with what
+	//   its buffers held before: a length read again made it read the same
+	//   blocks of nothing for ever (the engine hung), and stray bytes taken
+	//   for a picture's description or an extension crashed it. giflib now
+	//   sees the end and stops with an error, and the picture is not read,
+	//   as a GIF cut short was not before when the stray bytes made no sense
+	//   to it.
+	if (p_byte_count <= 0)
+		return 0;
+	uint32_t t_bytes_read = 0;
+	if (MCS_readall(p_buffer, p_byte_count, t_stream, t_bytes_read) == IO_ERROR)
+		return 0;
+	return t_bytes_read;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

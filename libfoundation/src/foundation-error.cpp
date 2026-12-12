@@ -588,7 +588,12 @@ bool __MCErrorInitialize(void)
 void __MCErrorFinalize(void)
 {
     MCValueRelease(s_last_error);
+    // OXT-Beyond: forgotten, so that after MCInitialize again no error is
+    // pending (MCErrorIsPending) and the next MCErrorThrow does not
+    // release it a second time
+    s_last_error = nil;
     MCValueRelease(s_out_of_memory_error);
+    s_out_of_memory_error = nil;
     MCValueRelease(kMCOutOfMemoryErrorTypeInfo);
     MCValueRelease(kMCGenericErrorTypeInfo);
     MCValueRelease(kMCUnboundTypeErrorTypeInfo);
