@@ -87,6 +87,7 @@
 				'script-libraries/shakecontrol/shakecontrol.livecodescript',
 				'script-libraries/hxtpm/hxtpm.livecodescript',
 				'script-libraries/photonjson/photonjson.livecodescript',
+				'script-libraries/tsnet/tsnet.livecodescript',
 				'script-libraries/splitter/splitter.livecodescript',
 				'script-libraries/datepicker/datepicker.livecodescript',
 			],
@@ -169,6 +170,7 @@
 				'libraries/objectrepository/objectrepository.lcb',
 				'libraries/ini/ini.lcb',
 				'libraries/timezone/timezone.lcb',
+				'libraries/net/net.lcb',
 
 #				'libraries/macstatusmenu/macstatusmenu.lcb',
 #				'libraries/macoswindowresizeanimation/macoswindowresizeanimation.lcb',

@@ -48,6 +48,11 @@ util/perfect/perfect.linux-*
 !ide/Runtime/Windows/x86-64/Externals/*.dll
 !ide/Runtime/Windows/x86-64/Externals/Database Drivers/*.dll
 
+# Allow the libcurl that the Net library loads
+!extensions/libraries/net/code/*/libcurl.dll
+!extensions/libraries/net/code/*/libcurl.so
+!extensions/libraries/net/code/*/libcurl.dylib
+
 # Packages #
 ############
 # it's better to unpack these files and commit the raw source
