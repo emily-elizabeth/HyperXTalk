@@ -109,6 +109,21 @@ bool hxt_is_backdrop_window(GdkWindow *w)
     return false;
 }
 
+// Picks the window a palette is made transient for by MCStacklist::restack()
+// (via MCLinuxWindowSetTransientFor in lnxmisc.cpp), which on Linux makes
+// every visible palette transient for whichever non-palette stack is raised.
+// On labwc with the backdrop showing, that took the palettes out of the
+// backdrop's transient tree (see s_wm_is_labwc), and when the raised stack was
+// a temporary one that is closed at once, left them transient for a window
+// that no longer exists.  So there they stay transient for the backdrop.
+GdkWindow *hxt_palette_transient_parent(GdkWindow *p_requested)
+{
+    if (s_wm_is_labwc && s_primary_backdrop != nullptr
+        && gdk_window_is_visible(s_primary_backdrop))
+        return s_primary_backdrop;
+    return p_requested;
+}
+
 // Lower all backdrop windows within the ABOVE layer.
 // HXT stacks are transient children of the backdrop, so Mutter atomically
 // keeps them above the backdrop regardless of where the backdrop sits in the layer.
