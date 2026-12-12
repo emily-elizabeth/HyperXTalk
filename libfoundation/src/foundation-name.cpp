@@ -252,7 +252,7 @@ MC_DLLEXPORT_DEF
 bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 {
 	__MCAssertIsString(p_string);
-	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
+	__MCOptionalLock t_lock(s_name_table_mutex);
 
 	if (p_string -> char_count == 0 && kMCEmptyName != nil)
 	{
@@ -424,7 +424,7 @@ bool MCNameCreateWithIndex(index_t p_index, MCNameRef& r_name)
 
 static bool __MCNameCreateWithIndexUncached(index_t p_index, MCNameRef& r_name)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
+    __MCOptionalLock t_lock(s_name_table_mutex);
     char_t t_chars[11];
     uindex_t t_char_count;
     __MCNameIndexToNativeChars(p_index, t_chars, t_char_count);
@@ -549,7 +549,7 @@ bool MCNameCreateAndRelease(MCStringRef p_string, MCNameRef& r_name)
 MC_DLLEXPORT_DEF
 MCNameRef MCNameLookupCaseless(MCStringRef p_string)
 {
-	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
+	__MCOptionalLock t_lock(s_name_table_mutex);
 	// Compute the hash of the characters, up to case.
 	hash_t t_hash;
 	t_hash = MCStringHash(p_string, kMCStringOptionCompareCaseless);
@@ -587,7 +587,7 @@ MCNameRef MCNameLookupCaseless(MCStringRef p_string)
 
 MCNameRef MCNameLookupIndex(index_t p_index)
 {
-    std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
+    __MCOptionalLock t_lock(s_name_table_mutex);
     char_t t_chars[11];
     uindex_t t_char_count;
     __MCNameIndexToNativeChars(p_index, t_chars, t_char_count);
@@ -703,7 +703,7 @@ static inline bool __MCNameTryRetain(__MCValue *p_value)
 
 bool __MCNameDestroy(__MCName *self)
 {
-	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
+	__MCOptionalLock t_lock(s_name_table_mutex);
 
 	// MCValueRelease decrements 'references' atomically OUTSIDE this lock.
 	// Between that decrement reaching 0 and us acquiring the lock here,

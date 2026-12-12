@@ -20,6 +20,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 /* Portable atomic operations on the plain uint32_t reference counts in
  * __MCValue.
@@ -83,5 +84,73 @@ static inline void __MCAtomicFenceAcquire(void)
 {
     std::atomic_thread_fence(std::memory_order_acquire);
 }
+
+/* ----------------------------------------------------------------
+ * Single-threaded fast path
+ * ----------------------------------------------------------------
+ *
+ * Locked read-modify-writes, mutexes and thread_local lookups are not free,
+ * and almost every program never starts a second thread.  So until the
+ * engine tells us a worker thread is about to start
+ * (MCFoundationEnableThreading, called before the first worker thread is
+ * created), reference counts are changed with ordinary loads and stores,
+ * the name-table and interning mutexes are not taken, and values are
+ * pooled in a plain static pool instead of a thread_local one.  Once the
+ * flag is set it is never cleared.
+ *
+ * This is safe because only the main thread exists until the flag is set,
+ * the flag is set before the first worker thread is created (thread
+ * creation synchronises-with the start of the new thread, so workers always
+ * see it set), and the main thread sets it itself.  Plain stores made
+ * before the flag is set are visible to atomic operations made after it.
+ */
+extern std::atomic<bool> g_MCFoundationThreaded;
+
+static inline bool __MCFoundationIsThreaded(void)
+{
+    return g_MCFoundationThreaded.load(std::memory_order_relaxed);
+}
+
+static inline uint32_t __MCRefFetchAddRelaxed(uint32_t *p_value, uint32_t p_amount)
+{
+    if (!__MCFoundationIsThreaded())
+    {
+        uint32_t t_old = *p_value;
+        *p_value = t_old + p_amount;
+        return t_old;
+    }
+    return __MCAtomicFetchAddRelaxed(p_value, p_amount);
+}
+
+static inline uint32_t __MCRefFetchSubRelease(uint32_t *p_value, uint32_t p_amount)
+{
+    if (!__MCFoundationIsThreaded())
+    {
+        uint32_t t_old = *p_value;
+        *p_value = t_old - p_amount;
+        return t_old;
+    }
+    return __MCAtomicFetchSubRelease(p_value, p_amount);
+}
+
+/* Locks p_mutex only once threading has been enabled.  The decision is made
+ * once, at construction, and remembered, so lock and unlock always match. */
+struct __MCOptionalLock
+{
+    std::recursive_mutex *m;
+    explicit __MCOptionalLock(std::recursive_mutex& p_mutex)
+        : m(__MCFoundationIsThreaded() ? &p_mutex : nullptr)
+    {
+        if (m)
+            m->lock();
+    }
+    ~__MCOptionalLock()
+    {
+        if (m)
+            m->unlock();
+    }
+    __MCOptionalLock(const __MCOptionalLock&) = delete;
+    __MCOptionalLock& operator=(const __MCOptionalLock&) = delete;
+};
 
 #endif /* MC_FOUNDATION_ATOMIC_H */

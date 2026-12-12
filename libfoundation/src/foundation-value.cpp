@@ -133,10 +133,10 @@ MCValueRef MCValueRetain(MCValueRef p_value)
 	MCAssert(self != nil);
     __MCAssertIsValue(self);
     
-	// Use an atomic increment so concurrent retain/release from worker threads
-	// cannot race on the reference count.
+	// Atomic once worker threads exist (see foundation-atomic.h), so concurrent
+	// retain/release cannot race on the reference count; plain before that.
 	MCAssert(__MCAtomicLoadRelaxed(&self -> references) != UINT32_MAX);
-	__MCAtomicFetchAddRelaxed(&self -> references, 1u);
+	__MCRefFetchAddRelaxed(&self -> references, 1u);
 
 	return self;
 }
@@ -155,9 +155,10 @@ void MCValueRelease(MCValueRef p_value)
     // any writes this thread has made to the object are visible to whichever
     // thread performs the final release.  An acquire fence before the
     // destructor ensures we see all writes from every prior releaser.
-    if (__MCAtomicFetchSubRelease(&self -> references, 1u) == 1)
+    if (__MCRefFetchSubRelease(&self -> references, 1u) == 1)
     {
-        __MCAtomicFenceAcquire();
+        if (__MCFoundationIsThreaded())
+            __MCAtomicFenceAcquire();
         __MCValueDestroy(self);
     }
     return;
@@ -535,10 +536,22 @@ struct MCValuePool
     __MCFreedValue *values;
     uindex_t count;
 };
-// Each thread gets its own independent pool so that concurrent allocate/free
-// operations from worker threads never race with the main thread's pool.
-// The array is zero-initialised automatically (thread_local static storage).
+// Until a worker thread exists everything runs on the main thread, which uses a
+// plain static pool: reaching a thread_local is not free on every platform and
+// every value allocated or freed goes through here.  Once threading is enabled
+// (see foundation-atomic.h) each thread, the main one included, uses its own
+// independent thread_local pool so that concurrent allocate/free operations
+// never race.  A pooled value is just a cached block, so it does not matter
+// which pool one was taken from or is returned to.  Both arrays are
+// zero-initialised (static storage).
+static MCValuePool s_unthreaded_value_pools[kMCValueTypeCodeList + 1];
 static thread_local MCValuePool s_value_pools[kMCValueTypeCodeList + 1];
+
+static inline MCValuePool& __MCValuePoolFor(MCValueTypeCode p_type_code)
+{
+    return __MCFoundationIsThreaded() ? s_value_pools[p_type_code]
+                                      : s_unthreaded_value_pools[p_type_code];
+}
 
 // Stores the number of pools that we have (kept for ABI compat).
 uindex_t kMCValuePoolCount = kMCValueTypeCodeList + 1;
@@ -549,9 +562,11 @@ bool __MCValueCreate(MCValueTypeCode p_type_code, size_t p_size, __MCValue*& r_v
 	
     // MW-2014-03-21: [[ Faster ]] If we are pooling this typecode, and the
     //   pool isn't empty grab the ptr from there.
-    if (p_type_code <= kMCValueTypeCodeList && s_value_pools[p_type_code] . count > 0)
+    MCValuePool *t_pool;
+    t_pool = p_type_code <= kMCValueTypeCodeList ? &__MCValuePoolFor(p_type_code) : nullptr;
+    if (t_pool != nullptr && t_pool -> count > 0)
     {
-        t_value = s_value_pools[p_type_code] . values;
+        t_value = t_pool -> values;
 
 #ifdef HAVE_VALGRIND
 		/* Valgrind support */
@@ -568,8 +583,8 @@ bool __MCValueCreate(MCValueTypeCode p_type_code, size_t p_size, __MCValue*& r_v
         MCAssert(((__MCFreedValue *)t_value) -> references == 0 &&
                  ((__MCFreedValue *)t_value) -> flags == UINT32_MAX);
         
-        s_value_pools[p_type_code] . count -= 1;
-        s_value_pools[p_type_code] . values = ((__MCFreedValue *)t_value) -> next;
+        t_pool -> count -= 1;
+        t_pool -> values = ((__MCFreedValue *)t_value) -> next;
         MCMemoryClear(t_value, p_size);
 	}
     else
@@ -695,11 +710,12 @@ void __MCValueDestroy(__MCValue *self)
 
     // MW-2014-03-21: [[ Faster ]] If we are pooling this typecode, and the
     //   pool isn't full, add it to the pool.
-    if (t_code <= kMCValueTypeCodeList && s_value_pools[t_code] . count < 32)
+    if (t_code <= kMCValueTypeCodeList && __MCValuePoolFor(t_code) . count < 32)
     {
-        s_value_pools[t_code] . count += 1;
-        ((__MCFreedValue *)self) -> next = s_value_pools[t_code] . values;
-        s_value_pools[t_code] . values = (__MCFreedValue *)self;
+        MCValuePool& t_pool = __MCValuePoolFor(t_code);
+        t_pool . count += 1;
+        ((__MCFreedValue *)self) -> next = t_pool . values;
+        t_pool . values = (__MCFreedValue *)self;
 
 #ifdef HAVE_VALGRIND
 		/* Valgrind support */
@@ -1010,7 +1026,7 @@ static bool __MCValueRehashUniqueValues(index_t p_new_item_count)
 
 static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique_self)
 {
-	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+	__MCOptionalLock t_lock(s_unique_values_mutex);
 
 	// Compute the hash code for the value.
 	hash_t t_hash;
@@ -1068,7 +1084,7 @@ static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique
 
 static void __MCValueUninter(__MCValue *self)
 {
-	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+	__MCOptionalLock t_lock(s_unique_values_mutex);
 
 	// Compute the hash code for the value.
 	hash_t t_hash;
@@ -1191,6 +1207,14 @@ MC_DLLEXPORT_DEF MCNullRef kMCNull;
 MC_DLLEXPORT_DEF MCBooleanRef kMCTrue;
 MC_DLLEXPORT_DEF MCBooleanRef kMCFalse;
 
+std::atomic<bool> g_MCFoundationThreaded{false};
+
+MC_DLLEXPORT_DEF
+void MCFoundationEnableThreading(void)
+{
+    g_MCFoundationThreaded.store(true, std::memory_order_release);
+}
+
 bool __MCValueInitialize(void)
 {
     // s_value_pools is thread_local and zero-initialised at thread startup;
@@ -1225,6 +1249,22 @@ void __MCValueDrainPoolForThread(void)
 #endif
             s_value_pools[i] . values = t_value -> next;
             s_value_pools[i] . count -= 1;
+            MCMemoryDelete(t_value);
+        }
+}
+
+static void __MCValueDrainUnthreadedPools(void)
+{
+    for (uindex_t i = 0; i < kMCValueTypeCodeList + 1; i++)
+        while (s_unthreaded_value_pools[i] . count > 0)
+        {
+            __MCFreedValue *t_value = s_unthreaded_value_pools[i] . values;
+
+#ifdef HAVE_VALGRIND
+            VALGRIND_MAKE_MEM_DEFINED(t_value, sizeof (__MCFreedValue));
+#endif
+            s_unthreaded_value_pools[i] . values = t_value -> next;
+            s_unthreaded_value_pools[i] . count -= 1;
             MCMemoryDelete(t_value);
         }
 }
@@ -1268,6 +1308,9 @@ void __MCValueFinalize(void)
             MCMemoryDelete(t_value);
         }
     // s_value_pools is thread_local stack storage — no MCMemoryDeleteArray needed.
+
+    // And the single-threaded pools, used until the first worker started.
+    __MCValueDrainUnthreadedPools();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
