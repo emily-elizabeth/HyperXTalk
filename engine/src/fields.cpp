@@ -42,6 +42,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "globals.h"
 
+#include "variable.h"
+
 const char * const MCliststylestrings[] =
 {
 	"",
@@ -425,7 +427,7 @@ void MCField::setparagraphs(MCParagraph *newpgptr, uint4 parid, findex_t p_start
 	// a lock that the main-thread draw path also acquires.
 	bool t_should_redraw = false;
 	{
-	std::lock_guard<std::recursive_mutex> t_lock(m_paragraphs_mutex);
+	MCVariableOptionalLock t_lock(&m_paragraphs_mutex);
 
 	// Read pgptr INSIDE the lock: if two workers write the same field
 	// concurrently, the first acquires the mutex and frees the old list;

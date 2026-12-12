@@ -5557,6 +5557,15 @@ void MCObjectProxyBase::Clear()
 
 void MCObjectProxyBase::Retain()
 {
+    // Plain increment until a worker thread exists: a locked read-modify-write
+    // on every object handle copy is cost a program with no workers should
+    // not pay.  Only the main thread exists until the flag is set.
+    if (!g_MCVariableThreadingActive.load(std::memory_order_relaxed))
+    {
+        m_refcount.store(m_refcount.load(std::memory_order_relaxed) + 1,
+                         std::memory_order_relaxed);
+        return;
+    }
     m_refcount.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -5566,7 +5575,15 @@ void MCObjectProxyBase::Release()
     // RAII class) as there shouldn't be another way to get a reference.
     // fetch_sub returns the value *before* the decrement; if it was 1, refcount
     // has now hit 0 and we are the last owner -- safe to delete.
-    uint32_t t_prev = m_refcount.fetch_sub(1, std::memory_order_acq_rel);
+    uint32_t t_prev;
+    if (!g_MCVariableThreadingActive.load(std::memory_order_relaxed))
+    {
+        // Single-threaded: see Retain().
+        t_prev = m_refcount.load(std::memory_order_relaxed);
+        m_refcount.store(t_prev - 1, std::memory_order_relaxed);
+    }
+    else
+        t_prev = m_refcount.fetch_sub(1, std::memory_order_acq_rel);
     MCAssert(t_prev > 0);
     if (t_prev == 1)
     {

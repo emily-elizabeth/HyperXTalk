@@ -43,6 +43,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "context.h"
 
+#include "variable.h"
+
 #ifndef _MACOSX
 //normal, control, alt, alt-control
 const Keytranslations MCField::emacs_keys[] =
@@ -1131,7 +1133,7 @@ void MCField::drawrect(MCDC *dc, const MCRectangle &dirty)
 		// a worker thread is simultaneously freeing in setparagraphs().
 		// The lock is held for the entire paragraph-traversal section of
 		// this function (through the end of the draw loop below).
-		std::lock_guard<std::recursive_mutex> t_para_lock(m_paragraphs_mutex);
+		MCVariableOptionalLock t_para_lock(&m_paragraphs_mutex);
 
 		// Compute the find range.
 		MCParagraph *foundpgptr = NULL;

@@ -613,7 +613,7 @@ static bool export_formatted_text(void *p_context, MCFieldExportEventType p_even
 {
 	// Hold m_paragraphs_mutex so we don't walk a paragraph list that a
 	// worker thread is simultaneously freeing in setparagraphs().
-	std::lock_guard<std::recursive_mutex> t_lock(m_paragraphs_mutex);
+	MCVariableOptionalLock t_lock(&m_paragraphs_mutex);
 
 	uint32_t t_char_count;
 	t_char_count = 0;
