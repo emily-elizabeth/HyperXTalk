@@ -1416,7 +1416,8 @@ MCSocketread::MCSocketread(uint4 s, char *u, MCObject *o, MCNameRef m)
 MCSocketread::~MCSocketread()
 {
 	MCValueRelease(message);
-	delete until;
+	// OXT-Beyond: until is a strdup (malloc)
+	free(until);
 }
 
 MCSocketwrite::MCSocketwrite(MCStringRef d, MCObject *o, MCNameRef m, Boolean securewrite)
@@ -1439,10 +1440,11 @@ MCSocketwrite::MCSocketwrite(MCStringRef d, MCObject *o, MCNameRef m, Boolean se
 MCSocketwrite::~MCSocketwrite()
 {
 	if (message != NULL)
-	{
 		MCValueRelease(message);
-		delete buffer;
-	}
+	// OXT-Beyond: buffer is the C string the constructor made with
+	//   MCStringConvertToCString (malloc). It was freed with delete, and
+	//   only when the write had a message: a write without one leaked it
+	MCMemoryDeallocate(buffer);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1486,7 +1488,8 @@ MCSocket::~MCSocket()
 	deletereads();
 	deletewrites();
 
-	delete rbuffer;
+	// OXT-Beyond: MCU_realloc made the read buffer with new[]
+	delete[] rbuffer;
     
     delete[] error;
 	

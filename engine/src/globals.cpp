@@ -1353,8 +1353,9 @@ int X_close(void)
 	if (MCnsockets)
 		while (MCnsockets)
 			delete MCsockets[--MCnsockets];
+	// OXT-Beyond: MCU_realloc made the list with new[]
 	if (MCsockets != NULL)
-		delete MCsockets;
+		delete[] MCsockets;
 
 	while (MCsavegroupptr != NULL)
 	{
@@ -1455,7 +1456,8 @@ int X_close(void)
     delete MCwidgeteventmanager;
     
 	delete MCsslcertificates;
-	delete MCdefaultnetworkinterface;
+	// OXT-Beyond: (MCStringConvertToCString's string: malloc)
+	MCMemoryDeallocate(MCdefaultnetworkinterface);
 	
 #if defined(MCSSL) && !defined(_MOBILE)
 	ShutdownSSL();

@@ -45,6 +45,12 @@ public:
 	uint1 *get_commands(void) {return f_commands;}
 	int4 *get_ordinates(void) {return f_data;}
 
+	// OXT-Beyond: a path is made with malloc (allocate) and given back with
+	//   free (release). The caches of create_line and the others are
+	//   static_ptr_t's, which delete the path they hold when the engine
+	//   quits, so delete frees it with free too
+	static void operator delete(void *p_path) {free(p_path);}
+
 private:
 	uint4 f_references;
 	uint1 *f_commands;

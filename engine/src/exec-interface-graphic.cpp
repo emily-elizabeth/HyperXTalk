@@ -778,10 +778,13 @@ void MCGraphic::SetMarkerPoints(MCExecContext& ctxt, uindex_t p_count, MCPoint* 
         return;
     }
     
+    // OXT-Beyond: a graphic's points and dashes are C heap memory (MCAutoArray
+    //   makes them here, MCMemoryNewArray in the copy and the load), so they
+    //   are freed with MCMemoryDeleteArray, not delete or delete[].
     if (p_count == 0)
     {
         flags &= ~F_MARKER_DRAWN;
-        delete[] markerpoints;
+        MCMemoryDeleteArray(markerpoints);
 		markerpoints = NULL;
         nmarkerpoints = 0;
     }
@@ -796,12 +799,12 @@ void MCGraphic::SetMarkerPoints(MCExecContext& ctxt, uindex_t p_count, MCPoint* 
         {
             if (!closepolygon(t_closed_points, t_newcount))
             {
-                delete[] t_closed_points;
+                MCMemoryDeleteArray(t_closed_points);
                 ctxt.LegacyThrow(EE_GRAPHIC_TOOMANYPOINTS);
                 return;
             }
         }
-        delete[] markerpoints;
+        MCMemoryDeleteArray(markerpoints);
         markerpoints = t_closed_points;
         nmarkerpoints = t_newcount;
         flags |= F_MARKER_DRAWN;
@@ -847,13 +850,14 @@ void MCGraphic::SetDashes(MCExecContext& ctxt, uindex_t p_count, uinteger_t* p_d
     t_dashes . Take(newdashes, t_new_count);
     newndashes = t_new_count;
     
+    // OXT-Beyond: C heap memory, as SetMarkerPoints says.
     if (newndashes > 0 && t_dash_length == 0)
     {
-        delete newdashes;
+        MCMemoryDeleteArray(newdashes);
         newdashes = nil;
         newndashes = 0;
     }
-    delete dashes;
+    MCMemoryDeleteArray(dashes);
     dashes = newdashes;
     ndashes = newndashes;
     if (newndashes == 0)
@@ -936,9 +940,10 @@ void MCGraphic::SetRelativePoints(MCExecContext& ctxt, uindex_t p_count, MCPoint
     }
         
     
+    // OXT-Beyond: C heap memory, as SetMarkerPoints says.
     if (oldpoints != nil)
     {
-        delete oldpoints;
+        MCMemoryDeleteArray(oldpoints);
         oldpoints = nil;
     }
     
@@ -954,12 +959,12 @@ void MCGraphic::SetRelativePoints(MCExecContext& ctxt, uindex_t p_count, MCPoint
     {
         if (!closepolygon(t_closed_points, t_newcount))
         {
-            delete[] t_closed_points;
+            MCMemoryDeleteArray(t_closed_points);
             ctxt . LegacyThrow(EE_GRAPHIC_TOOMANYPOINTS);
             return;
         }
     }
-    delete[] realpoints;
+    MCMemoryDeleteArray(realpoints);
     realpoints = t_closed_points;
     nrealpoints = t_newcount;
     
@@ -978,9 +983,10 @@ void MCGraphic::SetPointsCommon(MCExecContext& ctxt, uindex_t p_count, MCPoint* 
         return;
     }
     
+    // OXT-Beyond: C heap memory, as SetMarkerPoints says.
     if (oldpoints != nil)
     {
-        delete oldpoints;
+        MCMemoryDeleteArray(oldpoints);
         oldpoints = nil;
     }
     
@@ -1000,7 +1006,7 @@ void MCGraphic::SetPointsCommon(MCExecContext& ctxt, uindex_t p_count, MCPoint* 
     {
         if (!closepolygon(t_closed_points, t_newcount))
         {
-            delete[] t_closed_points;
+            MCMemoryDeleteArray(t_closed_points);
             ctxt . LegacyThrow(EE_GRAPHIC_TOOMANYPOINTS);
             return;
         }
@@ -1016,7 +1022,7 @@ void MCGraphic::SetPointsCommon(MCExecContext& ctxt, uindex_t p_count, MCPoint* 
         getcard()->dirtyselection(m_edit_tool->drawrect());
     }
     
-    delete[] realpoints;
+    MCMemoryDeleteArray(realpoints);
     realpoints = t_closed_points;
     nrealpoints = t_newcount;
     

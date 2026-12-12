@@ -200,7 +200,8 @@ KeySym MCKeySymToLower(KeySym p_key)
 
 MCMovingList::~MCMovingList()
 {
-	delete pts;
+	// OXT-Beyond: pts is the array MCInterfaceExecMoveObject made with new[]
+	delete[] pts;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

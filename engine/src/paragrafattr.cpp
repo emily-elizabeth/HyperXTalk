@@ -251,9 +251,16 @@ IO_stat MCParagraph::loadattrs(IO_handle stream, uint32_t version)
 	if (t_stat == IO_NORMAL && (attrs -> flags & PA_HAS_TABS) != 0)
 	{
 		t_stat = checkloadstat(IO_read_uint2(&attrs -> tab_count, stream));
+		// OXT-Beyond: a paragraph's tab stops are C heap memory, as copyattrs
+		//   says.
+		if (t_stat == IO_NORMAL &&
+		    !MCMemoryNewArray(attrs -> tab_count, attrs -> tabs))
+		{
+			attrs -> tab_count = 0;
+			t_stat = checkloadstat(IO_ERROR);
+		}
 		if (t_stat == IO_NORMAL)
 		{
-			attrs -> tabs = new (nothrow) uint16_t[attrs -> tab_count];
 			for(uint32_t i = 0; i < attrs -> tab_count && t_stat == IO_NORMAL; i++)
 				t_stat = checkloadstat(IO_read_uint2(&attrs -> tabs[i], stream));
 		}
@@ -506,10 +513,16 @@ void MCParagraph::copyattrs(const MCParagraph& other)
 	memcpy(attrs, other . attrs, sizeof(MCParagraphAttrs));
 
 	// If the struct has tabs, then copy them properly.
+	// OXT-Beyond: a paragraph's tab stops are C heap memory, as setting the
+	//   tabStops of a line makes them (MCAutoArray), so the copy, the load and
+	//   importattrs make them the same way and clearattrs frees them with
+	//   MCMemoryDeleteArray. (They were made with new[] here and freed with
+	//   delete.)
 	if ((other . attrs -> flags & PA_HAS_TABS) != 0)
 	{
-		attrs -> tabs = new (nothrow) uint16_t[other . attrs -> tab_count];
-		memcpy(attrs -> tabs, other . attrs -> tabs, sizeof(uint16_t) * other . attrs -> tab_count);
+		attrs -> tabs = nil;
+		if (!MCMemoryAllocateCopy(other . attrs -> tabs, sizeof(uint16_t) * other . attrs -> tab_count, attrs -> tabs))
+			attrs -> tab_count = 0;
 	}
 
 	// If the struct has tabalignments then copy them properly
@@ -530,8 +543,9 @@ void MCParagraph::clearattrs(void)
 		return;
 
 	// If we have tabs, then delete them.
+	// OXT-Beyond: C heap memory, as copyattrs says.
 	if ((attrs -> flags & PA_HAS_TABS) != 0)
-		delete attrs -> tabs;
+		MCMemoryDeleteArray(attrs -> tabs);
 
 	// If we have tab alignments then delete them.
 	if ((attrs -> flags & PA_HAS_TAB_ALIGNMENTS) != 0)
@@ -707,10 +721,11 @@ void MCParagraph::importattrs(const MCFieldParagraphStyle& p_style)
 	}
 	if (p_style . has_tabs)
 	{
+		// OXT-Beyond: C heap memory, as copyattrs says.
 		attrs -> flags |= PA_HAS_TABS;
 		attrs -> tab_count = p_style . tab_count;
-		attrs -> tabs = new (nothrow) uint16_t[p_style . tab_count];
-		memcpy(attrs -> tabs, p_style . tabs, sizeof(uint16_t) * p_style . tab_count);
+		if (!MCMemoryAllocateCopy(p_style . tabs, sizeof(uint16_t) * p_style . tab_count, attrs -> tabs))
+			attrs -> tab_count = 0;
 	}
 	if (p_style . has_tab_alignments)
 	{

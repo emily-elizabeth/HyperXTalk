@@ -98,22 +98,26 @@ void MCPrinter::Finalize(void)
 {
 	DoFinalize();
 
-	delete m_device_output_location;
+	// OXT-Beyond: the five strings are C strings that MCStringConvertTo...
+	//   made with malloc, so they are freed with MCMemoryDeallocate (free),
+	//   and the page ranges are an array that new[] made, so delete[]. (All
+	//   six were freed with delete.)
+	MCMemoryDeallocate(m_device_output_location);
 	m_device_output_location = NULL;
 	
-	delete m_device_command;
+	MCMemoryDeallocate(m_device_command);
 	m_device_command = NULL;
 	
-	delete m_device_font_table;
+	MCMemoryDeallocate(m_device_font_table);
 	m_device_font_table = NULL;
 	
-	delete m_job_name;
+	MCMemoryDeallocate(m_job_name);
 	m_job_name = NULL;
 	
-	delete m_job_ranges;
+	delete[] m_job_ranges;
 	m_job_ranges = NULL;
 
-	delete m_loop_error;
+	MCMemoryDeallocate(m_loop_error);
 	m_loop_error = NULL;
 }
 
@@ -209,7 +213,8 @@ void MCPrinter::SetDeviceOutput(MCPrinterOutputType p_type, MCStringRef p_locati
 {
 	m_device_output_type = p_type;
 	
-	delete m_device_output_location;
+	// OXT-Beyond: a C string (malloc), as Finalize says.
+	MCMemoryDeallocate(m_device_output_location);
 	m_device_output_location = NULL;
 	
 	if (p_location != NULL)
@@ -223,7 +228,8 @@ void MCPrinter::SetDeviceOutput(MCPrinterOutputType p_type, MCStringRef p_locati
 
 void MCPrinter::SetDeviceCommand(MCStringRef p_command)
 {
-	delete m_device_command;
+	// OXT-Beyond: a C string (malloc), as Finalize says.
+	MCMemoryDeallocate(m_device_command);
 	if (MCStringIsEmpty(p_command))
 		m_device_command = NULL;
 	else
@@ -236,7 +242,8 @@ void MCPrinter::SetDeviceCommand(MCStringRef p_command)
 
 void MCPrinter::SetDeviceFontTable(MCStringRef p_font_table)
 {
-	delete m_device_font_table;
+	// OXT-Beyond: a C string (malloc), as Finalize says.
+	MCMemoryDeallocate(m_device_font_table);
     char * t_font_table;
     /* UNCHECKED */ MCStringConvertToCString(p_font_table, t_font_table);
 	m_device_font_table = t_font_table;
@@ -318,7 +325,8 @@ void MCPrinter::SetJobCollate(bool p_collate)
 
 void MCPrinter::SetJobName(MCStringRef p_name)
 {
-	delete m_job_name;
+	// OXT-Beyond: a C string (malloc), as Finalize says.
+	MCMemoryDeallocate(m_job_name);
     char *t_name;
     /* UNCHECKED */ MCStringConvertToCString(p_name, t_name);
 	m_job_name = t_name;
@@ -341,7 +349,8 @@ void MCPrinter::SetJobRanges(MCPrinterPageRangeCount p_count, const MCInterval *
 {
 	// MW-2008-02-28: [[ Bug 5623 ]] Intermittant crash when using printing commands is caused
 	//   by this being deleted, but not set to NULL to prevent it being deleted in future.
-	delete m_job_ranges;
+	// OXT-Beyond: made with new[] below, so freed with delete[].
+	delete[] m_job_ranges;
 	m_job_ranges = NULL;
 
 	m_job_range_count = p_count;
@@ -877,9 +886,10 @@ void MCPrinter::SetStatus(uint32_t p_status, MCStringRef p_error)
 {
 	m_loop_status = p_status;
 	
+	// OXT-Beyond: a C string (malloc), as Finalize says.
 	if (m_loop_error != NULL)
 	{
-		delete m_loop_error;
+		MCMemoryDeallocate(m_loop_error);
 		m_loop_error = NULL;
 	}
 	

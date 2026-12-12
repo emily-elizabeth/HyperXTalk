@@ -611,7 +611,8 @@ void MCImageFreeHashTable(MCimagehash **hashtable)
 					maxdepth = depth;
 				MCimagehash *tentry = hashentry;
 				hashentry = hashentry->next;
-				delete tentry;
+				// OXT-Beyond: (MCMemoryNew in MCImageConvertBitmapToIndexed)
+				MCMemoryDelete(tentry);
 			}
 		}
 }

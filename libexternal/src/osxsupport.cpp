@@ -229,7 +229,8 @@ char *os_path_resolve(const char *p_native_path)
 		free(newname);
 		return NULL;
 	}
-	delete tildepath;
+	// OXT-Beyond: malloc made it, so free (not delete) frees it.
+	free(tildepath);
 	newname[size] = '\0';
 	if (newname[0] != '/')
 	{

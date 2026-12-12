@@ -347,26 +347,21 @@ MCField::MCField(const MCField &fref) : MCControl(fref)
 	else
 		hscrollbar = NULL;
 	scrollbarwidth = fref.scrollbarwidth;
-	ntabs = fref.ntabs;
-	if (ntabs)
-	{
-		tabs = new (nothrow) uint2[ntabs];
-		uint2 i;
-		for (i = 0 ; i < ntabs ; i++)
-			tabs[i] = fref.tabs[i];
-	}
-	else
-		tabs = NULL;
-    nalignments = fref.nalignments;
-    if (nalignments)
-    {
-        /* UNCHECKED */ alignments = new (nothrow) intenum_t[nalignments];
-        uint2 i;
-        for (i = 0; i < nalignments; i++)
-            alignments[i] = fref.alignments[i];
-    }
-    else
-        alignments = NULL;
+	// OXT-Beyond: the tab stops and the tab alignments are C heap memory,
+	//   as the tabStops and tabAlignments properties make them (MCAutoArray,
+	//   MCMemoryAllocateCopy), so the copy makes them the same way and every
+	//   free of them is MCMemoryDeleteArray or MCMemoryDeallocate. (The copy
+	//   made them with new[], which the destructor then freed with free.)
+	tabs = NULL;
+	ntabs = 0;
+	if (fref.ntabs != 0 &&
+	    MCMemoryAllocateCopy(fref.tabs, sizeof(uint2) * fref.ntabs, tabs))
+		ntabs = fref.ntabs;
+	alignments = NULL;
+	nalignments = 0;
+	if (fref.nalignments != 0 &&
+	    MCMemoryAllocateCopy(fref.alignments, sizeof(intenum_t) * fref.nalignments, alignments))
+		nalignments = fref.nalignments;
 	
 	if (fref.fdata != NULL)
 	{
@@ -445,7 +440,7 @@ MCField::~MCField()
 	else
 		delete vscrollbar;
 
-	delete[] tabs; /* Allocated with new[] */
+	MCMemoryDeleteArray(tabs); /* C heap memory: see the copy constructor */
     
     MCMemoryDeallocate(alignments);
 
@@ -1557,6 +1552,7 @@ bool MCField::parsetabstops(Properties which, MCStringRef data, uint16_t*& r_tab
 	uint2 newntabs;
 	newtabs = nil;
 	newntabs = 0;
+	uindex_t t_tab_capacity = 0;
 
 	uint4 l = MCStringGetLength(data);
     MCAutoMallocPointer<char> t_data;
@@ -1572,10 +1568,17 @@ bool MCField::parsetabstops(Properties which, MCStringRef data, uint16_t*& r_tab
 		if (!done || i1 < 0)
 		{
 			MCeerror->add(EE_FIELD_TABSNAN, 0, 0, data);
-			delete newtabs;
+			MCMemoryDeleteArray(newtabs);
 			return false;
 		}
-		MCU_realloc((char **)&newtabs, newntabs, newntabs + 1, sizeof(uint2));
+		// OXT-Beyond: every caller frees the tab stops with MCMemoryDeallocate
+		//   or MCMemoryDeleteArray, so they are made by MCMemoryResizeArray,
+		//   not by MCU_realloc (new[]).
+		if (!MCMemoryResizeArray(newntabs + 1, newtabs, t_tab_capacity))
+		{
+			MCMemoryDeleteArray(newtabs);
+			return false;
+		}
 		// MW-2012-02-11: [[ TabWidths ]] Assume all entries are relative if in tabWidths
 		//   mode.
 		// MW-2013-01-15: [[ Bug 10614 ]] If the previous tab is the same as the current one
@@ -3174,7 +3177,12 @@ IO_stat MCField::load(IO_handle stream, uint32_t version)
 	{
 		if ((stat = IO_read_uint2(&ntabs, stream)) != IO_NORMAL)
 			return checkloadstat(stat);
-		tabs = new (nothrow) uint2[ntabs];
+		// OXT-Beyond: C heap memory, as the copy constructor says.
+		if (!MCMemoryNewArray(ntabs, tabs))
+		{
+			ntabs = 0;
+			return checkloadstat(IO_ERROR);
+		}
 		uint2 i;
 		for (i = 0 ; i < ntabs ; i++)
 			if ((stat = IO_read_uint2(&tabs[i], stream)) != IO_NORMAL)

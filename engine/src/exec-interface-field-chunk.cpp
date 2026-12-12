@@ -363,8 +363,10 @@ template<typename T> struct VectorFieldPropType
         vector_t<T> list;
         ~stack_type()
         {
+            // OXT-Beyond: the getters make the list with MCAutoArray (the C
+            //   heap), so it is freed with MCMemoryDeleteArray, not delete.
             if (list.elements != nil)
-                delete list.elements;
+                MCMemoryDeleteArray(list.elements);
         }
     };
     typedef vector_t<T> return_type;
@@ -2793,10 +2795,12 @@ void MCParagraph::DoSetTabStops(MCExecContext &ctxt, bool p_is_relative, const v
     
     MCInterfaceTabStopsParse(ctxt, p_is_relative, p_tabs . elements, p_tabs . count, t_new_tabs, t_new_count);
 
+    // OXT-Beyond: a paragraph's tab stops are C heap memory (MCAutoArray made
+    //   these), so they are freed with MCMemoryDeleteArray, not delete.
     if (attrs == nil)
         attrs = new (nothrow) MCParagraphAttrs;
     else
-        delete attrs -> tabs;
+        MCMemoryDeleteArray(attrs -> tabs);
 
     if (t_new_tabs != nil)
     {
@@ -2911,10 +2915,12 @@ void MCParagraph::GetEffectiveTabAlignments(MCExecContext& ctxt, MCInterfaceFiel
 
 void MCParagraph::SetTabAlignments(MCExecContext& ctxt, const MCInterfaceFieldTabAlignments& p_alignments)
 {
+    // OXT-Beyond: the alignments are C heap memory (MCMemoryAllocateCopy made
+    //   them), so they are freed with MCMemoryDeallocate, not delete.
     if (attrs == nil)
         attrs = new (nothrow) MCParagraphAttrs;
     else
-        delete attrs -> alignments;
+        MCMemoryDeallocate(attrs -> alignments);
     
     MCMemoryAllocateCopy(p_alignments . m_alignments, p_alignments . m_count * sizeof(intenum_t), attrs -> alignments);
     attrs -> alignments_count = p_alignments . m_count;

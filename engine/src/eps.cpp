@@ -102,7 +102,7 @@ MCEPS::~MCEPS()
 {
 	delete[] postscript; /* Allocated with new[] */
 	delete[] prolog; /* Allocated with new [] */
-	delete pageIndex;
+	delete[] pageIndex; /* Allocated with new[] (and MCU_realloc) */
 	delete image;
 }
 
@@ -341,8 +341,13 @@ IO_stat MCEPS::load(IO_handle stream, uint32_t version)
 
 	if ((stat = MCObject::load(stream, version)) != IO_NORMAL)
 		return checkloadstat(stat);
-	delete postscript;
-	delete prolog;
+	// OXT-Beyond: both are made with new[], and were freed with delete;
+	//   and left as they were, so that a read that failed below left them
+	//   to be freed again when the object was deleted
+	delete[] postscript;
+	postscript = nil;
+	delete[] prolog;
+	prolog = nil;
 	if ((stat = IO_read_uint4(&size, stream)) != IO_NORMAL)
 		return checkloadstat(stat);
 	postscript = new (nothrow) char[size + 1];
@@ -350,8 +355,13 @@ IO_stat MCEPS::load(IO_handle stream, uint32_t version)
 		return checkloadstat(stat);
 	postscript[size] = '\0';
 	// MW-2013-11-19: [[ UnicodeFileFormat ]] EPS is always ASCII so legacy.
-	if ((stat = IO_read_cstring_legacy(prolog, stream, 2)) != IO_NORMAL)
+	// OXT-Beyond: IO_read_cstring_legacy's string is from malloc, and the
+	//   prolog is made with new[] everywhere else and freed with delete[]
+	char *t_prolog = nil;
+	if ((stat = IO_read_cstring_legacy(t_prolog, stream, 2)) != IO_NORMAL)
 		return checkloadstat(stat);
+	prolog = strclone(t_prolog);
+	MCMemoryDeallocate(t_prolog);
 	int4 i;
 	if ((stat = IO_read_int4(&i, stream)) != IO_NORMAL)
 		return checkloadstat(stat);
@@ -416,7 +426,7 @@ void MCEPS::setextents()
 		MCswapbytes = !MCswapbytes;
 		char *newps = new (nothrow) char[size];
 		memcpy(newps, &postscript[t_offset], size);
-		delete postscript;
+		delete[] postscript;
 		postscript = newps;
 	}
 	if (MCU_offset("\n%%BeginPreview:", postscript, offset))
@@ -501,7 +511,7 @@ void MCEPS::resetscale()
 Boolean MCEPS::import(MCStringRef fname, IO_handle stream)
 {
 	size = (uint4)MCS_fsize(stream);
-	delete postscript;
+	delete[] postscript;
 	postscript = new (nothrow) char[size + 1];
 	if (IO_read(postscript, size, stream) != IO_NORMAL)
 		return False;

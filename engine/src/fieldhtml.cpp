@@ -1931,9 +1931,12 @@ static void import_html_parse_paragraph_attrs(import_html_tag_t& p_tag, MCFieldP
 			break;
 			case kImportHtmlAttrTabStops:
             {
+				// OXT-Beyond: parsetabstops makes the tab stops with
+				//   MCMemoryResizeArray, so they are freed with
+				//   MCMemoryDeleteArray, not delete.
 				if (r_style . has_tabs)
 				{
-					delete r_style . tabs;
+					MCMemoryDeleteArray(r_style . tabs);
 					r_style . tabs = nil;
 					r_style . has_tabs = false;
 				}
@@ -2199,8 +2202,12 @@ MCParagraph *MCField::importhtmltext(MCValueRef p_text)
                                 memset(&t_style, 0, sizeof(MCFieldParagraphStyle));
                                 import_html_parse_paragraph_attrs(t_tag, t_style);
                                 import_html_begin(ctxt, &t_style);
-                                delete t_style . tabs;
-                                delete t_style.tab_alignments;
+                                // OXT-Beyond: both are C heap memory
+                                //   (parsetabstops, parsetabalignments), so
+                                //   they are freed with MCMemoryDeleteArray,
+                                //   not delete.
+                                MCMemoryDeleteArray(t_style . tabs);
+                                MCMemoryDeleteArray(t_style . tab_alignments);
                                 MCValueRelease(t_style . metadata);
                             }
                         }
