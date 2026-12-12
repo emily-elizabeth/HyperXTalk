@@ -598,6 +598,20 @@ void __MCValueDestroy(__MCValue *self)
 {
     MCValueTypeCode t_code;
     t_code = __MCValueGetTypeCode(self);
+
+    // MCValueRelease has already taken the count to 0 by the time we get here.
+    // Code on the destroy path expects the value to still look alive, as it
+    // did when the count was only decremented at the very end: for example
+    // uninterring hashes the value, and MCValueHash asserts references > 0.
+    // Nobody else can hold a reference to a value whose count has reached 0,
+    // so it is safe to put it back to 1 for the duration of the destroy.
+    //
+    // Names are the exception.  Their zero count is how MCNameCreate's
+    // __MCNameTryRetain tells that a name is dying, and a dying name can be
+    // revived by another thread, so it must keep its 0 (and __MCNameDestroy
+    // does not call anything that asserts on it).
+    if (t_code != kMCValueTypeCodeName)
+        self -> references = 1;
     
 	if ((self -> flags & kMCValueFlagIsInterred) != 0)
     {
@@ -670,10 +684,12 @@ void __MCValueDestroy(__MCValue *self)
         MCUnreachableReturn();
 	}
 	
+	// The value is dead: restore the count to 0 (see the top of this function).
+	self -> references = 0;
+
 	// Ensure that an immediate abort will be caused in Debug mode if a destroyed MCValueRef pointer is passed to
 	// a libfoundation function
 #ifdef _DEBUG
-    self -> references = 0;
 	self -> flags = UINT32_MAX;
 #endif
 
