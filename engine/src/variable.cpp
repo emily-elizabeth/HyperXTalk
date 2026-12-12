@@ -306,9 +306,12 @@ bool MCVariable::decode(void *p_buffer, uindex_t p_size)
     return t_stat == IO_NORMAL;
 }
 
+std::atomic<bool> g_MCVariableThreadingActive{false};
+
 MCVariable::~MCVariable(void)
 {
     MCExecTypeRelease(value);
+    delete m_value_mutex;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -392,11 +395,13 @@ void MCVariable::setnvalue(real8 p_number)
 
 bool MCVariable::setvalueref(MCValueRef p_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	return setvalueref({}, false, p_value);
 }
 
 bool MCVariable::setvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive, MCValueRef p_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (p_path.empty())
 	{
 		MCValueRef t_new_value;
@@ -423,6 +428,7 @@ bool MCVariable::setvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive, MC
 
 MCValueRef MCVariable::getvalueref(void)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (!is_uql)
     {
         if (!MCExecTypeIsValueRef(value . type))
@@ -440,6 +446,7 @@ MCValueRef MCVariable::getvalueref(void)
 
 MCValueRef MCVariable::getvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (p_path.empty())
 		return getvalueref();
 
@@ -453,43 +460,51 @@ MCValueRef MCVariable::getvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensiti
 
 bool MCVariable::copyasexecvalue(MCExecValue& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     MCExecTypeCopy(value, r_value);
     return true;
 }
 
 MCExecValue MCVariable::getexecvalue(void)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return value;
 }
 
 bool MCVariable::copyasvalueref(MCValueRef& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return copyasvalueref({}, false, r_value);
 }
 
 bool MCVariable::copyasvalueref(MCSpan<MCNameRef> p_path, bool p_case_sensitive, MCValueRef& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return MCValueCopy(getvalueref(p_path, p_case_sensitive), r_value);
 }
 
 bool MCVariable::eval(MCExecContext& ctxt, MCValueRef& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return eval(ctxt, {}, r_value);
 }
 
 bool MCVariable::eval(MCExecContext& ctxt, MCSpan<MCNameRef> p_path, MCValueRef& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return copyasvalueref(p_path, ctxt . GetCaseSensitive(), r_value);
 }
 
 bool MCVariable::eval_ctxt(MCExecContext& ctxt, MCExecValue& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     MCExecTypeCopy(value, r_value);
     return true;
 }
 
 bool MCVariable::eval_ctxt(MCExecContext& ctxt, MCSpan<MCNameRef> p_path, MCExecValue& r_value)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_path.empty())
         return eval_ctxt(ctxt, r_value);
     
@@ -503,11 +518,13 @@ bool MCVariable::eval_ctxt(MCExecContext& ctxt, MCSpan<MCNameRef> p_path, MCExec
 
 bool MCVariable::set(MCExecContext& ctxt, MCValueRef p_value, MCVariableSettingStyle p_setting)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return set(ctxt, p_value, {}, p_setting);
 }
 
 bool MCVariable::set(MCExecContext& ctxt, MCValueRef p_value, MCSpan<MCNameRef> p_path, MCVariableSettingStyle p_setting)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_setting != kMCVariableSetInto)
         return modify(ctxt, p_value, p_path, p_setting);
     
@@ -522,6 +539,7 @@ bool MCVariable::set(MCExecContext& ctxt, MCValueRef p_value, MCSpan<MCNameRef> 
 
 bool MCVariable::give_value(MCExecContext& ctxt, MCExecValue p_value, MCVariableSettingStyle p_setting)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_setting != kMCVariableSetInto)
         return modify_ctxt(ctxt, p_value, p_setting);
     
@@ -543,6 +561,7 @@ bool MCVariable::give_value(MCExecContext& ctxt, MCExecValue p_value, MCVariable
 
 bool MCVariable::give_value(MCExecContext& ctxt, MCExecValue p_value, MCSpan<MCNameRef> p_path, MCVariableSettingStyle p_setting)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_setting != kMCVariableSetInto)
         return modify_ctxt(ctxt, p_value, p_path, p_setting);
     
@@ -726,11 +745,13 @@ bool MCVariable::modify_ctxt(MCExecContext& ctxt, MCExecValue p_value, MCSpan<MC
 
 bool MCVariable::replace(MCExecContext& ctxt, MCValueRef p_replacement, MCRange p_range)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     return replace(ctxt, p_replacement, p_range, {});
 }
 
 bool MCVariable::replace_data(MCExecContext& ctxt, MCDataRef p_replacement, MCRange p_range, MCSpan<MCNameRef> p_path)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_path.empty())
     {
         if (!converttomutabledata(ctxt))
@@ -766,6 +787,7 @@ bool MCVariable::replace_data(MCExecContext& ctxt, MCDataRef p_replacement, MCRa
 
 bool MCVariable::replace_string(MCExecContext& ctxt, MCStringRef p_replacement, MCRange p_range, MCSpan<MCNameRef> p_path)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (p_path.empty())
     {
         if (!converttomutablestring(ctxt))
@@ -813,6 +835,7 @@ bool MCVariable::replace(MCExecContext& ctxt, MCValueRef p_replacement, MCRange 
 
 bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (value . type == kMCExecValueTypeDataRef)
         return replace_data(ctxt, kMCEmptyData, p_range, {});
     
@@ -821,6 +844,7 @@ bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range)
 
 bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range, MCSpan<MCNameRef> p_path)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
     if (MCValueGetTypeCode(getvalueref(p_path, ctxt . GetCaseSensitive())) == kMCValueTypeCodeData)
         return replace_data(ctxt, kMCEmptyData, p_range, p_path);
     
@@ -829,11 +853,13 @@ bool MCVariable::deleterange(MCExecContext& ctxt, MCRange p_range, MCSpan<MCName
 
 bool MCVariable::remove(MCExecContext& ctxt)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	return remove(ctxt, {});
 }
 
 bool MCVariable::remove(MCExecContext& ctxt, MCSpan<MCNameRef> p_path)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (p_path.empty())
 	{
 		clear();
@@ -865,6 +891,7 @@ bool MCVariable::remove(MCExecContext& ctxt, MCSpan<MCNameRef> p_path)
 
 bool MCVariable::converttomutablearray(void)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (value . type == kMCExecValueTypeArrayRef)
 	{
         if (!MCArrayIsMutable(value . arrayref_value))
@@ -894,6 +921,7 @@ bool MCVariable::converttoarrayofstrings(MCExecContext& ctxt)
 
 bool MCVariable::converttomutablestring(MCExecContext& ctxt)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (value . type != kMCExecValueTypeStringRef)
 	{
 		MCStringRef t_string = nil;
@@ -938,6 +966,7 @@ bool MCVariable::converttomutablestring(MCExecContext& ctxt)
 
 bool MCVariable::converttomutabledata(MCExecContext& ctxt)
 {
+    MCVariableOptionalLock t_lock(m_value_mutex);
 	if (value . type != kMCExecValueTypeDataRef)
 	{
 		MCAutoStringRef t_string;
@@ -1002,8 +1031,17 @@ MCVariable *MCVariable::lookupglobal_cstring(const char *p_name)
 	return lookupglobal(t_name);
 }
 
+// Serialises lookup, creation and insertion on the MCglobals list.  A worker
+// can declare a global (ensureglobal) at the same moment as the main script or
+// another worker, so the list needs protecting once workers exist.  Used via
+// MCVariableOptionalLock, so it costs nothing until the first worker starts.
+// Recursive because ensureglobal calls lookupglobal.
+static std::recursive_mutex s_globals_list_mutex;
+
 MCVariable *MCVariable::lookupglobal(MCNameRef p_name)
 {
+	MCVariableOptionalLock t_list_lock(&s_globals_list_mutex);
+
 	// See if the global already exists.
 	for(MCVariable *t_var = MCglobals; t_var != nil; t_var = t_var -> next)
 		if (t_var -> hasname(p_name))
@@ -1014,6 +1052,10 @@ MCVariable *MCVariable::lookupglobal(MCNameRef p_name)
 
 bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
 {
+	// Hold the list lock across check-then-create-then-insert, so two threads
+	// declaring the same new global end up sharing one variable.
+	MCVariableOptionalLock t_list_lock(&s_globals_list_mutex);
+
 	// First check to see if the global variable already exists
 	MCVariable *t_var;
 	t_var = lookupglobal(p_name);
@@ -1043,6 +1085,8 @@ bool MCVariable::ensureglobal(MCNameRef p_name, MCVariable*& r_var)
     }
 
 	t_new_global -> is_global = true;
+	// Globals can be shared with workers; locals never get a mutex.
+	t_new_global -> makethreadshared();
 
 	t_new_global -> next = MCglobals;
 	MCglobals = t_new_global;

@@ -37,4 +37,14 @@ void MCNotifyPing(bool p_high_priority);
 // Returns true if there is a pending notification
 bool MCNotifyPending(void);
 
+// Called by MCEngineExecWaitFor to bracket a deliberate 'wait with messages'
+// script wait on the main thread.  While the depth is > 0, MCNotifyDispatch
+// will deliver safe notifications even if another safe notification is already
+// on the call stack (the "chained worker callback" scenario).  Modal event
+// loops (e.g. triggered by 'answer') do NOT call these functions, so the
+// original guard against unintended re-entrancy remains in effect for them.
+// Must only be called from the main thread.
+void MCNotifyBeginExplicitWait(void);
+void MCNotifyEndExplicitWait(void);
+
 #endif

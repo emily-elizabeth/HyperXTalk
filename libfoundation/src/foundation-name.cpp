@@ -19,8 +19,10 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "foundation-private.h"
 
 #include "foundation-string-hash.h"
+#include "foundation-atomic.h"
 
 #include <atomic>
+#include <mutex>
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -33,6 +35,11 @@ MC_DLLEXPORT_DEF MCNameRef kMCFalseName;
 static MCNameRef *s_name_table;
 static uindex_t s_name_table_occupancy;
 static uindex_t s_name_table_capacity;
+
+// Mutex protecting all accesses to the global name table.
+// Using recursive_mutex because __MCNameDestroy can call MCValueRelease on
+// names that belong to the same equivalence class, re-entering this lock.
+static std::recursive_mutex s_name_table_mutex;
 
 // The names of the small non-negative integers are in constant demand as
 // array keys - every access to tArray[i] needs the name for i. Each one is
@@ -48,6 +55,7 @@ static std::atomic<__MCName *> s_name_index_cache[kMCNameIndexCacheSize];
 
 static void __MCNameGrowTable(void);
 static void __MCNameShrinkTable(void);
+static inline bool __MCNameTryRetain(__MCValue *p_value);
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -244,6 +252,7 @@ MC_DLLEXPORT_DEF
 bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 {
 	__MCAssertIsString(p_string);
+	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
 
 	if (p_string -> char_count == 0 && kMCEmptyName != nil)
 	{
@@ -287,14 +296,30 @@ bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 
 	// Now search within the equivalence class for one with the same string and
 	// return immediately if we find a match.
+	//
+	// Skip entries whose reference count is 0: they are concurrently being
+	// destroyed by __MCNameDestroy (MCValueRelease dropped the count to 0
+	// outside the lock before __MCNameDestroy could acquire it), so they
+	// must not be reused.
 	__MCName *t_name;
 	for(t_name = t_key_name; t_name != nil && __MCNameGetKey(t_name) == t_key_name; t_name = __MCNameGetNext(t_name))
 		if (MCStringIsEqualTo(p_string, t_name -> string, kMCStringOptionCompareExact))
 		{
-			t_name -> references += 1;
+			// Atomically claim a reference.  A plain += races with the
+			// atomic fetch_sub in MCValueRelease, so we use a CAS loop
+			// that bails out when references has already reached 0.
+			if (!__MCNameTryRetain(t_name))
+				break;  // dying; allocate a fresh entry instead
 			r_name = t_name;
 			return true;
 		}
+
+	// Also treat a dying key as "no class found".  Use an atomic load:
+	// MCValueRelease decrements references outside the lock, so a plain
+	// read here could miss a concurrent decrement to 0.
+	if (t_key_name != nil &&
+		__MCAtomicLoadRelaxed(&t_key_name->references) == 0)
+		t_key_name = nil;
 
 	// We haven't found an exact match, so we create a new name...
 	bool t_success;
@@ -311,11 +336,21 @@ bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 	// Now add the name to the table and fill in the rest of the fields.
 	if (t_success)
 	{
-		// If there is no existing equivalence class, we chain at the start,
-		// otherwise we insert the name after the representative.
-		if (t_key_name == nil)
+		// If there is a live equivalence class (t_key_name != nil), try to
+		// retain it atomically before linking t_name in as a member.
+		// MCValueRelease can decrement references to 0 outside the lock at any
+		// moment, so the plain references == 0 check above is only an
+		// optimistic early-out; we need a CAS here to actually be safe.
+		// If the key died in the window between that check and now, fall back
+		// to inserting t_name as a new singleton key (same as t_key_name==nil).
+		bool t_insert_as_key = (t_key_name == nil);
+		if (!t_insert_as_key && !__MCNameTryRetain(t_key_name))
+			t_insert_as_key = true;
+
+		if (t_insert_as_key)
 		{
-			// To keep hashin efficient, we (try to) double the size of the
+			// No live equivalence class; insert t_name as a new singleton key.
+			// To keep hashing efficient, we (try to) double the size of the
 			// table each time occupancy reaches capacity.
 			if (s_name_table_occupancy == s_name_table_capacity)
 			{
@@ -326,24 +361,21 @@ bool MCNameCreate(MCStringRef p_string, MCNameRef& r_name)
 			// Increase occupancy.
 			s_name_table_occupancy += 1;
 
-            __MCNameSetNext(t_name, s_name_table[t_index]);
-            __MCNameSetKey(t_name, t_name);
+			__MCNameSetNext(t_name, s_name_table[t_index]);
+			__MCNameSetKey(t_name, t_name);
 			s_name_table[t_index] = t_name;
 		}
 		else
 		{
-            __MCNameSetNext(t_name, __MCNameGetNext(t_key_name));
-            __MCNameSetKey(t_name, t_key_name);
-            __MCNameSetNext(t_key_name, t_name);
-
-			// Increment the reference count of the representative as we need
-			// it to 'hang around' for the entire lifetime of all others in the
-			// equivalence class to give a search handle.
-			t_key_name -> references += 1;
+			// t_key_name is live and we have retained it (__MCNameTryRetain
+			// already did the atomic increment); insert t_name as a member.
+			__MCNameSetNext(t_name, __MCNameGetNext(t_key_name));
+			__MCNameSetKey(t_name, t_key_name);
+			__MCNameSetNext(t_key_name, t_name);
 		}
 
 		// Record the hash (speeds up searching and such).
-        __MCNameSetHash(t_name, t_hash);
+		__MCNameSetHash(t_name, t_hash);
 
 		// Return the new name.
 		r_name = t_name;
@@ -366,7 +398,11 @@ bool MCNameCreateWithIndex(index_t p_index, MCNameRef& r_name)
         return __MCNameCreateWithIndexUncached(p_index, r_name);
     
     __MCName *t_name;
-    t_name = s_name_index_cache[p_index] . load(std::memory_order_relaxed);
+    // Acquire, not relaxed: this pairs with the compare_exchange below that
+    // publishes a freshly created name, so that a thread that sees the
+    // pointer also sees the name's contents.  Relaxed happens to work on x86
+    // but is not enough on ARM, including Apple Silicon.
+    t_name = s_name_index_cache[p_index] . load(std::memory_order_acquire);
     if (t_name == nil)
     {
         if (!__MCNameCreateWithIndexUncached(p_index, t_name))
@@ -388,6 +424,7 @@ bool MCNameCreateWithIndex(index_t p_index, MCNameRef& r_name)
 
 static bool __MCNameCreateWithIndexUncached(index_t p_index, MCNameRef& r_name)
 {
+    std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
     char_t t_chars[11];
     uindex_t t_char_count;
     __MCNameIndexToNativeChars(p_index, t_chars, t_char_count);
@@ -416,7 +453,10 @@ static bool __MCNameCreateWithIndexUncached(index_t p_index, MCNameRef& r_name)
             __MCNameGetKey(t_key_name) == t_key_name &&
             MCStringIsEqualToNativeChars(t_key_name -> string, t_chars, t_char_count, kMCStringOptionCompareExact))
         {
-            t_key_name -> references += 1;
+            // Atomically claim a reference (see __MCNameTryRetain).
+            // A plain += races with the atomic fetch_sub in MCValueRelease.
+            if (!__MCNameTryRetain(t_key_name))
+                break;  // dying; create a fresh entry instead
             r_name = t_key_name;
             return true;
         }
@@ -509,6 +549,7 @@ bool MCNameCreateAndRelease(MCStringRef p_string, MCNameRef& r_name)
 MC_DLLEXPORT_DEF
 MCNameRef MCNameLookupCaseless(MCStringRef p_string)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
 	// Compute the hash of the characters, up to case.
 	hash_t t_hash;
 	t_hash = MCStringHash(p_string, kMCStringOptionCompareCaseless);
@@ -546,6 +587,7 @@ MCNameRef MCNameLookupCaseless(MCStringRef p_string)
 
 MCNameRef MCNameLookupIndex(index_t p_index)
 {
+    std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
     char_t t_chars[11];
     uindex_t t_char_count;
     __MCNameIndexToNativeChars(p_index, t_chars, t_char_count);
@@ -632,8 +674,45 @@ bool MCNameIsEqualTo(MCNameRef self, MCNameRef p_other_name, MCStringOptions p_o
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void __MCNameDestroy(__MCName *self)
+// Atomically claim a reference to p_value, but only when references is
+// currently non-zero.  Returns true when the increment was performed (the
+// caller now holds a valid reference).  Returns false when references is
+// already 0, meaning another thread is concurrently destroying the value via
+// MCValueRelease / __MCNameDestroy, and the caller must not use it.
+//
+// Background: MCValueRelease decrements references atomically OUTSIDE the
+// name-table lock, while MCNameCreate increments it INSIDE the lock.  A plain
+// += inside the lock can therefore race with the atomic fetch_sub, corrupting
+// the reference count.  This CAS loop is the standard "try-retain" (or
+// "weak-to-strong") pattern that makes the increment atomic and conditional.
+static inline bool __MCNameTryRetain(__MCValue *p_value)
 {
+    uint32_t t_expected = __MCAtomicLoadRelaxed(&p_value->references);
+    while (t_expected != 0)
+    {
+        // CAS: only write if the value still equals what we read.
+        // On success use ACQUIRE ordering so we observe all writes the
+        // previous holder made before its RELEASE decrement.
+        if (__MCAtomicCompareExchangeWeakAcquire(&p_value->references,
+                                                 t_expected, t_expected + 1u))
+            return true;
+        // t_expected was updated with the actual current value; retry.
+    }
+    return false;  // references was 0; value is dying — do not use it
+}
+
+bool __MCNameDestroy(__MCName *self)
+{
+	std::lock_guard<std::recursive_mutex> t_lock(s_name_table_mutex);
+
+	// MCValueRelease decrements 'references' atomically OUTSIDE this lock.
+	// Between that decrement reaching 0 and us acquiring the lock here,
+	// MCNameCreate on another thread may have called __MCNameTryRetain and
+	// CAS'd references back above 0 (reviving the name).
+	// Use an atomic load so we see the CAS result correctly.
+	if (__MCAtomicLoadRelaxed(&self->references) != 0)
+		return false;
+
 	uindex_t t_index;
 	t_index = __MCNameGetHash(self) & (s_name_table_capacity - 1);
 
@@ -666,6 +745,8 @@ void __MCNameDestroy(__MCName *self)
 
 	// Delete the resources
 	MCValueRelease(self -> string);
+
+	return true;
 }
 
 bool __MCNameCopyDescription(__MCName *self, MCStringRef& r_string)

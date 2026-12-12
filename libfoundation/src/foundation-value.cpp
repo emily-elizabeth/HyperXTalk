@@ -22,6 +22,9 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #endif /* HAVE_VALGRIND */
 
 #include "foundation-private.h"
+#include "foundation-atomic.h"
+
+#include <mutex>
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -130,8 +133,10 @@ MCValueRef MCValueRetain(MCValueRef p_value)
 	MCAssert(self != nil);
     __MCAssertIsValue(self);
     
-	MCAssert(self -> references != UINT32_MAX);
-	self -> references += 1;
+	// Use an atomic increment so concurrent retain/release from worker threads
+	// cannot race on the reference count.
+	MCAssert(__MCAtomicLoadRelaxed(&self -> references) != UINT32_MAX);
+	__MCAtomicFetchAddRelaxed(&self -> references, 1u);
 
 	return self;
 }
@@ -146,15 +151,15 @@ void MCValueRelease(MCValueRef p_value)
     
     __MCAssertIsValue(self);
         
-    uint32_t t_new_references;
-    t_new_references = self -> references - 1;
-    if (t_new_references == 0)
+    // Atomically decrement the reference count with release ordering so that
+    // any writes this thread has made to the object are visible to whichever
+    // thread performs the final release.  An acquire fence before the
+    // destructor ensures we see all writes from every prior releaser.
+    if (__MCAtomicFetchSubRelease(&self -> references, 1u) == 1)
     {
+        __MCAtomicFenceAcquire();
         __MCValueDestroy(self);
-        return;
     }
-    
-    self -> references = t_new_references;
     return;
 }
 
@@ -593,6 +598,20 @@ void __MCValueDestroy(__MCValue *self)
 {
     MCValueTypeCode t_code;
     t_code = __MCValueGetTypeCode(self);
+
+    // MCValueRelease has already taken the count to 0 by the time we get here.
+    // Code on the destroy path expects the value to still look alive, as it
+    // did when the count was only decremented at the very end: for example
+    // uninterring hashes the value, and MCValueHash asserts references > 0.
+    // Nobody else can hold a reference to a value whose count has reached 0,
+    // so it is safe to put it back to 1 for the duration of the destroy.
+    //
+    // Names are the exception.  Their zero count is how MCNameCreate's
+    // __MCNameTryRetain tells that a name is dying, and a dying name can be
+    // revived by another thread, so it must keep its 0 (and __MCNameDestroy
+    // does not call anything that asserts on it).
+    if (t_code != kMCValueTypeCodeName)
+        self -> references = 1;
     
 	if ((self -> flags & kMCValueFlagIsInterred) != 0)
     {
@@ -612,7 +631,11 @@ void __MCValueDestroy(__MCValue *self)
 		__MCStringDestroy((__MCString *)self);
 		break;
 	case kMCValueTypeCodeName:
-		__MCNameDestroy((__MCName *)self);
+		// A name can be revived by another thread between its last release
+		// and the destroy.  In that case it is live again, so it must not be
+		// poisoned or recycled below.
+		if (!__MCNameDestroy((__MCName *)self))
+			return;
 		break;
 	case kMCValueTypeCodeArray:
 		__MCArrayDestroy((__MCArray *)self);
@@ -661,10 +684,12 @@ void __MCValueDestroy(__MCValue *self)
         MCUnreachableReturn();
 	}
 	
+	// The value is dead: restore the count to 0 (see the top of this function).
+	self -> references = 0;
+
 	// Ensure that an immediate abort will be caused in Debug mode if a destroyed MCValueRef pointer is passed to
 	// a libfoundation function
 #ifdef _DEBUG
-    self -> references = 0;
 	self -> flags = UINT32_MAX;
 #endif
 
@@ -754,6 +779,12 @@ const uindex_t __kMCValueHashTableCapacities[] = {
 static uindex_t s_unique_value_count = 0;
 static uint8_t s_unique_value_capacity_idx = 0;
 static __MCUniqueValueBucket *s_unique_values = nil;
+// Protects all accesses to s_unique_values, s_unique_value_count, and
+// s_unique_value_capacity_idx.  std::recursive_mutex is used because
+// __MCValueInter can release values (via __MCValueImmutableCopy) that
+// are themselves interred, which calls __MCValueUninter re-entrantly
+// on the same thread.
+static std::recursive_mutex s_unique_values_mutex;
 
 static uindex_t __MCValueFindUniqueValueBucket(__MCValue *p_value, hash_t p_hash)
 {
@@ -979,6 +1010,8 @@ static bool __MCValueRehashUniqueValues(index_t p_new_item_count)
 
 static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique_self)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+
 	// Compute the hash code for the value.
 	hash_t t_hash;
 	t_hash = MCValueHash(self);
@@ -1035,6 +1068,8 @@ static bool __MCValueInter(__MCValue *self, bool p_release, MCValueRef& r_unique
 
 static void __MCValueUninter(__MCValue *self)
 {
+	std::lock_guard<std::recursive_mutex> t_lock(s_unique_values_mutex);
+
 	// Compute the hash code for the value.
 	hash_t t_hash;
 	t_hash = MCValueHash(self);

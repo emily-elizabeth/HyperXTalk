@@ -22,6 +22,7 @@ extern void __MCValueDrainPoolForThread(void);
 #include "globals.h"
 #include "dispatch.h"
 #include "stack.h"
+#include "card.h"
 #include "object.h"
 #include "param.h"
 #include "exec.h"
@@ -122,7 +123,7 @@ void MCWorkerParamsFree(MCWorkerParam *p_params, uint32_t p_count)
 MCWorkerMessage *MCWorkerMessageNew(MCNameRef      p_message,
                                     MCWorkerParam *p_params,
                                     uint32_t       p_count,
-                                    MCStack       *p_caller)
+                                    MCStackHandle  p_caller)
 {
     MCWorkerMessage *t_msg = new (nothrow) MCWorkerMessage;
     if (t_msg == nullptr)
@@ -159,9 +160,17 @@ void MCWorkerMessageFree(MCWorkerMessage *p_msg)
 // belt-and-suspenders in case some other code path calls us while nested.
 static void MCWorkerDeliverCallbackNow(MCWorkerCallback *t_cb)
 {
-    // Look up the target stack by name; it may have been closed since the
-    // callback was posted.
+    // Look up the target stack.  Fast path: by name (works for every named
+    // stack).  Fallback: walk all live stacks and compare raw pointers — this
+    // handles unnamed stacks (e.g. the home stack) whose name is empty and
+    // therefore can't be found by findstackname().
     MCStack *t_target_stack = MCdispatcher->findstackname(t_cb->target_name);
+
+    // Fallback: the MCStackHandle invalidates itself if the stack is deleted,
+    // so IsValid() replaces the old O(n) foreachstack() liveness scan.
+    if (t_target_stack == nullptr && t_cb->target_stack_ptr.IsValid())
+        t_target_stack = t_cb->target_stack_ptr.operator->();
+
     if (t_target_stack == nullptr)
     {
         MCWorkerParamsFree(t_cb->params, t_cb->param_count);
@@ -190,9 +199,16 @@ static void MCWorkerDeliverCallbackNow(MCWorkerCallback *t_cb)
         }
     }
 
-    // Dispatch the callback on the main thread.
+    // Dispatch to the current card of the target stack so the callback follows
+    // the normal card → stack → home-stack message hierarchy.  Dispatching to
+    // the stack object directly would skip any handlers on cards or controls.
+    MCCard   *t_cur_card    = t_target_stack->getcurcard();
+    MCObject *t_dispatch_to = (t_cur_card != nullptr)
+                               ? static_cast<MCObject *>(t_cur_card)
+                               : static_cast<MCObject *>(t_target_stack);
+
     MCObjectPtr t_target;
-    t_target.object  = t_target_stack;
+    t_target.object  = t_dispatch_to;
     t_target.part_id = 0;
 
     // MCEngineExecDispatch writes to 'it' after every dispatch.  This context
@@ -204,6 +220,11 @@ static void MCWorkerDeliverCallbackNow(MCWorkerCallback *t_cb)
 
     MCExecContext t_ctxt;
     t_ctxt.SetWorkerIt(t_it_ref);
+    // Ensure MCECptr->GetObject() is non-null while this callback is active.
+    // MCExecContext's default constructor zeroes m_object; any code path that
+    // calls MCECptr->GetObject()->GetHandle() (e.g. MCExecContext::GetObjectHandle
+    // in exec.cpp) would otherwise dereference null and crash.
+    t_ctxt.SetObject(t_dispatch_to);
     MCEngineExecDispatch(t_ctxt, HT_MESSAGE, t_cb->message, &t_target, t_first);
 
     delete t_it_ref;
@@ -226,29 +247,34 @@ static void MCWorkerDeliverCallbackNow(MCWorkerCallback *t_cb)
 
 // MCNotify entry point for worker callbacks.
 //
-// The s_safe_dispatch_depth guard in notify.cpp ensures this is never called
-// re-entrantly from within a safe-notification dispatch (e.g. from the modal
-// event loop that 'answer' runs).  Pending safe notifications — including
-// subsequent worker callbacks — stay in s_safe_notifications and are delivered
-// by the outer MCNotifyDispatch call once the modal dialog closes.
+// This function is queued in s_safe_notifications by the worker thread via
+// MCNotifyPush(..., safe=true).  It is therefore only ever called from within
+// MCNotifyDispatch's safe-notification drain loop, which tracks its own
+// re-entrancy depth in s_safe_dispatch_depth (notify.cpp).
 //
-// The MCnexecutioncontexts check below is belt-and-suspenders protection
-// against hypothetical other re-entrancy paths.
+// Re-entrancy safety is already provided by notify.cpp:
+//   - While we are running (s_safe_dispatch_depth >= 1), any inner call to
+//     MCNotifyDispatch(true) -- e.g. from an 'answer' modal dialog opened by
+//     the callback handler -- sees s_safe_dispatch_depth > 0 and skips the
+//     safe list entirely.  Pending safe notifications (including further
+//     worker callbacks) stay queued and are delivered once the outer dispatch
+//     loop resumes.
+//   - During 'wait with messages', the event loop calls MCNotifyDispatch(true)
+//     while MCnexecutioncontexts > 0 (a handler is still on the call stack).
+//     s_safe_dispatch_depth correctly tracks that re-entrancy, so the callback
+//     is delivered at the right time without any additional MCnexecutioncontexts
+//     guard here.
+//
+// A previous version of this function checked MCnexecutioncontexts > 0 and
+// re-queued the callback to s_safe_notifications if true.  That caused an
+// infinite tight loop inside MCNotifyDispatchList when the main thread was in
+// a 'wait with messages' loop (re-push -> while-loop picks it up immediately
+// -> re-push -> ...), hanging the engine with the spinning beachball of death.
+// The check was also logically redundant: notify.cpp's s_safe_dispatch_depth
+// already provides the correct protection.
 void MCWorkerDeliverCallback(void *p_opaque)
 {
     MCWorkerCallback *t_cb = static_cast<MCWorkerCallback *>(p_opaque);
-
-    if (MCnexecutioncontexts > 0)
-    {
-        // Should not normally happen thanks to the s_safe_dispatch_depth guard
-        // in notify.cpp.  If it does, drop rather than risk nested modal dialogs.
-        MCWorkerParamsFree(t_cb->params, t_cb->param_count);
-        MCValueRelease(t_cb->target_name);
-        MCValueRelease(t_cb->message);
-        delete t_cb;
-        return;
-    }
-
     MCWorkerDeliverCallbackNow(t_cb);
 }
 
@@ -303,6 +329,10 @@ bool MCWorker::StartThread()
 {
     if (m_thread.joinable())
         return true;
+
+    // From here on more than one thread may touch shared variables, so
+    // switch variable locking on.  Sticky, and set before the thread exists.
+    MCVariableEnableThreading();
 
     // With -fno-exceptions a failed std::thread construction calls
     // std::terminate(), so there is no catchable failure path here.
@@ -428,6 +458,9 @@ void MCWorker::RunLoop()
 
         MCExecContext t_ctxt;
         t_ctxt.SetWorkerIt(t_it_ref);
+        // Same null-object guard as MCWorkerDeliverCallbackNow: set m_object so
+        // that MCECptr->GetObject()->GetHandle() is safe inside the handler.
+        t_ctxt.SetObject(m_stack);
         MCEngineExecDispatch(t_ctxt, HT_MESSAGE, t_msg->message,
                              &t_target, t_first);
 
@@ -677,7 +710,7 @@ void MCWorkerExecDispatch(MCExecContext &ctxt,
         return; // ctxt already has the error
 
     // Capture the calling stack so the worker can dispatch back to us.
-    MCStack *t_caller = MCdefaultstackptr;
+    MCStackHandle t_caller = MCdefaultstackptr;
 
     MCWorkerMessage *t_msg = MCWorkerMessageNew(p_message, t_params, t_count,
                                                  t_caller);
@@ -699,7 +732,7 @@ void MCWorkerExecDispatchToCaller(MCExecContext &ctxt,
 {
     // Must be executing inside a worker handler.
     MCWorker *t_worker = tls_current_worker;
-    if (t_worker == nullptr || t_worker->GetCurrentCaller() == nullptr)
+    if (t_worker == nullptr || !t_worker->GetCurrentCaller())
     {
         ctxt.UserThrow(MCSTR("dispatch to caller: not currently executing inside a worker"));
         return;
@@ -718,11 +751,13 @@ void MCWorkerExecDispatchToCaller(MCExecContext &ctxt,
         ctxt.LegacyThrow(EE_NO_MEMORY);
         return;
     }
-    // Capture the caller's name for use at delivery time (on the main thread).
-    // We store a name rather than a raw pointer so MCdispatcher->findstackname()
-    // can verify the stack still exists — findstackid() fails for stacks whose
-    // obj_id is 0 (not explicitly assigned).
-    t_cb->target_name = MCValueRetain(t_worker->GetCurrentCaller()->getname());
+    // Capture the caller stack for use at delivery time (on the main thread).
+    // Store the name (fast-path findstackname()) and an MCStackHandle (safe
+    // fallback for unnamed stacks).  The handle invalidates itself if the stack
+    // is deleted before delivery, so no liveness scan is needed at delivery.
+    MCStackHandle t_caller_stack = t_worker->GetCurrentCaller();
+    t_cb->target_name      = MCValueRetain(t_caller_stack->getname());
+    t_cb->target_stack_ptr = t_caller_stack;
     t_cb->message     = MCValueRetain(p_message);
     t_cb->params      = t_params;
     t_cb->param_count = t_count;
