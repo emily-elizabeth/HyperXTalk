@@ -262,7 +262,7 @@ bool relaunch_get_current_instance(instance_t& r_instance, MCStringRef p_id)
 		t_file_id[t_file_id_length++] = 0;
 
 	unsigned int t_stack_id[4];
-    MCAutoPointer<char> t_id;
+    MCAutoMallocPointer<char> t_id;
     /* UNCHECKED */ MCStringConvertToCString(p_id, &t_id);
 	md5_compute(*t_id, MCStringGetLength(p_id), t_stack_id);
 

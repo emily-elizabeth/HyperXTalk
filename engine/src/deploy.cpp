@@ -137,7 +137,7 @@ static bool MCDeployPushMinOSVersion(MCDeployParameters* p_params, MCDeployArchi
     int t_major, t_minor, t_inc;
     t_major = t_minor = t_inc = 0;
 
-    MCAutoPointer<char> t_native_string;
+    MCAutoMallocPointer<char> t_native_string;
     MCStringConvertToCString(p_vers_string, &t_native_string);
     sscanf(*t_native_string, "%d.%d.%d", &t_major, &t_minor, &t_inc);
 
@@ -1070,7 +1070,7 @@ void MCIdeDmgDump::exec_ctxt(MCExecContext &ctxt)
 	
 	if (!ctxt . HasError())
 	{
-        MCAutoPointer<char> temp;
+        MCAutoMallocPointer<char> temp;
         if (!MCStringConvertToCString(*t_string, &temp))
         {
             ctxt . Throw();
@@ -1192,7 +1192,7 @@ void MCIdeDmgBuild::exec_ctxt(MCExecContext& ctxt)
 	if (!ctxt . HasError()
             && ctxt . EvalExprAsStringRef(m_filename, EE_UNDEFINED, &t_string))
 	{
-        MCAutoPointer<char> temp;
+        MCAutoMallocPointer<char> temp;
         if (!MCStringConvertToCString(*t_string, &temp))
         {
             ctxt . Throw();

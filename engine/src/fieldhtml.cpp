@@ -2012,7 +2012,7 @@ static void import_html_parse_paragraph_attrs(import_html_tag_t& p_tag, MCFieldP
 
 MCParagraph *MCField::importhtmltext(MCValueRef p_text)
 {
-    MCAutoPointer<char> t_data;
+    MCAutoMallocPointer<char> t_data;
     MCAutoStringRefAsCString t_native_string;
     const char *t_ptr, *t_limit;
     bool t_is_unicode_string;

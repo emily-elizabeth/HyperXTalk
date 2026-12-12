@@ -2345,7 +2345,7 @@ struct MCWindowsDesktop: public MCSystemInterface, public MCWindowsSystemService
         MCAutoStringRef t_path;
         MCAutoStringRef t_stdpath;
         MCAutoStringRef t_long_path;
-        MCAutoPointer<char> t_fname;
+        MCAutoMallocPointer<char> t_fname;
         
         t_fname = _tempnam("\\tmp", "tmp");
         uindex_t t_length;

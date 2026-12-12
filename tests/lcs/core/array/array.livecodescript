@@ -288,3 +288,22 @@ on TestEncodeDecode
    
    __encodeDecodeArray tEmptyArray
 end TestEncodeDecode
+
+-- OXT-Beyond: arrayEncode with a version before 7.0 writes a key with a
+-- character that has no native form as "?" (those versions keep text
+-- native). It changed the key itself, which every array with it shares:
+-- the script's own array then had "?" keys, and its key found nothing.
+on TestLegacyEncodeKeepsTheKeys
+   local tArray, tCopy, tDecoded
+   put "v" into tArray[numToCodepoint(26412)]
+   put "w" into tArray["n"][numToCodepoint(26085)]
+   put tArray into tCopy
+   put arrayDecode(arrayEncode(tArray, "6.0")) into tDecoded
+   TestAssert "the array keeps its key", tArray[numToCodepoint(26412)] is "v"
+   TestAssert "and the key of the array in it", tArray["n"][numToCodepoint(26085)] is "w"
+   TestAssert "a copy of it keeps them", \
+         tCopy[numToCodepoint(26412)] is "v" and tCopy["n"][numToCodepoint(26085)] is "w"
+   TestAssert "the keys encoded are ?, as before", tDecoded["?"] is "v" and tDecoded["n"]["?"] is "w"
+   TestAssert "the 7.0 format keeps them", arrayDecode(arrayEncode(tArray)) is tCopy
+end TestLegacyEncodeKeepsTheKeys
+

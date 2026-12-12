@@ -251,7 +251,7 @@ bool MCScreenDC::listprinters(MCStringRef& r_printers)
 	t_bytes_needed = 0;
 	if (EnumPrintersW(t_flags, NULL, t_level, NULL, 0, &t_bytes_needed, &t_printer_count) != 0 || GetLastError() == ERROR_INSUFFICIENT_BUFFER)
 	{
-		MCAutoPointer<byte_t> t_printers;
+		MCAutoMallocPointer<byte_t> t_printers;
 		if (!MCMemoryNewArray(t_bytes_needed, &t_printers))
 			return false;
 

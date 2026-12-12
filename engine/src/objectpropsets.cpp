@@ -167,6 +167,11 @@ IO_stat MCObjectPropertySet::loadprops_new(IO_handle p_stream)
 
     if (IO_read_valueref_new((MCValueRef&)t_new_props, p_stream) != IO_NORMAL)
 		return IO_ERROR;
+    // OXT-Beyond: The engine writes a set as an array (saveprops_new). In a
+    //   damaged stack file it can be any value, which was then copied as if
+    //   it were an array (a crash in __MCArrayCreateIndirect).
+    if (MCValueGetTypeCode(*t_new_props) != kMCValueTypeCodeArray)
+        return IO_ERROR;
     if (!t_new_props.MakeMutable())
         return IO_ERROR;
     m_props.Give(t_new_props.Take());
@@ -412,8 +417,11 @@ uint32_t MCObject::measurearraypropsets_legacy(void)
 IO_stat MCObject::loadunnamedpropset_legacy(IO_handle stream)
 {
 	IO_stat stat;
-	if (props == NULL)
-		/* UNCHECKED */ MCObjectPropertySet::createwithname(kMCEmptyName, props);
+	// OXT-Beyond: when there was no memory for the set, this went on with a
+	//   nil one.
+	if (props == NULL &&
+		!MCObjectPropertySet::createwithname(kMCEmptyName, props))
+		return IO_ERROR;
 	if ((stat = props->loadprops_legacy(stream)) != IO_NORMAL)
 		return stat;
 	return stat;
@@ -435,6 +443,21 @@ IO_stat MCObject::loadpropsets_legacy(IO_handle stream)
 			if ((stat = IO_read_nameref_new(pname, stream, false)) != IO_NORMAL)
 				return checkloadstat(stat);
 
+			// OXT-Beyond: The engine writes named sets only after the no-name
+			//   set, which is always first, so p is never nil here in a stack
+			//   file it wrote. In a damaged one it can be: make that no-name
+			//   set first, as loadunnamedpropset_legacy does, rather than go
+			//   on through nil.
+			if (p == nil)
+			{
+				if (!MCObjectPropertySet::createwithname(kMCEmptyName, props))
+				{
+					MCValueRelease(pname);
+					return checkloadstat(IO_ERROR);
+				}
+				p = props;
+			}
+
 			// If there is already a next pset, then it means its had array values loaded.
 			// Thus we just advance and update the name.
 			if (p -> getnext() != NULL)
@@ -444,8 +467,14 @@ IO_stat MCObject::loadpropsets_legacy(IO_handle stream)
 			}
 			else
 			{
+				// OXT-Beyond: when there was no memory for the set, this went
+				//   on with a nil one.
 				MCObjectPropertySet *v = nullptr;
-				/* UNCHECKED */ MCObjectPropertySet::createwithname_nocopy(pname, v);
+				if (!MCObjectPropertySet::createwithname_nocopy(pname, v))
+				{
+					MCValueRelease(pname);
+					return checkloadstat(IO_ERROR);
+				}
 				p->setnext(v);
 				p = p->getnext();
 			}
@@ -469,9 +498,15 @@ IO_stat MCObject::loadarraypropsets_legacy(MCObjectInputStream& p_stream)
 
 	// Note that props is always non-empty if we get here since we will have already loaded the
 	// root custom properties.
-	MCObjectPropertySet *t_prop;
+	// OXT-Beyond: ... in a stack file the engine wrote. In a damaged one the
+	//   object may not have said it has custom properties, and props is nil
+	//   (an assertion, which release builds leave out, was all that stood
+	//   in the way): make the no-name set that the legacy format always has
+	//   first, as loadunnamedpropset_legacy does.
+	if (props == nil && !MCObjectPropertySet::createwithname(kMCEmptyName, props))
+		return checkloadstat(IO_ERROR);
 
-	MCAssert (nil != props);
+	MCObjectPropertySet *t_prop;
 	t_prop = props;
 
 	uint32_t t_index;
@@ -480,10 +515,21 @@ IO_stat MCObject::loadarraypropsets_legacy(MCObjectInputStream& p_stream)
 	{
 		// First compute the index of the first prop we want to load into.
 		// 
-		uint32_t t_new_index;
+		// OXT-Beyond: 0 if the read fails, so the loop ends with its error (a
+		//   failed read left it unset).
+		uint32_t t_new_index = 0;
 		t_stat = p_stream . ReadU32(t_new_index);
 		if (t_new_index == 0)
 			break;
+
+		// OXT-Beyond: Each set up to t_new_index is made here, empty, for a
+		//   named set later in the object to name, and each of those takes
+		//   at least a byte of the file. So an index further on than the
+		//   file has bytes left is damage: refuse it, rather than make empty
+		//   sets (up to four billion) until memory runs out.
+		if (t_stat == IO_NORMAL && t_new_index > t_index &&
+			t_new_index - t_index > p_stream . GetFileRemaining())
+			t_stat = IO_ERROR;
 
 		if (t_stat == IO_NORMAL)
 		{
@@ -496,8 +542,14 @@ IO_stat MCObject::loadarraypropsets_legacy(MCObjectInputStream& p_stream)
 					continue;
 				}
 
+				// OXT-Beyond: when there was no memory for the set, this went
+				//   on with a nil one.
 				MCObjectPropertySet *t_new_prop = nullptr;
-				/* UNCHEKED */ MCObjectPropertySet::createwithname(kMCEmptyName, t_new_prop);
+				if (!MCObjectPropertySet::createwithname(kMCEmptyName, t_new_prop))
+				{
+					t_stat = IO_ERROR;
+					break;
+				}
 				t_prop -> setnext(t_new_prop);
 
 				t_prop = t_new_prop;
@@ -505,7 +557,8 @@ IO_stat MCObject::loadarraypropsets_legacy(MCObjectInputStream& p_stream)
 			}
 
 			// We now have our prop to load into - so we do so :o)
-			t_stat = t_prop -> loadarrayprops_legacy(p_stream);
+			if (t_stat == IO_NORMAL)
+				t_stat = t_prop -> loadarrayprops_legacy(p_stream);
 		}
 	}
 

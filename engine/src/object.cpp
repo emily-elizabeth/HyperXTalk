@@ -2236,7 +2236,7 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
 	{
 		if (MCnoui)
 		{
-            MCAutoPointer<char> t_mccmd;
+            MCAutoMallocPointer<char> t_mccmd;
             if (!MCStringConvertToCString(MCcmd, &t_mccmd))
                 return ES_ERROR;
             
@@ -2247,7 +2247,7 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
             if (!names(P_NAME, &t_object))
                 return ES_ERROR;
             
-            MCAutoPointer<char> t_object_name;
+            MCAutoMallocPointer<char> t_object_name;
             if (!MCStringConvertToCString((MCStringRef)*t_object, &t_object_name))
                 return ES_ERROR;
             
@@ -4109,13 +4109,21 @@ IO_stat MCObject::extendedload(MCObjectInputStream& p_stream, uint32_t version, 
 		MCValueRelease(t_stack);
 	}
 	
+	// OXT-Beyond: Only a control has bitmap effects and a layerMode, and the
+	//   engine writes them only for one (extendedsave). A damaged stack file
+	//   can give them to a stack or a card, which this then wrote into as if
+	//   it were a control: into a stack's list of substacks, which it then
+	//   deleted through. Read them, as before, and keep them only for a
+	//   control.
 	if (t_stat == IO_NORMAL && (t_flags & OBJECT_EXTRA_BITMAPEFFECTS) != 0)
 	{
 		MCBitmapEffectsRef t_effects;
 		t_effects = NULL;
 		t_stat = MCBitmapEffectsUnpickle(t_effects, p_stream);
-		if (t_stat == IO_NORMAL)
+		if (t_stat == IO_NORMAL && gettype() >= CT_GROUP)
 			static_cast<MCControl *>(this) -> setbitmapeffects(t_effects);
+		else
+			MCBitmapEffectsClear(t_effects);
 	}
 	
 	// MW-2011-11-24: [[ LayerMode Save ]] If a layerMode byte is present then read it
@@ -4124,7 +4132,7 @@ IO_stat MCObject::extendedload(MCObjectInputStream& p_stream, uint32_t version, 
 	{
 		uint8_t t_mode_hint;
 		t_stat = p_stream . ReadU8(t_mode_hint);
-		if (t_stat == IO_NORMAL)
+		if (t_stat == IO_NORMAL && gettype() >= CT_GROUP)
 			static_cast<MCControl *>(this) -> layer_setmodehint((MCLayerModeHint)t_mode_hint);
 	}
 

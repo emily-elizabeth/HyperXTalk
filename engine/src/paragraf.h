@@ -168,6 +168,11 @@ class MCParagraph : public MCDLlist
 	uint1 state;
 	// MP-2013-09-02: [[ FasterField ]] If true, it means the paragraph needs layout.
 	bool needs_layout : 1;
+	// OXT-Beyond: whether the paragraph had more than one segment when its
+	//   lines and segments were last deleted (see deletelines). A legacy save
+	//   gives its blocks F_HAS_TAB from that while it is not laid out, as it
+	//   did from the freed segments before.
+	bool had_several_segments : 1;
 	// MW-2012-01-25: [[ ParaStyles ]] This paragraphs collection of attrs.
 	MCParagraphAttrs *attrs;
     MCTextDirection base_direction;
@@ -366,6 +371,13 @@ public:
 	MCSegment *getsegments(void) const
 	{
 		return segments;
+	}
+
+	// OXT-Beyond: whether the paragraph had more than one segment when it
+	//   was last laid out (kept by deletelines once its segments are gone).
+	bool hadseveralsegments(void) const
+	{
+		return had_several_segments;
 	}
 
 	// Make sure style-runs that are next to each other don't have

@@ -47,6 +47,12 @@ public:
 	IO_stat Skip(uint32_t p_amount);
 	IO_stat Flush(void);
 
+	// OXT-Beyond: The most bytes left to read in the file this stream reads,
+	//   past the read head: those this stream holds and those still in the
+	//   file. Where the file cannot say its size or place, UINT64_MAX, so
+	//   that a bound made from it never refuses a file.
+	uint64_t GetFileRemaining(void);
+
 protected:
 	virtual IO_stat Fill(void);
 	

@@ -84,6 +84,7 @@ MCParagraph::MCParagraph()
 	
 	// MP-2013-09-02: [[ FasterField ]] Paragraphs start off needing layout.
 	needs_layout = true;
+	had_several_segments = false;
 
 	// MW-2012-01-25: [[ ParaStyles ]] All attributes are unset to begin with.
 	attrs = nil;
@@ -125,6 +126,7 @@ MCParagraph::MCParagraph(const MCParagraph &pref) : MCDLlist(pref)
 	
 	// MP-2013-09-02: [[ FasterField ]] Paragraphs start off needing layout.
 	needs_layout = true;
+	had_several_segments = false;
     base_direction = pref.base_direction;
 }
 
@@ -662,6 +664,28 @@ IO_stat MCParagraph::load(IO_handle stream, uint32_t version, bool is_ext)
                     // De-(plitter about with) the block indices (the saving code doubles them because
                     // the 7.0 blocks are always Unicode).
                     newblock->SetRange(newblock->GetOffset()/2, newblock->GetLength()/2);
+
+                    // OXT-Beyond: Keep each block inside the paragraph's text and
+                    //   after the block before it, as the engine writes them (the
+                    //   loader of the format before 7.0 above makes sure of it its
+                    //   own way, Bug 13552). A damaged file's block could run past
+                    //   the text (from 8.1 its offset or length could even be
+                    //   negative), and what read the text through it, such as the
+                    //   htmlText, read past the end of the string. A block the
+                    //   engine wrote is left as it is.
+                    findex_t t_text_length, t_start, t_offset, t_length;
+                    t_text_length = findex_t(MCMin(MCStringGetLength(*m_text), uindex_t(INT32_MAX)));
+                    t_start = 0;
+                    if (blocks != nil)
+                        t_start = blocks->prev()->GetOffset() + blocks->prev()->GetLength();
+                    newblock->GetRange(t_offset, t_length);
+                    if (t_offset < t_start || t_length < 0 || t_offset > t_text_length ||
+                        t_length > t_text_length - t_offset)
+                    {
+                        t_offset = MCMin(MCMax(t_offset, t_start), t_text_length);
+                        t_length = MCMin(MCMax(t_length, findex_t(0)), t_text_length - t_offset);
+                        newblock->SetRange(t_offset, t_length);
+                    }
                     
 					newblock->appendto(blocks);
 				}
@@ -886,6 +910,16 @@ Boolean MCParagraph::clearzeros(MCBlock *p_start_from)
 // **** mutate lines
 void MCParagraph::deletelines()
 {
+	// OXT-Beyond: the blocks keep a pointer to the segment they were in, and
+	//   a legacy save (MCBlock::save) asked it whether the paragraph had more
+	//   than one segment even once the segments below were freed: it read
+	//   freed memory when it saved a field of a card that was not open, and
+	//   its answer was whatever the allocator had left there. The answer is
+	//   kept here instead, and the blocks' pointers are only read while the
+	//   paragraph has segments.
+	if (segments != NULL)
+		had_several_segments = segments -> next() != segments;
+
 	while (segments != NULL)
     {
         MCSegment *sptr = segments->remove(segments);

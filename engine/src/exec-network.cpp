@@ -608,7 +608,7 @@ void MCNetworkExecReadFromSocket(MCExecContext& ctxt, MCNameRef p_socket, uint4 
         MCDataRef t_data;
 		if (p_sentinel != nil)
         {
-            MCAutoPointer<char> t_sentinel;
+            MCAutoMallocPointer<char> t_sentinel;
             /* UNCHECKED */ MCStringConvertToCString(p_sentinel, &t_sentinel);
             t_data = MCS_read_socket(MCsockets[t_index], ctxt, p_count, *t_sentinel, p_message);
         }
