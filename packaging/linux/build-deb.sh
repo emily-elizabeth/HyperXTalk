@@ -154,6 +154,23 @@ cp "$OUT_DIR/standalone-community" "$RUNTIME_LNX/Standalone"
 strip_debug "$RUNTIME_LNX/Standalone"
 copy_externals "$RUNTIME_LNX/Externals" "$RUNTIME_LNX/Support"
 
+# Externals discovery files, read by the standalone builder
+# (revEnvironmentRuntimePath()/Linux/<arch>/Externals/Externals.txt) to find
+# the library file for each external.  Same "Name,file" format as the Mac and
+# Windows lists; only externals that were actually built are listed.
+write_externals_lists() {
+    local ext="$1" entry
+    : > "$ext/Externals.txt"
+    for entry in "Speech,revspeech.so" "XML,revxml.so" "Revolution Zip,revzip.so" "Database,revdb.so"; do
+        [ -f "$ext/${entry#*,}" ] && printf '%s\n' "$entry" >> "$ext/Externals.txt"
+    done
+    : > "$ext/Database Drivers/Database Drivers.txt"
+    for entry in "MySQL,dbmysql.so" "ODBC,dbodbc.so" "PostgreSQL,dbpostgresql.so" "SQLite,dbsqlite.so"; do
+        [ -f "$ext/Database Drivers/${entry#*,}" ] && printf '%s\n' "$entry" >> "$ext/Database Drivers/Database Drivers.txt"
+    done
+}
+write_externals_lists "$RUNTIME_LNX/Externals"
+
 # --- Runtimes shared between build machines ---
 # ide/Runtime is synced between the Mac, Windows, ThinkPad and Pi with
 # Syncthing (it is not tracked in git).  Publish this machine's Linux runtime

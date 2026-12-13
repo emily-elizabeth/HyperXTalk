@@ -142,8 +142,10 @@ ide/Runtime/**
 !ide/Runtime/**/
 !ide/Runtime/**/w32-manifest-template*.xml
 !ide/Runtime/**/Sample Icons/*
-!ide/Runtime/**/Externals/Externals.txt
-!ide/Runtime/**/Database Drivers/Database Drivers.txt
+# The Windows lists are hand-maintained; the Mac and Linux ones are generated
+# by their packaging and shared via Syncthing like the rest of the runtime.
+!ide/Runtime/Windows/x86-64/Externals/Externals.txt
+!ide/Runtime/Windows/x86-64/Externals/Database Drivers/Database Drivers.txt
 
 # ICU 58 DLLs are a vendored third-party build input (they never change),
 # needed by the Windows toolchain and staged into the Windows runtime.
