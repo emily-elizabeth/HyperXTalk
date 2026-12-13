@@ -142,3 +142,9 @@ ide/Runtime/**
 !ide/Runtime/**/
 !ide/Runtime/**/w32-manifest-template*.xml
 !ide/Runtime/**/Sample Icons/*
+!ide/Runtime/**/Externals/Externals.txt
+!ide/Runtime/**/Database Drivers/Database Drivers.txt
+
+# ICU 58 DLLs are a vendored third-party build input (they never change),
+# needed by the Windows toolchain and staged into the Windows runtime.
+!prebuilt/unpacked/icu/x86_64-win32-v142_static_Release/bin/icu*58.dll

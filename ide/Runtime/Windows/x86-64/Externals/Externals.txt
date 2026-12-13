@@ -1,0 +1,4 @@
+Speech,revspeech.dll
+XML,revxml.dll
+Database,revdb.dll
+Zip,revzip.dll

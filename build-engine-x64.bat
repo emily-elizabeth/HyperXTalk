@@ -483,11 +483,12 @@ if errorlevel 1 ( echo lc-bootstrap-compile FAILED & exit /b 1 )
 :: sicudt.lib is an import lib for icudt58.dll, so lc-bootstrap-compile.exe
 :: requires icudt58.dll to be present in the same directory when it runs.
 :: On a fresh CI checkout there is no Release\ yet, so we source the DLLs
-:: from ide\Runtime\Windows\x86-64\ (always present) and fall back to
-:: Release\ for developer machines that already have a Release build.
+:: from the vendored copy in prebuilt\unpacked\icu\...\bin (tracked in git)
+:: and fall back to Release\ for developer machines that already have a
+:: Release build.
 echo Copying ICU DLLs to Debug output dir ...
 if not exist "%~dp0build-win-x86_64\hyperxtalk\Debug" mkdir "%~dp0build-win-x86_64\hyperxtalk\Debug"
-set "ICU_RT_DIR=%~dp0ide\Runtime\Windows\x86-64"
+set "ICU_RT_DIR=%~dp0prebuilt\unpacked\icu\x86_64-win32-v142_static_Release\bin"
 set "ICU_REL_DIR=%~dp0build-win-x86_64\hyperxtalk\Release"
 for %%F in (icudt58.dll icuin58.dll icutu58.dll icuuc58.dll) do (
     if exist "%ICU_REL_DIR%\%%F" (
@@ -495,7 +496,7 @@ for %%F in (icudt58.dll icuin58.dll icutu58.dll icuuc58.dll) do (
     ) else if exist "%ICU_RT_DIR%\%%F" (
         copy /Y "%ICU_RT_DIR%\%%F" "%~dp0build-win-x86_64\hyperxtalk\Debug\" >nul
     ) else (
-        echo WARNING: %%F not found in Release or ide\Runtime\Windows\x86-64
+        echo WARNING: %%F not found in Release or %ICU_RT_DIR%
     )
 )
 echo ICU DLLs copied.
