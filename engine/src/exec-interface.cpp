@@ -482,34 +482,35 @@ void MCInterfaceEvalClickStack(MCExecContext& ctxt, MCStringRef& r_string)
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void MCInterfaceEvalMouseH(MCExecContext& ctxt, integer_t& r_value)
+// Where the mouse is, in the default stack's coordinates. With no window
+// system (-ui) there is no mouse to ask: the only one is the one 'click at'
+// and 'drag' move, and a script run by them must find it where they put it.
+static MCPoint MCInterfaceMouseStackLoc(void)
 {
+	if (MCnoui)
+		return MCPointMake(MCmousex, MCmousey);
+
 	int16_t x, y;
 	MCscreen->querymouse(x, y);
-    
+
 	// IM-2013-10-10: [[ FullscreenMode ]] Update to use stack coord conversion methods
-	MCPoint t_mouseloc;
-	t_mouseloc = MCdefaultstackptr->globaltostackloc(MCPointMake(x, y));
-    r_value = t_mouseloc . x;
+	return MCdefaultstackptr->globaltostackloc(MCPointMake(x, y));
+}
+
+void MCInterfaceEvalMouseH(MCExecContext& ctxt, integer_t& r_value)
+{
+    r_value = MCInterfaceMouseStackLoc() . x;
 }
 
 void MCInterfaceEvalMouseV(MCExecContext& ctxt, integer_t& r_value)
 {
-	int16_t x, y;
-	MCscreen->querymouse(x, y);
-    
-	// IM-2013-10-10: [[ FullscreenMode ]] Update to use stack coord conversion methods
-	MCPoint t_mouseloc;
-	t_mouseloc = MCdefaultstackptr->globaltostackloc(MCPointMake(x, y));
-    r_value = t_mouseloc . y;
+    r_value = MCInterfaceMouseStackLoc() . y;
 }
 
 void MCInterfaceEvalMouseLoc(MCExecContext& ctxt, MCStringRef& r_string)
 {
-	int16_t x, y;
-	MCscreen->querymouse(x, y); 
     MCPoint t_mouse_loc;
-    t_mouse_loc = MCdefaultstackptr -> globaltostackloc(MCPointMake(x, y));
+    t_mouse_loc = MCInterfaceMouseStackLoc();
     if (MCStringFormat(r_string, "%d,%d", t_mouse_loc. x, t_mouse_loc . y))
         return;
     ctxt . Throw();
@@ -1068,6 +1069,14 @@ void MCInterfaceEvalKeysDown(MCExecContext& ctxt, MCStringRef& r_string)
 void MCInterfaceEvalMouse(MCExecContext& ctxt, integer_t p_which, MCNameRef& r_result)
 {
 	Boolean t_abort = false;
+	if (MCnoui)
+	{
+		// The only buttons are the ones 'click at' and 'drag' press.
+		uint2 t_button = p_which == 0 ? 1 : p_which;
+		r_result = MCInterfaceKeyConditionToName((MCbuttonstate & (0x1 << (t_button - 1))) != 0);
+		MCValueRetain(r_result);
+		return;
+	}
 	r_result = MCInterfaceKeyConditionToName(MCscreen->getmouse(p_which, t_abort) != 0);
 	MCValueRetain(r_result);
 	if (t_abort)
