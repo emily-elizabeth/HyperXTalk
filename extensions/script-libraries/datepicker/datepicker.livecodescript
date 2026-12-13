@@ -405,7 +405,16 @@ end loadNames
 
 # "dmy", "mdy" or "ymd": the order the system writes a short date in.
 private function dateOrder
-   local tSample, tNumber, tPosition, tYearAt, tMonthAt, tDayAt
+   local tSample, tNumber, tPosition, tYearAt, tMonthAt, tDayAt, tWeb, tError
+   # Served as a web app (hxtWeb), the order is the visitor's, which hxtWeb
+   # keeps in the webDateOrder of the visitor's copy of the stack. It is
+   # not remembered here: the next visitor's may differ.
+   try
+      put the webDateOrder of stackOf(the long id of me) into tWeb
+   catch tError
+      put empty into tWeb
+   end try
+   if tWeb is among the items of "dmy,mdy,ymd" then return tWeb
    if sOrder is not empty then return sOrder
    put "dmy" into sOrder
    try
@@ -623,9 +632,16 @@ private function rangeOf pControl
 end rangeOf
 
 private function firstDayOf pControl
-   local tDay
+   local tDay, tError
    put the cFirstDay of pControl into tDay
    if tDay is an integer then return tDay
+   # the visitor's, when served as a web app (see dateOrder)
+   try
+      put the webFirstWeekday of stackOf(pControl) into tDay
+   catch tError
+      put empty into tDay
+   end try
+   if tDay is among the items of "1,2,3,4,5,6,7" then return tDay
    if dateOrder() is "mdy" then return 1
    return 2
 end firstDayOf
