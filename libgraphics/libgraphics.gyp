@@ -72,6 +72,7 @@
 				'src/SkStippleMaskFilter.cpp',
 				'src/legacygradients.cpp',
 				'src/drawing.cpp',
+				'src/svgcontext.cpp',
 			],
 
 			'sources!':
@@ -157,7 +158,7 @@
 						{
 							'libraries':
 							[
-								'<!@(pkg-config --libs pangoft2 2>/dev/null)',
+								'<!@(pkg-config --libs pangoft2 freetype2 fontconfig 2>/dev/null)',
 							],
 						},
 					],

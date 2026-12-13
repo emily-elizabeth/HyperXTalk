@@ -1732,8 +1732,10 @@ void MCInterfaceExecPushCard(MCExecContext& ctxt, MCCard *p_target)
 
 void MCInterfaceExecClickCmd(MCExecContext& ctxt, uint2 p_button, MCPoint p_location, uint2 p_modifiers)
 {
+	// With no window system (-ui) no stack has a window, and the click goes
+	// straight to the stack's objects.
 	if (!MCdefaultstackptr->getopened()
-	        || !MCdefaultstackptr->haswindow())
+	        || (!MCnoui && !MCdefaultstackptr->haswindow()))
 	{
 		ctxt . LegacyThrow(EE_CLICK_STACKNOTOPEN);
 		return;
@@ -1767,7 +1769,11 @@ void MCInterfaceExecClickCmd(MCExecContext& ctxt, uint2 p_button, MCPoint p_loca
 	if (MCmousestackptr)
 		MCscreen->sync(MCmousestackptr->getw());
     
-	Boolean abort = MCscreen->wait(CLICK_INTERVAL, False, False);
+	// The pause is there for the press to be seen. With no window system
+	// nothing is, and a script serving many users cannot spare the time.
+	Boolean abort = False;
+	if (!MCnoui)
+		abort = MCscreen->wait(CLICK_INTERVAL, False, False);
     
 	MCscreen->setclickloc(MCdefaultstackptr, t_view_clickloc);
     
@@ -4198,8 +4204,25 @@ MCImageBitmap *MCInterfaceGetSnapshotOfObjectBitmap(MCExecContext &ctxt, MCObjec
 	return t_bitmap;
 }
 
+// What the object draws, as an SVG document.
+static bool MCInterfaceGetSnapshotOfObjectSvg(MCExecContext &ctxt, MCObject *p_target, MCRectangle *p_region, bool p_with_effects, MCPoint *p_at_size, MCDataRef& r_data)
+{
+	if (!p_target -> snapshot_svg(p_region, p_at_size, p_with_effects, r_data))
+	{
+		ctxt . LegacyThrow(EE_EXPORT_EMPTYRECT);
+		return false;
+	}
+	return true;
+}
+
 void MCInterfaceExecExportSnapshotOfObject(MCExecContext& ctxt, MCObject *p_target, MCRectangle *p_region, bool p_with_effects, MCPoint *p_at_size, int p_format, MCInterfaceImagePaletteSettings *p_palette, MCImageMetadata* p_metadata, MCDataRef &r_data)
 {
+	if (p_format == EX_SVG)
+	{
+		MCInterfaceGetSnapshotOfObjectSvg(ctxt, p_target, p_region, p_with_effects, p_at_size, r_data);
+		return;
+	}
+	
 	MCImageBitmap *t_bitmap;
 	t_bitmap = MCInterfaceGetSnapshotOfObjectBitmap(ctxt, p_target, p_region, p_with_effects, p_at_size);
     
@@ -4207,6 +4230,15 @@ void MCInterfaceExecExportSnapshotOfObject(MCExecContext& ctxt, MCObject *p_targ
 }
 void MCInterfaceExecExportSnapshotOfObjectToFile(MCExecContext& ctxt, MCObject *p_target, MCRectangle *p_region, bool p_with_effects, MCPoint *p_at_size, int p_format, MCInterfaceImagePaletteSettings *p_palette, MCImageMetadata* p_metadata, MCStringRef p_filename, MCStringRef p_mask_filename)
 {
+	if (p_format == EX_SVG)
+	{
+		MCAutoDataRef t_svg;
+		if (MCInterfaceGetSnapshotOfObjectSvg(ctxt, p_target, p_region, p_with_effects, p_at_size, &t_svg) &&
+		    !MCS_savebinaryfile(p_filename, *t_svg))
+			ctxt . LegacyThrow(EE_EXPORT_CANTWRITE);
+		return;
+	}
+	
 	MCImageBitmap *t_bitmap;
 	t_bitmap = MCInterfaceGetSnapshotOfObjectBitmap(ctxt, p_target, p_region, p_with_effects, p_at_size);
     

@@ -546,6 +546,7 @@ const static LT export_table[] =
 		{"rgba", TT_UNDEFINED, EX_RAW_RGBA},
         {"snapshot", TT_UNDEFINED, EX_SNAPSHOT},
         {"stack", TT_UNDEFINED, EX_STACK},
+        {"svg", TT_UNDEFINED, EX_SVG},
         {"ulaw", TT_UNDEFINED, EX_ULAW},
         {"vc", TT_UNDEFINED, EX_VIDEO_CLIP},
         {"videoclip", TT_UNDEFINED, EX_VIDEO_CLIP},
@@ -1539,6 +1540,7 @@ const LT factor_table[] =
         {"rect", TT_PROPERTY, P_RECTANGLE},
         {"rectangle", TT_PROPERTY, P_RECTANGLE},
         {"recursionlimit", TT_PROPERTY, P_RECURSION_LIMIT},
+        {"redrawcount", TT_PROPERTY, P_REDRAW_COUNT},
 #ifdef MODE_DEVELOPMENT
 		{"referringstack", TT_PROPERTY, P_REFERRING_STACK},
 #endif
