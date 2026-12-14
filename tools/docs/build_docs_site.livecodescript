@@ -13,13 +13,15 @@ Run it headless with the standalone engine:
 
 REPO  the source checkout
 BIN   a build output folder: its modules/lci decides which Builder modules
-      are documented, and its packaged_extensions are the extensions listed
+      are documented, and its packaged_extensions adds the extensions whose
+      docs only the build makes (the others are read from REPO/extensions)
 OUT   the folder to write the site into (created if missing)
 
 Exits with status 1 and a message on stderr if anything is missing.
 */
 
 local sRepo, sBin, sOut
+local sExtensionsA
 
 on startup
    send "docsSiteMain" to me in 0
@@ -124,12 +126,10 @@ private command buildAPI
    say "Builder:" && tCount && "entries"
    addDocs revDocsFormatLibraryDocArrayAsJSON(tLibA), tBuilder
 
-   -- The extensions the build packaged: a module is documented with
+   -- The extensions: a module is documented with
    -- Builder, a library or widget with Script (as in the IDE)
-   local tExtensionsA, tJSON
-   put packagedExtensions() into tExtensionsA
-   repeat for each element tExtA in tExtensionsA
-      if there is no file (tExtA["folder"] & "/api.lcdoc") then next repeat
+   local tJSON
+   repeat for each element tExtA in documentedExtensions()
       put revDocsParseDocFileToLibraryArray(tExtA["folder"] & "/api.lcdoc", \
             tExtA["title"], tExtA["author"]) into tLibA
       put revDocsFormatLibraryDocArrayAsJSON(tLibA) into tJSON
@@ -139,8 +139,6 @@ private command buildAPI
          addDocs tJSON, tScript
       end if
    end repeat
-   say "Extensions:" && the number of elements of tExtensionsA
-
    local tData
    put "var dictionary_data =" & return & "{" & return & tab & quote & "docs" & quote & ":[" & \
          revDocsCreateAPIJSON("Script", "script", "", tScript) & comma & \
@@ -159,42 +157,70 @@ private command addDocs pJSON, @xData
 end addDocs
 
 -- Returns a numbered array of name, title, author, type and folder, one
--- for each folder of BIN/packaged_extensions, sorted by name.
-private function packagedExtensions
-   local tRoot, tFolders, tExtensionsA, tCount
-   put sBin & "/packaged_extensions" into tRoot
-   if there is no folder tRoot then
-      say "No packaged_extensions in" && sBin & ": extensions left out"
-      return empty
-   end if
-   put folders(tRoot) into tFolders
-   filter tFolders without ".*"
-   sort tFolders
-   repeat for each line tFolder in tFolders
-      local tManifest, tValue
-      put revDocsUtf8FileContents(tRoot & slash & tFolder & "/manifest.xml") into tManifest
-      if tManifest is empty then next repeat
-      add 1 to tCount
-      put tRoot & slash & tFolder into tExtensionsA[tCount]["folder"]
-      repeat for each item tKey in "name,title,author,type"
-         put empty into tValue
-         get matchText(tManifest, "<" & tKey & ">([^<]*)</" & tKey & ">", tValue)
-         replace "&lt;" with "<" in tValue
-         replace "&gt;" with ">" in tValue
-         replace "&quot;" with quote in tValue
-         replace "&apos;" with "'" in tValue
-         replace "&amp;" with "&" in tValue
-         put tValue into tExtensionsA[tCount][tKey]
+-- for each documented extension.
+--
+-- An extension is taken from the source tree when its folder there has a
+-- manifest.xml and an api.lcdoc, whatever platform it is for: the site
+-- is built on Linux, whose build leaves out the Mac-only ones. One whose
+-- manifest and docs are only made by the build is taken from
+-- BIN/packaged_extensions.
+private function documentedExtensions
+   if sExtensionsA is not empty then return sExtensionsA
+
+   local tSeenA, tCount, tRoot, tFolders
+   repeat for each item tKind in "libraries,modules,script-libraries,widgets"
+      put sRepo & "/extensions/" & tKind into tRoot
+      put folders(tRoot) into tFolders
+      filter tFolders without ".*"
+      sort tFolders
+      repeat for each line tFolder in tFolders
+         addExtension tRoot & slash & tFolder, tSeenA, tCount
       end repeat
-      if tExtensionsA[tCount]["name"] is empty then
-         put tFolder into tExtensionsA[tCount]["name"]
-      end if
-      if tExtensionsA[tCount]["title"] is empty then
-         put tExtensionsA[tCount]["name"] into tExtensionsA[tCount]["title"]
-      end if
    end repeat
-   return tExtensionsA
-end packagedExtensions
+   say "Extensions in the source tree:" && tCount
+
+   put sBin & "/packaged_extensions" into tRoot
+   if there is a folder tRoot then
+      put folders(tRoot) into tFolders
+      filter tFolders without ".*"
+      sort tFolders
+      repeat for each line tFolder in tFolders
+         addExtension tRoot & slash & tFolder, tSeenA, tCount
+      end repeat
+   else
+      say "No packaged_extensions in" && sBin
+   end if
+   say "Extensions in all:" && tCount
+   return sExtensionsA
+end documentedExtensions
+
+-- Adds the extension in a folder to sExtensionsA, unless the folder has
+-- no manifest.xml or api.lcdoc, or one of that name is already listed.
+private command addExtension pFolder, @xSeenA, @xCount
+   if there is no file (pFolder & "/api.lcdoc") then exit addExtension
+   local tManifest, tValue, tExtA
+   put revDocsUtf8FileContents(pFolder & "/manifest.xml") into tManifest
+   if tManifest is empty then exit addExtension
+   put pFolder into tExtA["folder"]
+   repeat for each item tKey in "name,title,author,type"
+      put empty into tValue
+      get matchText(tManifest, "<" & tKey & ">([^<]*)</" & tKey & ">", tValue)
+      replace "&lt;" with "<" in tValue
+      replace "&gt;" with ">" in tValue
+      replace "&quot;" with quote in tValue
+      replace "&apos;" with "'" in tValue
+      replace "&amp;" with "&" in tValue
+      put tValue into tExtA[tKey]
+   end repeat
+   if tExtA["name"] is empty then exit addExtension
+   if xSeenA[tExtA["name"]] then exit addExtension
+   put true into xSeenA[tExtA["name"]]
+   if tExtA["title"] is empty then
+      put tExtA["name"] into tExtA["title"]
+   end if
+   add 1 to xCount
+   put tExtA into sExtensionsA[xCount]
+end addExtension
 
 ----------------------------------------------------------------
 -- Guides
@@ -224,7 +250,7 @@ private command buildGuides
    copyFolder tRepoGuides & "/images", sOut & "/guides/repo/images"
 
    local tGuideFile, tExtGuideA
-   repeat for each element tExtA in packagedExtensions()
+   repeat for each element tExtA in documentedExtensions()
       put tExtA["folder"] & "/guide.md" into tGuideFile
       if there is no file tGuideFile then
          put tExtA["folder"] & "/docs/guide/guide.md" into tGuideFile
