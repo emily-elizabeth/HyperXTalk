@@ -256,7 +256,7 @@ jobs:
             ca-certificates git curl wget zip unzip xz-utils file \
             build-essential automake autoconf libtool cmake nasm \
             meson ninja-build gawk flex bison python3 python3-pil pkg-config \
-            dpkg-dev imagemagick \
+            dpkg-dev imagemagick rsync \
             libssl-dev libcurl4-openssl-dev libidn2-dev libbrotli-dev zlib1g-dev \
             libx11-dev libxext-dev libxrender-dev libxft-dev libxinerama-dev \
             libxrandr-dev libxcb1-dev libxv-dev libxcursor-dev libdbus-1-dev \
