@@ -1,0 +1,70 @@
+Name: redrawCount
+
+Type: property
+
+Syntax: get the redrawCount of <widget>
+
+Summary:
+Reports how many times a <widget> has asked to be drawn again.
+
+Associations: widget
+
+Introduced: 0.9.16
+
+OS: mac, windows, linux
+
+Platforms: desktop, server
+
+Example:
+put the redrawCount of widget "Clock" into tCount
+
+Example:
+-- export a widget again only when it no longer looks as it did
+local sCount, sPicture
+
+command updatePicture
+   if the redrawCount of widget "Graph" is not sCount then
+      put the redrawCount of widget "Graph" into sCount
+      export snapshot from widget "Graph" to sPicture as SVG
+   end if
+end updatePicture
+
+Value (integer):
+The number of times the <widget> has asked for some or all of itself to
+be drawn again since it was created or its stack was loaded. It starts
+at 0. The property is read-only: setting it changes nothing.
+
+Description:
+Use the <redrawCount> property to find out whether a <widget> looks
+different from the last time you looked at it.
+
+A widget asks to be drawn again whenever something changes what it
+shows: one of its properties is set, it is clicked, or a timer of its
+own runs, as in a clock. On a screen the engine then draws it. Each such
+request adds 1 to the <redrawCount>, whether or not anything is drawn.
+
+This matters most where nothing is drawn: in an engine started with the
+-ui option there is no screen, so a script that passes on pictures of a
+widget, made with the <export snapshot> command, has no other way to
+know that a picture is out of date. Compare the <redrawCount> with the
+value it had when the picture was made, and export the widget again only
+if it has changed.
+
+The count says that the widget asked to be redrawn, not that it looks
+different: a widget may ask and then draw exactly what it drew before.
+
+Moving or resizing a widget by script does not add to the count,
+because there it is the engine, not the widget, that decides to draw
+again. A script that changes a widget's <rectangle> has to export it
+again itself.
+
+The count is not saved with the stack. Only widgets have the property:
+asking for the <redrawCount> of any other object is an execution error.
+
+Changes:
+The redrawCount property was added in version 0.9.16.
+
+References: export snapshot (command), kind (property),
+rectangle (property), widget (object)
+
+Tags: ui
