@@ -411,8 +411,10 @@ a first test. [sslip.io](https://sslip.io) removes that step: it is a free
 public DNS service that turns any name containing an IP address into that
 address. There is nothing to register and nothing to set up.
 
-- `myapp.203-0-113-5.sslip.io` resolves to `203.0.113.5`. Write the
-  server's own IP address with dashes in place of the dots.
+- `myapp.203-0-113-5.sslip.io` resolves to `203.0.113.5`. Put the
+  server's own IP address in the name, with dashes or with dots:
+  `myapp.203.0.113.5.sslip.io` works as well. Dashes are the safer habit,
+  because a form that checks the name may refuse the dotted one.
 - Give such a name as the web address and deploy. Caddy obtains a real
   certificate for it, so the app is on HTTPS within a minute.
 - Any word in front works, so one server holds as many test apps as you
