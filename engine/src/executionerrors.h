@@ -971,6 +971,7 @@ EE_SPLITTEXT_BADSOURCE, // "splitText: error in source expression"
 EE_SPLITTEXT_BADPATTERN, // "splitText: error in pattern expression"
 EE_SPLITTEXT_MATCHLIMIT, // "splitText: pattern needs too many steps to match"
 EE_SPLITTEXT_FAILED, // "splitText: error matching pattern"
+EE_EXPORT_SVGNOTOBJECT, // "export: only a snapshot of a card or control can be exported as SVG"
 };
 
 extern const char *MCexecutionerrors;

@@ -695,6 +695,7 @@ void MCWidgetBase::RedrawRect(MCGRectangle *p_area)
     
     if (IsRoot())
     {
+        GetHost() -> NoteRedraw();
         GetHost() -> layer_redrawrect(MCGRectangleGetIntegerExterior(t_area));
         return;
     }

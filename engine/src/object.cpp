@@ -3102,13 +3102,15 @@ void MCObject::alloccolors()
 	}
 }
 
-MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_size, MCGFloat p_scale_factor, bool p_with_effects)
+// The part of the object a snapshot shows, and the effects to draw it with.
+// False if there is nothing to show.
+bool MCObject::snapshot_bounds(const MCRectangle *p_clip, bool p_with_effects, MCRectangle& r_rect, MCBitmapEffectsRef& r_effects)
 {
 	Chunk_term t_type;
 	t_type = gettype();
 
 	if (t_type == CT_STACK)
-		return NULL;
+		return false;
 
 	MCBitmapEffectsRef t_effects;
 	t_effects = nil;
@@ -3133,32 +3135,19 @@ MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_si
 
 	// MW-2006-02-27: If the resulting image would be of zero width or height we shouldn't do anything
 	if (r . width == 0 || r . height == 0)
-		return NULL;
+		return false;
 
-	uint32_t t_context_width = r.width;
-	uint32_t t_context_height = r.height;
-	if (p_size != nil)
-	{
-		t_context_width = p_size->x;
-		t_context_height = p_size->y;
-	}
+	r_rect = r;
+	r_effects = t_effects;
+	return true;
+}
 
-	MCImageBitmap *t_bitmap = nil;
-	/* UNCHECKED */ MCImageBitmapCreate(ceil(t_context_width * p_scale_factor), ceil(t_context_height * p_scale_factor), t_bitmap);
-	MCImageBitmapClear(t_bitmap);
+// Draws the object for a snapshot into a context already set up to show r.
+void MCObject::snapshot_render(MCGContextRef t_gcontext, const MCRectangle& r, MCBitmapEffectsRef t_effects)
+{
+	Chunk_term t_type;
+	t_type = gettype();
 
-	MCGContextRef t_gcontext = nil;
-	/* UNCHECKED */ MCGContextCreateWithPixels(t_bitmap->width, t_bitmap->height, t_bitmap->stride, t_bitmap->data, true, t_gcontext);
-
-	// IM-2013-07-24: [[ ResIndependence ]] take snapshot at specified scale, rather than device scale
-	MCGContextScaleCTM(t_gcontext, p_scale_factor, p_scale_factor);
-	
-	MCGAffineTransform t_transform = MCGAffineTransformMakeTranslation(-r.x, -r.y);
-	if (p_size != nil)
-		t_transform = MCGAffineTransformPreScale(t_transform, p_size->x / (float)r.width, p_size->y / (float)r.height);
-
-	MCGContextConcatCTM(t_gcontext, t_transform);
-	
 	// MW-2014-01-07: [[ bug 11632 ]] Use the offscreen variant of the context so its
 	//   type field is appropriate for use by the player.
 	MCContext *t_context = new (nothrow) MCOffscreenGraphicsContext(t_gcontext);
@@ -3230,8 +3219,83 @@ MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_si
 		}
 	}
 	delete t_context;
+}
+
+MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_size, MCGFloat p_scale_factor, bool p_with_effects)
+{
+	MCRectangle r;
+	MCBitmapEffectsRef t_effects;
+	if (!snapshot_bounds(p_clip, p_with_effects, r, t_effects))
+		return NULL;
+
+	uint32_t t_context_width = r.width;
+	uint32_t t_context_height = r.height;
+	if (p_size != nil)
+	{
+		t_context_width = p_size->x;
+		t_context_height = p_size->y;
+	}
+
+	MCImageBitmap *t_bitmap = nil;
+	/* UNCHECKED */ MCImageBitmapCreate(ceil(t_context_width * p_scale_factor), ceil(t_context_height * p_scale_factor), t_bitmap);
+	MCImageBitmapClear(t_bitmap);
+
+	MCGContextRef t_gcontext = nil;
+	/* UNCHECKED */ MCGContextCreateWithPixels(t_bitmap->width, t_bitmap->height, t_bitmap->stride, t_bitmap->data, true, t_gcontext);
+
+	// IM-2013-07-24: [[ ResIndependence ]] take snapshot at specified scale, rather than device scale
+	MCGContextScaleCTM(t_gcontext, p_scale_factor, p_scale_factor);
+	
+	MCGAffineTransform t_transform = MCGAffineTransformMakeTranslation(-r.x, -r.y);
+	if (p_size != nil)
+		t_transform = MCGAffineTransformPreScale(t_transform, p_size->x / (float)r.width, p_size->y / (float)r.height);
+
+	MCGContextConcatCTM(t_gcontext, t_transform);
+	
+	snapshot_render(t_gcontext, r, t_effects);
 	MCGContextRelease(t_gcontext);
 	return t_bitmap;
+}
+
+bool MCObject::snapshot_svg(const MCRectangle *p_clip, const MCPoint *p_size, bool p_with_effects, MCDataRef& r_svg)
+{
+	MCRectangle r;
+	MCBitmapEffectsRef t_effects;
+	if (!snapshot_bounds(p_clip, p_with_effects, r, t_effects))
+		return false;
+
+	uint32_t t_width = r.width;
+	uint32_t t_height = r.height;
+	if (p_size != nil)
+	{
+		t_width = p_size->x;
+		t_height = p_size->y;
+	}
+
+	// Shapes and text are kept as they are. What has to be a picture (an
+	// effect, a pattern) is drawn at twice the size, to stay sharp on a
+	// dense screen.
+	MCGContextRef t_gcontext = nil;
+	if (!MCGContextCreateSvg(t_width, t_height, 2.0, t_gcontext))
+		return false;
+
+	MCGAffineTransform t_transform = MCGAffineTransformMakeTranslation(-r.x, -r.y);
+	if (p_size != nil)
+		t_transform = MCGAffineTransformPreScale(t_transform, p_size->x / (float)r.width, p_size->y / (float)r.height);
+	MCGContextConcatCTM(t_gcontext, t_transform);
+
+	snapshot_render(t_gcontext, r, t_effects);
+
+	void *t_bytes = nil;
+	size_t t_size = 0;
+	bool t_success = MCGContextCopySvg(t_gcontext, t_bytes, t_size);
+	MCGContextRelease(t_gcontext);
+	if (t_success)
+	{
+		t_success = MCDataCreateWithBytes((const byte_t *)t_bytes, t_size, r_svg);
+		free(t_bytes);
+	}
+	return t_success;
 }
 
 bool MCObject::isselectable(bool p_only_object) const

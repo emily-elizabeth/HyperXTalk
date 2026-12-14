@@ -205,6 +205,12 @@ public:
     virtual void SetDisabled(MCExecContext& ctxt, uint32_t part, bool flag);
     
     void GetKind(MCExecContext& ctxt, MCNameRef& r_kind);
+    void GetRedrawCount(MCExecContext& ctxt, uinteger_t& r_count);
+    
+    // Called whenever the widget asks for some or all of itself to be drawn
+    // again. Where nothing is drawn to a screen (a -ui engine) a script can
+    // tell from the redrawCount that the widget no longer looks as it did.
+    void NoteRedraw(void) { m_redraw_count++; }
     void GetState(MCExecContext& ctxt, MCArrayRef& r_state);
     
     // Bind a widget to a kind and rep.
@@ -226,6 +232,7 @@ protected:
 private:
     // The kind of the widget.
     MCNameRef m_kind;
+    uint32_t m_redraw_count = 0;
     
     // The rep of the widget - this is non-nil if the widget kind is unresolved
     // after loading.

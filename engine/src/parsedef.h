@@ -242,6 +242,7 @@ enum Export_format {
 	EX_BMP,
     EX_OBJECT,
 	EX_WEBP,
+	EX_SVG,
 };
 
 enum Factor_rank {
@@ -1796,6 +1797,8 @@ enum Properties {
     P_LOCALIZED_DESCRIPTION,
     P_LOCALIZED_PRICE,
     P_KIND,
+    // How many times a widget has asked to be drawn again
+    P_REDRAW_COUNT,
 
     // MW-2014-12-10: [[ Extensions ]] 'loadedExtensions' global property
     P_LOADED_EXTENSIONS,
