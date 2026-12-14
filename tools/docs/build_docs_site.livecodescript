@@ -257,6 +257,7 @@ private command addSourceExtension pSource, @xSeenA, @xCount
    if tExtA["name"] is empty or xSeenA[tExtA["name"]] then return false
 
    put toLower(docField(tExtA["api"], "Type")) into tExtA["type"]
+   set the itemDelimiter to comma
    repeat for each item tKey in "title,author"
       put docField(tExtA["api"], tKey) into tExtA[tKey]
       if tExtA[tKey] is empty then
