@@ -515,7 +515,12 @@ package-mac-bin:
 	@# ----------------------------------------------------------------
 	@# Runtime: copy ide/Runtime to Tools/Runtime
 	@# ----------------------------------------------------------------
-	@[ -d "ide/Runtime" ] && cp -R "ide/Runtime/." "$(MACBIN_TOOLS)/Runtime/" || true
+	@# (ide/Runtime is shared between build machines with Syncthing; skip
+	@# its housekeeping files so they don't end up inside the signed bundle.)
+	@[ -d "ide/Runtime" ] && rsync -a \
+	    --exclude '.stfolder' --exclude '.stignore' --exclude '.DS_Store' \
+	    --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '*.sync-conflict-*' \
+	    "ide/Runtime/" "$(MACBIN_TOOLS)/Runtime/" || true
 	@# ----------------------------------------------------------------
 	@# Toolset libraries: IDE support scripts from ide-support/
 	@# ----------------------------------------------------------------
@@ -607,6 +612,12 @@ package-mac-bin:
 	@[ -f "$(MACBIN_BIN)/revsecurity.dylib" ] && \
 	    cp "$(MACBIN_BIN)/revsecurity.dylib" \
 	      "$(MACBIN_RT_ARM64)/Support/" || true
+	@# Publish the signed Mac runtime to ide/Runtime (shared via Syncthing)
+	@# so the Linux and Windows IDEs can cross-build Mac standalones.
+	@mkdir -p "ide/Runtime/Mac OS X/arm64"
+	@rsync -a --delete --exclude '.DS_Store' \
+	    "$(MACBIN_RT_ARM64)/" "ide/Runtime/Mac OS X/arm64/"
+	@echo "Published Runtime/Mac OS X/arm64 to ide/Runtime"
 	@# ----------------------------------------------------------------
 	@# Toolchain: compiler, runner, LCB modules
 	@# ----------------------------------------------------------------

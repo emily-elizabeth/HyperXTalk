@@ -63,6 +63,7 @@ local sErrors
 #   Called by the parent when something has changed that might have affected the gutter.
 #   Causes the gutter to update itself.
 local sLastScriptLines = 0, sLastId
+local sFoldCheckRequest  -- pending deferred checkFolding (see update)
 command update pOffset, pSelectedLine, pOldNumber, pNewNumber, pTextChanged, pUpdateCompilationErrors, pForceBreakpointRedraw
    local tContext, tUpdateRequired
    
@@ -94,15 +95,48 @@ command update pOffset, pSelectedLine, pOldNumber, pNewNumber, pTextChanged, pUp
       updateCompilationErrors, tContext
    end if
    
-   local tScriptLines, tID
+   local tScriptLines, tID, tDelta, tCRs
    if (sePrefGet("Editor,folding")) then
       put the number of lines of field "script" of the owner of me into tScriptLines
       put the short id of field "Script" of the owner of me into tID
-      if tScriptLines <> sLastScriptLines or tID <> sLastID then
+      if tID <> sLastID then
+         -- A different script (new editor or tab): fold markers are needed
+         -- now, so scan immediately and drop any scan pending for the old one.
+         if sFoldCheckRequest is not empty then
+            cancel sFoldCheckRequest
+            put empty into sFoldCheckRequest
+         end if
          send "checkFolding" to field "Script" of the owner of me
-         put tScriptLines into sLastScriptLines
-         put tID into sLastId
+      else if tScriptLines <> sLastScriptLines then
+         -- Lines added or removed while editing.  The folding scan reads the
+         -- whole script (~0.4 s on a 15k-line script), so running it on every
+         -- Return made typing lag.  Instead, shift the existing markers at
+         -- the edit so the ones below stay aligned with their lines, and
+         -- rescan once typing pauses.  The shift is approximate (it can't
+         -- know whether the edited line itself became foldable); the
+         -- deferred rescan corrects that 300 ms later.
+         put tScriptLines - sLastScriptLines into tDelta
+         if pSelectedLine is an integer and pSelectedLine > 0 \
+               and pSelectedLine <= the number of lines of field "Folding" of me then
+            if tDelta > 0 then
+               put empty into tCRs
+               repeat tDelta times
+                  put cr after tCRs
+               end repeat
+               put tCRs after line pSelectedLine of field "Folding" of me
+            else
+               delete line (pSelectedLine + 1) to (pSelectedLine - tDelta) of field "Folding" of me
+            end if
+         end if
+         
+         if sFoldCheckRequest is not empty then
+            cancel sFoldCheckRequest
+         end if
+         send "checkFolding" to field "Script" of the owner of me in 300 milliseconds
+         put the result into sFoldCheckRequest
       end if
+      put tScriptLines into sLastScriptLines
+      put tID into sLastId
    end if
    
    unlock screen

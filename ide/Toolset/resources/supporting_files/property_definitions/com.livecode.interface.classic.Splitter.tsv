@@ -1,7 +1,7 @@
 Property : optional getter : optional setter	Label	Section	Editor	User Visible	Read Only	Group	Default	Options	Subsection	min	max	step
 type	splitter											
 title	Splitter											
-svgicon	M0 0H40V80H0Z M6 6V74H34V6Z M47 0H53V80H47Z M60 0H100V80H60Z M66 6V74H94V6Z											
+svgicon	M47 0H53V80H47Z M6 40L27 16V31H40V49H27V64Z M94 40L73 16V31H60V49H73V64Z											
 												
 -----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----
 name							Splitter					
