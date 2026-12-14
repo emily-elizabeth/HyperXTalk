@@ -376,8 +376,13 @@ private command writePage pWhich
    writeText sOut & slash & pWhich & ".html", tTemplate
 end writePage
 
+-- The Dictionary page cancels every click that lands in the rectangle of
+-- its list of entries, which is as tall as the list is long and so covers
+-- this link too: the link goes to its page itself.
 private function siteLink pPage, pLabel
-   return "<a href=" & quote & pPage & quote && "style=" & quote & \
+   return "<a href=" & quote & pPage & quote && \
+         "onclick=" & quote & "window.location.href=this.href;return false;" & quote && \
+         "style=" & quote & \
          "position:fixed;right:14px;bottom:12px;z-index:2000;padding:6px 14px;" & \
          "border-radius:16px;background:#337ab7;color:#fff;font:13px sans-serif;" & \
          "text-decoration:none;box-shadow:0 1px 4px rgba(0,0,0,.4)" & quote & ">" & \
