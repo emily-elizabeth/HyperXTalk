@@ -1262,219 +1262,90 @@ end seFriendlyShortcut
 #   A list, one per line, of the matching handler definitions
 #   for pText. Empty if none could be found.
 #   Note that for now, only handler definitions are returned.
+
 function seMatchingDefinitions pText, pObject, pHandler
-   # Handler name lookups must be case-insensitive: LiveCode handler names are
-   # case-insensitive, so a call-site spelling like "myhandler" must match a
-   # definition stored as "myHandler". Also ensures `is` comparisons for object
-   # long IDs are caseless. Save/restore so we don't affect the caller.
-   local tSavedCaseSensitive
-   put the caseSensitive into tSavedCaseSensitive
-   set the caseSensitive to false
-
+   # It is possible in Revolution to have variables and handlers with the same names, so we simply
+   # search both variable names and handler names for pText, and return the whole list, the user can
+   # then disambiguate from this.
+   --   local tVariables
+   --   if pHandler is not empty then
+   --      put the effective revAvailableVariables[pHandler] of pObject into tVariables
+   --   else
+   --      put the effective revAvailableVariables of pObject into tVariables
+   --   end if
+   
+   # Only use 'effective' on actual object. We only want handlers available in actual 
+   # scripts of front, library and back scripts.
+   
+   local tHandlers
+   repeat for each line theObject in the frontscripts
+      if the long id of theObject is the long id of pObject then next repeat
+      put the revAvailableHandlers of theObject into line (the number of lines of tHandlers + 1) of tHandlers
+   end repeat
+   
+   put the effective revAvailableHandlers of pObject into line (the number of lines of tHandlers + 1) of tHandlers
+   
+   repeat for each line theObject in the stacksInUse
+      if the long id of stack theObject is the long id of pObject then next repeat
+      put the revAvailableHandlers of stack theObject into line (the number of lines of tHandlers + 1) of tHandlers
+   end repeat
+   
+   repeat for each line theObject in the backscripts
+      if the long id of theObject is the long id of pObject then next repeat
+      put the revAvailableHandlers of theObject into line (the number of lines of tHandlers + 1) of tHandlers
+   end repeat
+   
    local tMatches
-   local tTopErr
-   try
-
-   # --- Pass 1: pObject's own script (includes private handlers) ---
-   # `the revScriptDescription of pObject` defaults to p_include_all = true,
-   # so private handlers are included. This is the common case: the user
-   # right-clicked on a definition or a call-site in the object being edited.
-   local tOwnDesc
-   local tOwnDescError
-   try
-      put the revScriptDescription of pObject into tOwnDesc
-   catch tOwnDescError
-      put empty into tOwnDesc
-   end try
-   if tOwnDesc is an array and tOwnDesc["handlers"][pText] is an array then
-      local tType
-      if tOwnDesc["handlers"][pText]["is_private"] then
-         put "private" && tOwnDesc["handlers"][pText]["type"] into tType
-      else
-         put tOwnDesc["handlers"][pText]["type"] into tType
+   
+   set the wholeMatches to true
+   
+   # Next search the handlers. We return all applicable handlers, even if they have the same name, and let the user disambiguate.
+   local tObject, tResult
+   repeat for each line tHandler in tHandlers
+      if word 5 to -1 of tHandler is not empty then
+         put word 5 to -1 of tHandler into tObject
       end if
-      put "handler", \
-            tType, \
-            pText, \
-            tOwnDesc["handlers"][pText]["start_line"], \
-            the long id of pObject & return after tMatches
-   else
-      -- revScriptDescription failed (engine bug: getglobalnames_as_properlist etc.
-      -- return false for some compiled handler, making the whole description nil).
-      -- Fall back to scanning the raw script text for a handler declaration line.
-      -- Locals declared before the loop to avoid re-declaration errors.
-      local tLineNum, tLine, tW1, tW2, tW3
-      put 0 into tLineNum
-      repeat for each line tLine in (the script of pObject)
-         add 1 to tLineNum
-         put word 1 of tLine into tW1
-         put word 2 of tLine into tW2
-         put word 3 of tLine into tW3
-         if tW1 is among the items of "on,function,command,getprop,setprop,before,after" then
-            if tW2 is pText then
-               put "handler", tW1, pText, tLineNum, the long id of pObject & return after tMatches
-               exit repeat
-            end if
-         else if tW1 is "private" then
-            if tW2 is among the items of "on,function,command" then
-               if tW3 is pText then
-                  put "handler", "private" && tW2, pText, tLineNum, \
-                        the long id of pObject & return after tMatches
-                  exit repeat
-               end if
-            end if
+      
+      if word 2 of tHandler is not pText then
+         next repeat
+      end if
+      
+      # If gREVDevelopment is not true, filter out IDE handlers
+      global gREVDevelopment
+      if not gREVDevelopment then
+         if revOkTarget(tObject) then
+            next repeat
          end if
-      end repeat
-   end if
-
-   # --- Pass 2: rest of the effective message path ---
-   # Only public handlers are reachable from pObject's script, so skip private
-   # handlers from other objects in the path. When pObject is itself a behavior
-   # (tUses[1] exists) use its first user as the anchor for the effective path;
-   # otherwise anchor on pObject itself.
-   local tObject
-   local tUses
-   local tBehaviorUsesErr
-   try
-      put the revBehaviorUses of pObject into tUses
-   catch tBehaviorUsesErr
-      put empty into tUses
-   end try
-   if exists(tUses[1]) then
-      put tUses[1] into tObject
-   else
-      put pObject into tObject
-   end if
-
-   local tPObjectLongId
-   put the long id of pObject into tPObjectLongId
-
-   -- The effective revScriptDescription approach fails when the anchor object
-   -- (processed with p_include_all=true) has the engine bug. Multiple objects
-   -- in this stack appear to be affected, so instead walk the owner chain
-   -- manually, checking each object with revScriptDescription and falling back
-   -- to script-text scanning when that also fails.
-
-   -- First try the effective description of tObject (works when tObject != pObject,
-   -- e.g. when pObject is a behavior script used by another object).
-   local tDescription
-   try
-      put the effective revScriptDescription of tObject into tDescription
-   catch tEffDescErr
-      put empty into tDescription
-   end try
-
-   if tDescription is an array then
-      -- Effective description succeeded; search it for the handler.
-      local tEntryObject, tHandlers, tType2
-      repeat with tIndex = 1 to the number of elements of tDescription
-         put tDescription[tIndex]["object"] into tEntryObject
-
-         if tEntryObject is tPObjectLongId then
-            next repeat   -- already covered in pass 1
-         end if
-
-         put tDescription[tIndex]["description"]["handlers"] into tHandlers
-
-         if tHandlers[pText] is an array then
-            if tHandlers[pText]["is_private"] then
-               next repeat
-            end if
-
-            put tHandlers[pText]["type"] into tType2
-            put "handler", \
-                  tType2, \
-                  pText, \
-                  tHandlers[pText]["start_line"], \
-                  tEntryObject & return after tMatches
-         end if
-      end repeat
-   else
-      -- Effective description failed. Walk the ancestor chain by parsing
-      -- pObject's long id, which yields fully-qualified references at every
-      -- level (e.g. "group id N of card id M of stack id K", then
-      -- "card id M of stack id K", then "stack id K"). This avoids the
-      -- short-form owner references that `the owner of X` returns and that
-      -- the engine cannot resolve as standalone object identifiers.
-      local tCurrentObject, tCurrentDesc, tDescErr2
-      local tType3, tAncLine, tAncLineText, tAW1, tAW2
-      local tCurrentScript, tScriptErr
-      local tAncestorChain, tRemaining, tOfPos
-
-      -- Build the chain: strip the first "type id N of " prefix repeatedly.
-      put empty into tAncestorChain
-      put the long id of pObject into tRemaining
-      put offset(" of ", tRemaining) into tOfPos
-      repeat while tOfPos > 0
-         put char (tOfPos + 4) to -1 of tRemaining into tRemaining
-         put tRemaining & return after tAncestorChain
-         put offset(" of ", tRemaining) into tOfPos
-      end repeat
-      delete the last char of tAncestorChain
-
-      repeat for each line tCurrentObject in tAncestorChain
-         put empty into tCurrentDesc
-         try
-            put the revScriptDescription of tCurrentObject into tCurrentDesc
-         catch tDescErr2
-            put empty into tCurrentDesc
-         end try
-
-         if tCurrentDesc is an array then
-            if tCurrentDesc["handlers"][pText] is an array then
-               if not tCurrentDesc["handlers"][pText]["is_private"] then
-                  put tCurrentDesc["handlers"][pText]["type"] into tType3
-                  put "handler", \
-                        tType3, \
-                        pText, \
-                        tCurrentDesc["handlers"][pText]["start_line"], \
-                        tCurrentObject & return after tMatches
-                  exit repeat
-               end if
-            end if
-         else
-            -- revScriptDescription also failed for this ancestor; scan its script text.
-            put empty into tCurrentScript
-            try
-               put the script of tCurrentObject into tCurrentScript
-            catch tScriptErr
-               put empty into tCurrentScript
-            end try
-            put 0 into tAncLine
-            repeat for each line tAncLineText in tCurrentScript
-               add 1 to tAncLine
-               put word 1 of tAncLineText into tAW1
-               put word 2 of tAncLineText into tAW2
-               if tAW1 is among the items of \
-                     "on,function,command,getprop,setprop,before,after" then
-                  if tAW2 is pText then
-                     put "handler", tAW1, pText, tAncLine, \
-                           tCurrentObject & return after tMatches
-                     exit repeat
-                  end if
-               end if
-            end repeat
-         end if
-
-         if tMatches is not empty then
-            exit repeat
-         end if
-      end repeat
-   end if
-
-   catch tTopErr
-      put empty into tMatches
-   end try
-
-   set the caseSensitive to tSavedCaseSensitive
-
+      end if
+      
+      put "handler," into tResult
+      
+      local tIsPrivate?, tType
+      if char 1 of word 1 of tHandler is "P" then
+         put true into tIsPrivate?
+         put char 2 of word 1 of tHandler into tType
+      else
+         put false into tIsPrivate?
+         put char 1 of word 1 of tHandler into tType
+      end if
+      
+      put seFriendlyHandlerType(tType, tIsPrivate?) & comma after tResult
+      put word 2 of tHandler & comma after tResult
+      put word 3 of tHandler & comma after tResult
+      put tObject after tResult
+      
+      if tResult is not among the lines of tMatches then
+         put tResult & cr after tMatches
+      end if
+   end repeat
+   
    delete the last char of tMatches
    return tMatches
 end seMatchingDefinitions
 
-function seFriendlyHandlerType pType, pIsPrivate
+function seFriendlyHandlerType pType, pIsPrivate?
    local tType
-   if pIsPrivate then
+   if pIsPrivate? then
       put "private " into tType
    end if
    
