@@ -121,6 +121,7 @@ constant kMinSerial = -719162
 constant kMaxSerial = 2932896
 
 local sNames
+local sNamesFor   -- the webDateNames that sNames was loaded for (see loadNames)
 local sHovering   -- a hover is being painted (see setHover)
 local sOrder
 local sLastMove
@@ -374,15 +375,35 @@ private function shiftMonths pSerial, pCount
 end shiftMonths
 
 private command loadNames
-   local tList
-   if sNames is an array then exit loadNames
+   local tList, tWeb, tError
+   # Served as a web app (hxtWeb), the names are in the visitor's language,
+   # which hxtWeb keeps in the webDateNames of the visitor's copy of the
+   # stack: four lines (months, short months, weekdays from Sunday, short
+   # weekdays), the names of each separated by tabs. The names here are
+   # then loaded again whenever the one asking is another visitor.
    try
-      put the long system monthNames into sNames["months"]
-      put the abbreviated system monthNames into sNames["mon"]
-      put the long system weekdayNames into sNames["weekdays"]
-      put the abbreviated system weekdayNames into sNames["wd"]
+      put the webDateNames of stackOf(the long id of me) into tWeb
    catch tError
+      put empty into tWeb
    end try
+   if sNames is an array and tWeb is sNamesFor then exit loadNames
+   put empty into sNames
+   put tWeb into sNamesFor
+   if the number of lines of tWeb is 4 then
+      replace tab with return in tWeb
+      put line 1 to 12 of tWeb into sNames["months"]
+      put line 13 to 24 of tWeb into sNames["mon"]
+      put line 25 to 31 of tWeb into sNames["weekdays"]
+      put line 32 to 38 of tWeb into sNames["wd"]
+   else
+      try
+         put the long system monthNames into sNames["months"]
+         put the abbreviated system monthNames into sNames["mon"]
+         put the long system weekdayNames into sNames["weekdays"]
+         put the abbreviated system weekdayNames into sNames["wd"]
+      catch tError
+      end try
+   end if
    put the long english monthNames into sNames["enMonths"]
    put the long english weekdayNames into sNames["enWeekdays"]
    if the number of lines of sNames["months"] is not 12 or line 1 of sNames["months"] is empty then
@@ -938,6 +959,7 @@ private command styleBig pIndex, pContext
    put item 2 of tRange into tTo
    put pContext["hover"] is ("big," & pIndex) into tHover
    if pContext["view"] is "months" then
+      loadNames
       set the label of tGraphic to line pIndex of sNames["mon"]
    else
       set the label of tGraphic to pContext["yearStart"] + pIndex - 1
@@ -1050,6 +1072,7 @@ private command styleChrome pPart, pContext
       case "title"
          switch pContext["view"]
             case "days"
+               loadNames
                put line pContext["month"] of sNames["months"] && pContext["year"] into tLabel
                break
             case "months"
