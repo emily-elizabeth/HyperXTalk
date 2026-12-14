@@ -9132,6 +9132,12 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    end switch
    put the result into tVersion
    
+   # User cancelled the ask dialog: nothing may be renamed
+   if it is empty then
+      revIDESetEdited tShortName
+      return "Cancelled"
+   end if
+   
    // get the saved file name from the dialog
    local tStackNameFromFileName
    set the itemDelimiter to "/"
@@ -9168,12 +9174,6 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
          put empty into tVersion
          break
    end switch
-   
-   # User cancelled the the ask dialog
-   if it is empty then
-      revIDESetEdited tShortName
-      return "Cancelled"
-   end if
    
    # MacOS Auotmatically appends the filetype to the filename
    local tFilePath
