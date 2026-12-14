@@ -13,8 +13,8 @@ Run it headless with the standalone engine:
 
 REPO  the source checkout
 BIN   a build output folder: its modules/lci decides which Builder modules
-      are documented, and its packaged_extensions adds the extensions whose
-      docs only the build makes (the others are read from REPO/extensions)
+      are documented, and its packaged_extensions are the extensions listed
+      (those for other platforms are added from REPO/extensions)
 OUT   the folder to write the site into (created if missing)
 
 Exits with status 1 and a message on stderr if anything is missing.
@@ -130,8 +130,8 @@ private command buildAPI
    -- Builder, a library or widget with Script (as in the IDE)
    local tJSON
    repeat for each element tExtA in documentedExtensions()
-      put revDocsParseDocFileToLibraryArray(tExtA["folder"] & "/api.lcdoc", \
-            tExtA["title"], tExtA["author"]) into tLibA
+      put revDocsParseDocTextToLibraryArray(tExtA["folder"] & "/api.lcdoc", \
+            tExtA["api"], tExtA["title"], tExtA["author"]) into tLibA
       put revDocsFormatLibraryDocArrayAsJSON(tLibA) into tJSON
       if tExtA["type"] is "module" then
          addDocs tJSON, tBuilder
@@ -156,51 +156,56 @@ private command addDocs pJSON, @xData
    end if
 end addDocs
 
--- Returns a numbered array of name, title, author, type and folder, one
--- for each documented extension.
+-- Returns a numbered array, one element for each documented extension:
+-- its name, title, author, type, folder, and the text of its api.lcdoc.
 --
--- An extension is taken from the source tree when its folder there has a
--- manifest.xml and an api.lcdoc, whatever platform it is for: the site
--- is built on Linux, whose build leaves out the Mac-only ones. One whose
--- manifest and docs are only made by the build is taken from
--- BIN/packaged_extensions.
+-- The extensions the build packaged come first: those have a manifest.
+-- The site is built on Linux, though, whose build leaves out the
+-- extensions for other platforms (the Mac-only ones, say). Those are read
+-- from the source tree: every extension extensions.gyp builds on some
+-- desktop platform, and that is not listed yet.
 private function documentedExtensions
    if sExtensionsA is not empty then return sExtensionsA
 
    local tSeenA, tCount, tRoot, tFolders
-   repeat for each item tKind in "libraries,modules,script-libraries,widgets"
-      put sRepo & "/extensions/" & tKind into tRoot
-      put folders(tRoot) into tFolders
-      filter tFolders without ".*"
-      sort tFolders
-      repeat for each line tFolder in tFolders
-         addExtension tRoot & slash & tFolder, tSeenA, tCount
-      end repeat
-   end repeat
-   say "Extensions in the source tree:" && tCount
-
    put sBin & "/packaged_extensions" into tRoot
    if there is a folder tRoot then
       put folders(tRoot) into tFolders
       filter tFolders without ".*"
       sort tFolders
       repeat for each line tFolder in tFolders
-         addExtension tRoot & slash & tFolder, tSeenA, tCount
+         addPackagedExtension tRoot & slash & tFolder, tSeenA, tCount
       end repeat
-   else
-      say "No packaged_extensions in" && sBin
    end if
-   say "Extensions in all:" && tCount
+   say "Extensions from the build:" && tCount + 0
+
+   local tGyp, tSource, tFromSource, tOS
+   put revDocsUtf8FileContents(sRepo & "/extensions/extensions.gyp") into tGyp
+   repeat for each line tLine in tGyp
+      -- a line that is commented out is an extension that is not built
+      if char 1 of word 1 of tLine is "#" then next repeat
+      -- the sources after an OS condition are built for that OS only:
+      -- the Dictionary is for the desktop platforms
+      if tLine contains "target_name" then put empty into tOS
+      get matchText(tLine, "OS == " & quote & "(\w+)" & quote, tOS)
+      if tOS is not empty and tOS is not among the items of "mac,win,linux" then next repeat
+      if not matchText(tLine, "'((?:libraries|modules|script-libraries|widgets)/[^/']+/[^/']+\.(?:lcb|livecodescript))'", tSource) then next repeat
+      put sRepo & "/extensions/" & tSource into tSource
+      if there is no file tSource then next repeat
+      addSourceExtension tSource, tSeenA, tCount
+      if the result then add 1 to tFromSource
+   end repeat
+   say "Extensions from the source tree:" && tFromSource + 0
    return sExtensionsA
 end documentedExtensions
 
--- Adds the extension in a folder to sExtensionsA, unless the folder has
--- no manifest.xml or api.lcdoc, or one of that name is already listed.
-private command addExtension pFolder, @xSeenA, @xCount
-   if there is no file (pFolder & "/api.lcdoc") then exit addExtension
+-- Adds the packaged extension in a folder to sExtensionsA.
+private command addPackagedExtension pFolder, @xSeenA, @xCount
    local tManifest, tValue, tExtA
    put revDocsUtf8FileContents(pFolder & "/manifest.xml") into tManifest
-   if tManifest is empty then exit addExtension
+   if tManifest is empty then exit addPackagedExtension
+   put revDocsUtf8FileContents(pFolder & "/api.lcdoc") into tExtA["api"]
+   if tExtA["api"] is empty then exit addPackagedExtension
    put pFolder into tExtA["folder"]
    repeat for each item tKey in "name,title,author,type"
       put empty into tValue
@@ -212,15 +217,67 @@ private command addExtension pFolder, @xSeenA, @xCount
       replace "&amp;" with "&" in tValue
       put tValue into tExtA[tKey]
    end repeat
-   if tExtA["name"] is empty then exit addExtension
-   if xSeenA[tExtA["name"]] then exit addExtension
+   if tExtA["name"] is empty or xSeenA[tExtA["name"]] then exit addPackagedExtension
    put true into xSeenA[tExtA["name"]]
-   if tExtA["title"] is empty then
-      put tExtA["name"] into tExtA["title"]
-   end if
    add 1 to xCount
    put tExtA into sExtensionsA[xCount]
-end addExtension
+end addPackagedExtension
+
+-- Adds the extension a source file is the main file of to sExtensionsA,
+-- unless one of its name is listed already. The source tree has no
+-- manifest, so the name and type come from the api.lcdoc beside the file
+-- (made from the file's doc comments if there is none), and the title and
+-- author from there or from the file's own metadata. Returns true if it
+-- added the extension.
+private command addSourceExtension pSource, @xSeenA, @xCount
+   local tFolder, tExtA, tText
+   set the itemDelimiter to slash
+   put item 1 to -2 of pSource into tFolder
+   put tFolder into tExtA["folder"]
+   put revDocsUtf8FileContents(pSource) into tText
+
+   put revDocsUtf8FileContents(tFolder & "/api.lcdoc") into tExtA["api"]
+   if tExtA["api"] is empty then
+      if pSource ends with ".lcb" then
+         put revDocsGenerateDocsFileFromText(tText, pSource) into tExtA["api"]
+      else
+         -- a script library is named after its stack, so the parser
+         -- wants the stack (as in the IDE)
+         local tStack
+         try
+            put the long id of stack pSource into tStack
+         end try
+         if tStack is empty then return false
+         put revDocsGenerateDocsFileFromText(the script of tStack, tStack) into tExtA["api"]
+      end if
+   end if
+   if tExtA["api"] is empty then return false
+
+   put docField(tExtA["api"], "Library") into tExtA["name"]
+   if tExtA["name"] is empty or xSeenA[tExtA["name"]] then return false
+
+   put toLower(docField(tExtA["api"], "Type")) into tExtA["type"]
+   repeat for each item tKey in "title,author"
+      put docField(tExtA["api"], tKey) into tExtA[tKey]
+      if tExtA[tKey] is empty then
+         -- a Builder source says: metadata title is "..."
+         get matchText(tText, "(?mi)^\s*metadata\s+" & tKey & "\s+is\s+" & quote & "([^" & quote & "]*)" & quote, tExtA[tKey])
+      end if
+   end repeat
+
+   put true into xSeenA[tExtA["name"]]
+   add 1 to xCount
+   put tExtA into sExtensionsA[xCount]
+   say "  from source:" && tExtA["name"] && "(" & tExtA["type"] & ")"
+   return true
+end addSourceExtension
+
+-- Returns the value of a one-line field ("Title: Clock") of an lcdoc text.
+private function docField pDoc, pField
+   local tValue
+   get matchText(pDoc, "(?mi)^" & pField & "[ \t]*:[ \t]*(\S.*)$", tValue)
+   return word 1 to -1 of tValue
+end docField
 
 ----------------------------------------------------------------
 -- Guides
@@ -261,6 +318,7 @@ private command buildGuides
       if tExtGuideA["data"] is empty then next repeat
       put tExtA["name"] into tExtGuideA["name"]
       put tExtA["title"] into tExtGuideA["display name"]
+      if tExtA["title"] is empty then put tExtA["name"] into tExtGuideA["display name"]
       put "Extensions" into tExtGuideA["group"]
       put "guides/" & tExtA["name"] into tExtGuideA["location"]
       addDocs tab & "{" & return & revDocsFormatGuideDataAsJSON(tExtGuideA) & return & tab & "}", tData
