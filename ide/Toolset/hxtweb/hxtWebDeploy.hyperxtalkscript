@@ -62,6 +62,9 @@ constant kServerScript = 5
 constant kAppSet = "cHxtWeb"
 
 on preOpenStack
+   -- a window to use, not to edit; a copy saved before this was the rule
+   -- becomes one as it opens
+   if the style of me is not "modeless" then set the style of me to "modeless"
    hxtDeployBuildWindow
    set the loc of me to the screenLoc
    loadPrefs
@@ -182,6 +185,8 @@ private command buildWindow
    set the width of me to 600
    set the height of me to 700
    set the resizable of me to false
+   -- a window to use, not to edit: it works whichever IDE tool is chosen
+   set the style of me to "modeless"
    set the defaultStack to the short name of me
 
    -- the tabs are a shared group: every card made after this gets them
