@@ -145,6 +145,8 @@ private command buildControls
    makeButton "webDeploy", "Deploy", kFieldLeft & comma & tTop & comma & 280 & comma & tTop + 24
    makeButton "webSaveFolder", "Save as Folder...", 290 & comma & tTop & comma & 440 & comma & tTop + 24
    makeButton "webDashboard", "Dashboard...", 450 & comma & tTop & comma & 560 & comma & tTop + 24
+   makeButton "webHelp", "?", 572 & comma & tTop & comma & 600 & comma & tTop + 24
+   set the toolTip of button "webHelp" of me to "Open the hxtWeb guide"
 
    add 34 to tTop
    create field "webLog"
@@ -214,8 +216,9 @@ private command fillControls
                (tHave is (the short name of control tControl of me is not among the items of "webMissing,webLocate"))
       end if
    end repeat
-   -- the introduction is shown either way
+   -- the introduction and Help are shown either way
    set the visible of field "webIntro" of me to true
+   set the visible of button "webHelp" of me to true
    if tHave then
       put targetFile() into tFile
       put askLibrary("hxtDeployAppSettings", tFile) into tApp
@@ -347,6 +350,36 @@ on menuPick pItem
    end if
 end menuPick
 
+-- Help: the hxtWeb guide among the IDE's guides, opened in the browser as
+-- Help > All Guides is, but at that guide. An IDE from before the guide
+-- was added gets hxtWeb's own description on the web.
+private command openGuide
+   local tGuide, tHave, tFolder, tError
+   put "Web Apps with hxtWeb" into tGuide
+   put false into tHave
+   try
+      repeat for each item tFolder in "ide guides,repo guides"
+         if there is a file (revIDESpecialFolderPath(tFolder) & slash & tGuide & ".md") then put true into tHave
+      end repeat
+      if tHave then
+         revIDEGenerateDictionaryHTML "guide", empty, tGuide
+         launch url ("file:" & revIDEGetDictionaryUrl("guide"))
+         -- the same page serves Help > All Guides and the Dictionary: put
+         -- it back to opening on the list once the browser has read it
+         send "webGuideReset" to me in 5 seconds
+      end if
+   catch tError
+      put false into tHave
+   end try
+   if not tHave then launch url "https://github.com/stam66/hxtWeb/blob/main/docs/how-it-works.md"
+end openGuide
+
+on webGuideReset
+   try
+      revIDEGenerateDictionaryHTML "guide"
+   end try
+end webGuideReset
+
 ------------------------------------------------------------------------
 -- The buttons
 
@@ -365,6 +398,9 @@ on mouseUp
          break
       case "webDashboard"
          openDeployWindow "Dashboard"
+         break
+      case "webHelp"
+         openGuide
          break
       case "webLocate"
          answer folder "Choose the hxtWeb folder:"

@@ -94,7 +94,9 @@ The window:
   `cHxtWeb` custom properties, so it travels with the stack; where it goes
   (server, web address) is kept on this computer.
 
-The window has three cards, with tabs to move between them.
+The window has three cards, with tabs to move between them. The "?" button
+at the top right opens the hxtWeb guide in the IDE's guides, or this
+repository's description of how it works in an IDE that has no such guide.
 
 **Dashboard**, the first tab, shows what is on a server: each app's name,
 address and how long it has been up. It opens on the server you used last

@@ -66,6 +66,8 @@ on preOpenStack
    -- becomes one as it opens
    if the style of me is not "modeless" then set the style of me to "modeless"
    hxtDeployBuildWindow
+   -- a window saved before there was a Help button gets one as it opens
+   ensureHelpButton
    set the loc of me to the screenLoc
    loadPrefs
    put sPrefs[kLastServerKey] into sServer
@@ -74,6 +76,52 @@ on preOpenStack
    -- the window may have been saved on another kind of computer
    set the text of field "keyHelp" of card "Servers" of me to keyHelp()
 end preOpenStack
+
+-- The Help button, "?", sits at the right of the row of tabs, on every card.
+private command ensureHelpButton
+   local tSaved
+   if there is a button "hxtHelp" of me then exit ensureHelpButton
+   if there is no group "navigation" of me then exit ensureHelpButton
+   put the defaultStack into tSaved
+   set the defaultStack to the short name of me
+   lock messages
+   create button "hxtHelp" in group "navigation"
+   set the label of button "hxtHelp" to "?"
+   set the toolTip of button "hxtHelp" to "Open the hxtWeb guide"
+   set the rect of button "hxtHelp" to 556,10,586,32
+   unlock messages
+   set the defaultStack to tSaved
+end ensureHelpButton
+
+-- Help: the hxtWeb guide among the IDE's guides, opened in the browser as
+-- Help > All Guides is, but at that guide. An IDE from before the guide
+-- was added gets hxtWeb's own description on the web.
+command hxtDeployHelp
+   local tGuide, tHave, tFolder, tError
+   put "Web Apps with hxtWeb" into tGuide
+   put false into tHave
+   try
+      repeat for each item tFolder in "ide guides,repo guides"
+         if there is a file (revIDESpecialFolderPath(tFolder) & slash & tGuide & ".md") then put true into tHave
+      end repeat
+      if tHave then
+         revIDEGenerateDictionaryHTML "guide", empty, tGuide
+         launch url ("file:" & revIDEGetDictionaryUrl("guide"))
+         -- the same page serves Help > All Guides and the Dictionary: put
+         -- it back to opening on the list once the browser has read it
+         send "hxtDeployHelpReset" to me in 5 seconds
+      end if
+   catch tError
+      put false into tHave
+   end try
+   if not tHave then launch url "https://github.com/stam66/hxtWeb/blob/main/docs/how-it-works.md"
+end hxtDeployHelp
+
+on hxtDeployHelpReset
+   try
+      revIDEGenerateDictionaryHTML "guide"
+   end try
+end hxtDeployHelpReset
 
 -- The dashboard shows its server's apps without being asked.
 on openCard
@@ -200,6 +248,7 @@ private command buildWindow
    create group "navigation"
    relayer button "tabs" to front of group "navigation"
    set the backgroundBehavior of group "navigation" to true
+   ensureHelpButton
    create card "Servers"
    create card "Deploy"
 
@@ -1121,6 +1170,9 @@ on mouseUp
          break
       case "Forget"
          forgetServer
+         break
+      case "hxtHelp"
+         hxtDeployHelp
          break
       case "Find again"
          showLibraries
