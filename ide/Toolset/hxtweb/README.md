@@ -671,3 +671,13 @@ With the library loaded, the function `isWebApp()` gives the same answer.
 - Running the deploy window on Windows, and confirming it.
 - A ready-made server image, so a server downloads it and need not build
   it (a few minutes saved on the first deploy).
+
+## Licence
+
+hxtWeb is free software under the GNU General Public License, version 3,
+the same licence as HyperXTalk. The full text is in [LICENSE](LICENSE). It
+comes with no warranty.
+
+The licence covers hxtWeb itself. A stack you serve with hxtWeb is a
+separate work: hxtWeb loads it as it is, and the licence makes no claim on
+it.
