@@ -4,6 +4,8 @@ on preOpenStack
    
    start using stack "revSaveAsStandalone"
    
+   ensureWebCard
+   
    if getTargetStackName() is not among the lines of the mainStacks then
       revStandaloneSettings the mainStack of the topStack
    end if
@@ -44,7 +46,7 @@ on CommandKeyDown pKey
 end CommandKeyDown
 
 
-constant kButtonList = "General,Stacks,Copy Files,Inclusions,OS X,Windows,Unix,Bug Reports"
+constant kButtonList = "General,Stacks,Copy Files,Inclusions,OS X,Windows,Unix,Web,Bug Reports"
 private command updateTabButtons pSettings
    local tEnableMacTick
    put false into tEnableMacTick
@@ -73,12 +75,14 @@ private command updateTabButtons pSettings
    show button "Bug Reports" of group "cards" of me
    show button "Copy Files" of group "cards" of me
    show button "Unix" of group "cards" of me
+   if there is a button "Web" of group "cards" of me then show button "Web" of group "cards" of me
    local tLeft
    put 0 into tLeft
    
    local tV
    put item 2 of the loc of button "OS X" of group "cards" of me -10 into tV
    repeat for each item tItem in kButtonList
+      if there is no button tItem of group "cards" of me then next repeat
       if the visible of button tItem of group "cards" of me then
          set the left of button tItem of group "cards" of me to tLeft
          put the right of button tItem of group "cards" of me into tLeft
@@ -98,6 +102,91 @@ private command updateTabButtons pSettings
    set the enabled of button "Windows" of group "cards" of me to TRUE  // HXT ("Windows" is among the items of line 5 of the revLicenseInfo)
    set the enabled of button "Unix" of group "cards" of me to TRUE  // HXT ("Linux" is among the items of line 5 of the revLicenseInfo)
 end updateTabButtons
+
+-- The Web tab's icon, a globe: a 26 by 26 PNG, base64.
+private function webIcon
+   return base64Decode( \
+      "iVBORw0KGgoAAAANSUhEUgAAABoAAAAaCAYAAACpSkzOAAAG+ElEQVR42o2WaWxU1xXH/+fe+968eW9sbI+NAx5sFoewhC20DS1p" & \
+      "liZpUUVFUTuuhJI0jSJ1U2naCqEoiMEKoCioSdRKSVEXtaTiw1iVWvKBStBCF7W0FYSQYgPGhM3gfZnxLG/evff0wzgOaVXI+Xjf" & \
+      "/+qnd885/3OA20UmI5A5pnCnyLJEhsXtJHTbyx1kAODxfTeDC7nySmmxpKy5RRBICQyCvHNtjeGZP31vwcR/3/kIICZkQOgkuyrT" & \
+      "M3+o4n87imxHEHdaDcUQdyUMM8LIwkGEqWI46Cjxu9k+fvTOzrazAAjMABHfBsQEBkDE7TsufXesLHfNbkjULW00+HPPOG/b0GT6" & \
+      "xyOcvVHGZ5Yk8NqREfHovfWiZ0Th2lAurIvzvqfk/ExnJ1kw060w8SFIukswgNT2vgMTtva1Rxa7db/cEuh6T/OKVJy+9kC9YkBp" & \
+      "A/X0A/Vqxby4SDiGDzwR6E0rvVgBtTt+Wrp8eOW+0wEIADP9LygNga4O0/r8xQOxmuST2x4W0etb7mLDpI52F2nrY0nEFCCIAAJi" & \
+      "irD1sSSOdBcoH0LtSzfzng0ymlVf99mx0ZpDDx2DRAcEUIXJKoQlusgseqH3O2XVsP2Tc0vR+vbA6R2q0G9P5TCU17ivLY7LIxon" & \
+      "rxQxnDdoTCgUKxYnL5cwVjCIDCjhSWnCUqVnPNFe6r2eGN/f+Hukl0t0dzEhwwKd4PbM9ZZyGJ3zHOnFpBaFkEkKQimy8F0BZoAB" & \
+      "WMtgAFIQCAARUKxYxB0BYxm+K1hbMkUjVQzh2r69d59CmqWqPh/pUunCc8GsZPDSRlc317pkmaEN45tv3sQzD9Tj4SUBHAn85PgY" & \
+      "zt6o4JWvNEMQ4Y89Bfzir+N448k5cBSBGVSOLLYfKqH/ZvkFAF+q5qiT9Mb9/X4h5C2fSDGvTMVFzCE0JiSKFUapYrFsrgvfJcyK" & \
+      "S7iKIAmY5Uv4LmHZXBelikWxwkgGCnFHYFGTKx9awBxafH7d7qst6CIjAODi9eIqFYvPWZsSCDWLMLLQBhiY1BCC4McEihWLUFsY" & \
+      "C1gAFc0oVCz8mIAQhIFJDW0YFW2RD5nWtrrWT9R5A4VwPQAoAJiqiKU1CZ8/Nj9uajypJAH1gUIpYgSuwLwGB5YJyUAg7hCUIDQm" & \
+      "FAqhRZ1f1ZQixuxaBVcRXEVYNc/jxlqDwSEsnwGBuUUJQW+emICnJIxlxBzC+YEKQm3x46OjMBbwHIFTV8oYnjJ4+fAwIsMQBITa" & \
+      "4vC7eVwaDhFGDJruHmMdEGxqBiQIZJhx9kYIRQIMhiTCeMlAW+Cda+F0pQHDUxrliPH21TIsV61FW6B/IkIxtDDMM4ZT0QpSCpoB" & \
+      "GcagA/Dezc1INVSTWx9IZP+Vw8//Mo79T82BYUJDIPHy4WG8fbWMA8+mUAgtCIwvv3EdX/1UPTo+XovxgoGrBIqhxtMHi5ic4IEZ" & \
+      "UDxmz+WmStR9Q4imGoV82YKIUDNdBIN5A98VUBKoGIZlIF+2KEcWU6FFsWJRExOYKFpMlS0CD+gdqmAkrxE4snvGguan5OlKqTB2" & \
+      "8poRUoAx3ZgNgYAxjHzJQAlUO/Z9Z5x+ynzJwJiq9v1mjiniU1dDWchN6mSt+lsVlGF19OuLJv0Y/ebvVwlDOW0aEtV+aW92EXcF" & \
+      "+ic06n2JhCfgSoIgIBEjNPgS/RMacVegvdmF6xDqAolC2dhjfQQlzbGTz7ddQjorZyzonh3vLc5H9O8FjYpqYxC5siUlCBeHKmip" & \
+      "Vwjc6q+OTBdDqt4BEVAILfrHNdpnu9CWkYgJVAzr3jGlYhw+0rdnwXFkWQp0kkUa4vzuhefjMnrpwoQv8yWjH1wcYHWrhzWtHkam" & \
+      "DO5NebivLY6mGgXPIaxu9bCipfptTZuH1a0ePr04AIGjMyO+Ujb/6749C44jnZXomHYGdMEinZVPOHdn4mb8yCTVOcvmONGLm5vw" & \
+      "3ONJGMvYtLoGnZsasXqeh2QgsfMLTfjimhoYy9j6aBIvbm7C+nYvGtMJx7e5d2Oz7LeQYYFs2t4yj4iRTdvOXeC6ZLB5eGTsDz94" & \
+      "SzvbsoP2rlph1i2M86tHRlGKgHLEMBYoRYxXj4xi3cI4z08qs/utYfONbNl5b2DyTCDKnzu/fWke2DUz0j8YfNMHZ7bNKdwTv7LB" & \
+      "5/wPs6dK9MzBgnSVpH/0Fcyh0zkdd0l7LulDp3P6RF/BJDxJzx7MyZ+dqEipp37VKkYfPLd32c1q7jvt/19Obpn1Szsv3T86Jb7P" & \
+      "bDb6QY0vhEQQI4SaERkAbFGYykcgcbTRp1d6OtuOVtc0rub+I6xbhDQLdFVXp2WZvtaSVvdra5cbrVMkJCRhUErV7cXonz075/V+" & \
+      "AAADH96A7hzprESa5R11GRZ30v0Hcu5buYOyETUAAAAASUVORK5CYII=")
+end webIcon
+
+-- The Web pane (a stack served as a web app with hxtWeb) is made here, by
+-- script, the first time the window opens: a tab beside the others and a
+-- card of its own, whose controls its behavior makes. Nothing is added to
+-- the stack file.
+private command ensureWebCard
+   local tFolder, tError, tSaved, tLocked
+   if there is a card "Web" of me and there is a button "Web" of group "cards" of me then exit ensureWebCard
+   put the defaultStack into tSaved
+   put the cantModify of me into tLocked
+   lock screen
+   lock messages
+   try
+      set the cantModify of me to false
+      set the defaultStack to the short name of me
+      if there is no button "Web" of group "cards" of me then
+         copy button "Unix" of group "cards" of me to group "cards" of me
+         set the name of it to "Web"
+         set the label of button "Web" of group "cards" of me to "Web"
+         -- narrower than the rest, to keep the row within the window
+         set the width of button "Web" of group "cards" of me to 50
+         set the visible of button "Web" of group "cards" of me to true
+         set the enabled of button "Web" of group "cards" of me to true
+      end if
+      -- its icon is kept as the other tabs' are: a hidden image in the stack
+      if there is no image "web.png" of card "General" of me then
+         create invisible image "web.png" in card "General" of me
+         set the text of image "web.png" of card "General" of me to webIcon()
+      end if
+      set the icon of button "Web" of group "cards" of me to the id of image "web.png" of card "General" of me
+      if there is no card "Web" of me then
+         create card "Web"
+         if there is no group "cards" of card "Web" of me then place group "cards" of me onto card "Web" of me
+         if there is no group "checks" of card "Web" of me then place group "checks" of me onto card "Web" of me
+         set the cSize of card "Web" of me to 568,520
+      end if
+      if there is no stack "revStandaloneSettingsWebBehavior" then
+         set the itemDelimiter to slash
+         put item 1 to -2 of the effective filename of me into tFolder
+         if there is a file (tFolder & "/revstandalonesettingswebbehavior.livecodescript") then
+            get the short name of stack (tFolder & "/revstandalonesettingswebbehavior.livecodescript")
+         end if
+      end if
+      if there is a stack "revStandaloneSettingsWebBehavior" then
+         set the behavior of card "Web" of me to the long id of stack "revStandaloneSettingsWebBehavior"
+      end if
+   catch tError
+   end try
+   set the cantModify of me to tLocked
+   unlock messages
+   set the defaultStack to tSaved
+   -- the row of tabs is laid out again, with the new one in it
+   if getTargetStackName() is not empty and there is a stack getTargetStackName() then updateTabButtons getSettings()
+   unlock screen
+end ensureWebCard
 
 on buildForEnabled pPlatform
    local tSettings
