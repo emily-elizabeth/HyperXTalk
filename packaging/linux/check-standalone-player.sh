@@ -35,13 +35,16 @@ esac
 
 fail() { echo "::error::$*"; exit 1; }
 
-# show_output DIR: a standalone's stdout (less the memory map) and the end of
-# its stderr, where VLC and the engine log.
+# show_output DIR: a standalone's stdout (less the memory map), the end of
+# its stderr, and the engine's VLC log (vlc-player.cpp writes it to
+# /tmp/vlc-debug.log on Linux, with VLC's own warnings and errors).
 show_output() {
     echo "--- stdout"
     sed '/^maps:/,$d' "$1/out"
     echo "--- stderr (last 80 lines)"
     tail -80 "$1/err"
+    echo "--- VLC log (last 150 lines)"
+    if [ -f "$1/vlc-debug.log" ]; then tail -150 "$1/vlc-debug.log"; else echo "(none)"; fi
     echo "---"
 }
 
@@ -86,8 +89,10 @@ make_app() {
 # its output in DIR/out and DIR/err.
 run_app() {
     local app="$1" script="$2" status=0
+    rm -f /tmp/vlc-debug.log
     HXT_TEST_MEDIA="$VIDEO" xvfb-run -a -s "-screen 0 1280x1024x24" \
         timeout 120 "$app/App" "$script" >"$app/out" 2>"$app/err" || status=$?
+    if [ -f /tmp/vlc-debug.log ]; then cp /tmp/vlc-debug.log "$app/vlc-debug.log"; fi
     if [ "$status" != 0 ]; then
         show_output "$app"
         fail "$(basename "$app"): the standalone exited with status $status"
@@ -133,9 +138,13 @@ command runPlayerCheck
    set the rect of player "Video" of card 1 of stack "PlayerCheckWindow" to 0,0,160,120
    reportProgress "set its filename to" && $HXT_TEST_MEDIA
    set the filename of player "Video" of card 1 of stack "PlayerCheckWindow" to $HXT_TEST_MEDIA
-   reportProgress "start it, and wait 3 seconds"
+   reportProgress "start it, and wait for it to play (up to 8 seconds)"
    start player "Video" of card 1 of stack "PlayerCheckWindow"
-   wait 3 seconds with messages
+   repeat 32 times
+      wait 250 milliseconds with messages
+      if the currentTime of player "Video" of card 1 of stack "PlayerCheckWindow" > 500 then exit repeat
+   end repeat
+   write "paused=" & the paused of player "Video" of card 1 of stack "PlayerCheckWindow" & return to stdout
    write "duration=" & the duration of player "Video" of card 1 of stack "PlayerCheckWindow" & return to stdout
    write "currentTime=" & the currentTime of player "Video" of card 1 of stack "PlayerCheckWindow" & return to stdout
    -- What this process has loaded, to show where VLC and FFmpeg came from.
