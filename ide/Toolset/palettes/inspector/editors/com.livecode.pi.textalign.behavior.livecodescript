@@ -36,15 +36,17 @@ end editorInitialize
 
 // The icon library has no icons for vertical text alignment, so add three in
 // the style of its "align" icons: two lines of text at the top, middle or
-// bottom of a pair of rules.
+// bottom of the icon.
 private command ensureVerticalAlignIcons
    if "text valign top" is among the lines of iconNames() then exit ensureVerticalAlignIcons
    
-   local tRules
-   put rectPath(0, 0, 1792, 96) & rectPath(0, 1312, 1792, 1408) into tRules
-   addIcon "text valign top", tRules & textLinesPath(224), empty
-   addIcon "text valign center", tRules & textLinesPath(432), empty
-   addIcon "text valign bottom", tRules & textLinesPath(640), empty
+   // An icon is scaled to fit the bounds of its path, so two empty corner
+   // points keep the full height and leave the lines where they belong.
+   local tCorners
+   put "M0 0L0 0ZM1792 1408L1792 1408Z" into tCorners
+   addIcon "text valign top", tCorners & textLinesPath(0), empty
+   addIcon "text valign center", tCorners & textLinesPath(432), empty
+   addIcon "text valign bottom", tCorners & textLinesPath(864), empty
 end ensureVerticalAlignIcons
 
 private function textLinesPath pTop
