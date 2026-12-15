@@ -131,6 +131,10 @@ static MCExecEnumTypeElementInfo _kMCInterfaceFieldVerticalAlignElementInfo[] =
     { "top", kMCInterfaceFieldVerticalAlignTop, false},
     { "center", kMCInterfaceFieldVerticalAlignCenter, false},
     { "bottom", kMCInterfaceFieldVerticalAlignBottom, false},
+    // Accepted when setting: empty resets to the default, and "middle" is
+    // the name the IDE's Text menu uses. Neither is ever returned.
+    { "", kMCInterfaceFieldVerticalAlignTop, false},
+    { "middle", kMCInterfaceFieldVerticalAlignCenter, false},
 };
 
 static MCExecEnumTypeInfo _kMCInterfaceFieldVerticalAlignTypeInfo =

@@ -1,7 +1,20 @@
 ﻿script "com.livecode.pi.textalign.behavior"
+constant kEditorWidth = 120
+
 on editorInitialize
-   set the editorMinWidth of me to 90
-   set the editorMaxWidth of me to 90
+   set the editorMinWidth of me to kEditorWidth
+   set the editorMaxWidth of me to kEditorWidth
+   
+   // The editor stack has left, center and right: add full justification
+   lock messages
+   if "justify" is not among the items of the itemNames of widget 1 of me then
+      set the itemCount of widget 1 of me to 4
+      set the itemNames of widget 1 of me to "left,center,right,justify"
+      set the itemLabels of widget 1 of me to "left,center,right,justify"
+      set the itemIcons of widget 1 of me to "align left,align center,align right,align justify"
+      set the hilitedItemIcons of widget 1 of me to "align left,align center,align right,align justify"
+   end if
+   unlock messages
 end editorInitialize
 
 on editorUpdate
@@ -25,7 +38,7 @@ on editorResize
    lock screen
    lock messages
    set the height of widget 1 of me to 21
-   set the width of widget 1 of me to 90
+   set the width of widget 1 of me to kEditorWidth
    set the left of widget 1 of me to the left of me
    set the top of widget 1 of me to the top of me
    unlock messages

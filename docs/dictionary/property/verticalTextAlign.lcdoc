@@ -35,6 +35,8 @@ The <verticalTextAlign> only has an effect while all of the text fits in
 the height of the field. As soon as the text is taller than the field,
 the text starts at the top and the field scrolls as usual.
 
+Setting the <verticalTextAlign> to empty resets it to "top".
+
 The top and bottom <margins> of the field are kept: the text is placed
 within the space the margins leave.
 
