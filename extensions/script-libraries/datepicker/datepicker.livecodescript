@@ -121,6 +121,7 @@ constant kMinSerial = -719162
 constant kMaxSerial = 2932896
 
 local sNames
+local sHovering   -- a hover is being painted (see setHover)
 local sOrder
 local sLastMove
 local sJoined
@@ -1127,16 +1128,34 @@ private function partAt pX, pY
    return "big," & (tRow * 3 + tColumn + 1)
 end partAt
 
+# Painting a hover changes controls under the mouse, and for each change the
+# engine looks again at what is under it and sends mouseMove or mouseLeave
+# from inside the change. Those give the place of the last mouse event, the
+# mouseLoc gives where the pointer is now, and while the mouse is moving the
+# two can be in different cells. Each message then undid the other's hover,
+# one inside the other, until the recursion limit was reached. So a hover
+# asked for while one is being painted is left for the next mouse event.
 private command setHover pPart
    local tOld, tContext, tBoth, tEach
+   if sHovering then exit setHover
    put the cHover of me into tOld
    if pPart is tOld then exit setHover
+   put true into sHovering
+   try
+      paintHover pPart, tOld
+   finally
+      put false into sHovering
+   end try
+end setHover
+
+private command paintHover pPart, tOld
+   local tContext, tBoth, tEach
    set the cHover of me to pPart
    if the cKeys of me is true then
       # The mouse has taken over from the keyboard.
       set the cKeys of me to false
       render
-      exit setHover
+      exit paintHover
    end if
    put contextOf() into tContext
    lock screen
@@ -1158,7 +1177,7 @@ private command setHover pPart
       end switch
    end repeat
    unlock screen
-end setHover
+end paintHover
 
 # Does what a click on a part of the calendar does. Also how a test, or a
 # script, can work the calendar: dispatch "hxtdpActivate" with "next".
@@ -1738,13 +1757,16 @@ on mouseMove pX, pY
 end mouseMove
 
 on mouseLeave
+   local tPoint
    switch myKind()
       case "calendar"
          # Also sent on the way from one cell to the next.
-         setHover partAt(the mouseH, the mouseV)
+         put myMouseLoc() into tPoint
+         setHover partAt(item 1 of tPoint, item 2 of tPoint)
          break
       case "field"
-         fieldHover the mouseH, the mouseV
+         put myMouseLoc() into tPoint
+         fieldHover item 1 of tPoint, item 2 of tPoint
          break
       case "popup"
          break
@@ -1753,12 +1775,34 @@ on mouseLeave
    end switch
 end mouseLeave
 
+# Where the mouse is in this control's own stack. 'the mouseLoc' is measured
+# in the default stack, which is another one whenever another window is the
+# active one. The hover then read a different cell on mouseLeave than on
+# mouseMove; each change of hover has the engine look again at what is under
+# the mouse, which sent the other message, and the two went round until the
+# recursion limit was reached.
+private function myMouseLoc
+   local tSaved, tPoint
+   put the defaultStack into tSaved
+   set the defaultStack to the short name of stackOf(the long id of me)
+   put the mouseLoc into tPoint
+   set the defaultStack to tSaved
+   return tPoint
+end myMouseLoc
+
 private command fieldHover pX, pY
    local tHover
    if (pX & comma & pY) is within the rect of graphic "btn" of me then put "btn" into tHover
+   # not from inside its own painting: see setHover
+   if sHovering then exit fieldHover
    if tHover is not the cHover of me then
-      set the cHover of me to tHover
-      styleField
+      put true into sHovering
+      try
+         set the cHover of me to tHover
+         styleField
+      finally
+         put false into sHovering
+      end try
    end if
 end fieldHover
 
@@ -1766,7 +1810,7 @@ end fieldHover
 # is; a click made by script ('click at') leaves the real mouse where it
 # was, but is always preceded by a mouseMove to the place.
 private function pressPoint
-   if the mouse is down or sLastMove is empty then return the mouseLoc
+   if the mouse is down or sLastMove is empty then return myMouseLoc()
    return sLastMove
 end pressPoint
 
