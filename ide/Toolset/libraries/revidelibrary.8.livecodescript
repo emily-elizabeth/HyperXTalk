@@ -12258,6 +12258,7 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
       exit ideStyleText
    end if
    
+   lock screen
    if pIsField then
       put the vScroll of pSelectedObject into tFieldVScrollPosition
       put the hScroll of pSelectedObject into tFieldHScrollPosition
@@ -12289,17 +12290,17 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
             set the textStyle[pWhich] of tTarget to true
          end if
          break
-
+         
       case "subscript"
       case "superscript"
          local tTextShiftAmount
-
+         
          if pWhich is "superscript" then put -4 into tTextShiftAmount
          else put 4 into tTextShiftAmount
          if the textShift of tTarget is a number AND the textShift of tTarget is not 0 then 
             put 0 into tTextShiftAmount
          end if
-
+         
          set the textShift of tTarget to tTextShiftAmount
          break
       case "font"
@@ -12326,6 +12327,8 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
          else set textColor of tTarget to pValue
          break
       case "align"
+         replace numtochar(128+32) with empty in char 1 to -1 of the selectedObject
+         --replace LF & numtochar(128+4) with empty in char 1 to -1 of tTarget
          // If there is a selection we want to sent the alignment of the paragraph(s) in question
          if pSelectedChunk is not empty then
             local tStartChar, tEndChar, tStartPara, tEndPara, tParaFirstChar, tParaLastChar
@@ -12342,7 +12345,13 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
             end repeat
             
          else
-            set textAlign of tTarget to pValue
+            if "full" is pValue then
+               if word 1 of the selectedObject is "field" then
+                  JustifyFull the long id of tTarget, true
+               end if
+            else
+               set textAlign of tTarget to pValue
+            end if
          end if
          break
    end switch
@@ -12351,7 +12360,147 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
       set the vScroll of pSelectedObject to tFieldVScrollPosition
       set the hScroll of pSelectedObject to tFieldHScrollPosition
    end if
+   unlock screen
 end ideStyleText
+
+# Kindly released into the public domain by Mark Stephens of Simulytics
+# Author  :  John Craig (john@splash21.com)
+# Version  :  1.01
+# Released  :  2014-05-24
+
+
+# This work has been placed into the Public Domain, thereby relinquishing all copyrights.
+# Everyone is free to use, modify, republish, sell or give away this work without prior consent from anybody.
+# The code is provided on an as is basis, without warranty of any kind. Use at your own risk!
+# Under no circumstances shall the author(s) or contributor(s) be liable for damages resulting
+# directly or indirectly from the use or non-use of this work.
+
+# pass the id's of the fields to justify as the first parameter
+# passing true for the second parameter will use image spacers
+private command JustifyFull pFieldId, pPixelPerfect?
+   lock screen
+   
+   # mark each line of the unformatted text
+   # these markers will flag the lines to skip in the formatted text
+   local tText, tEOL, tJustifiedSpace
+   put numToChar(4) into tEOL
+   put numToChar(128+32) into tJustifiedSpace
+   replace LF with tEOL & LF in pFieldId
+   
+   # the formatted version will contain the markers in the lines which should be ignored
+   put the formattedText of pFieldId & tEOL into tText
+   
+   # calculate the width of the working area in the field
+   local tWidth
+   put the width of pFieldId - the leftMargin of pFieldId - the rightMargin of pFieldId into tWidth
+   if the vScrollBar of pFieldId then
+      subtract the scrollBarWidth of pFieldId from tWidth
+   end if
+   
+   # process each line of the formatted text
+   local tLine, tLineIndex, tLineWidth, tGaps, tGapIndex, tNewText, tNewLine, tSkipLines
+   put 0 into tLineIndex
+   put empty into tNewText
+   put empty into tSkipLines
+   repeat for each line tLine in tText
+      add 1 to tLineIndex
+      
+      # strip leading and trailing whitespace
+      put word 1 to -1 of tLine into tLine
+      
+      # when processing, we'll create justified text in a new variable
+      put tLine into tNewLine
+      
+      if char -1 of tLine = tEOL then
+         # this line should be skipped - remove marker
+         replace tEOL with empty in tNewLine
+         
+         # build a list of the skipped lines for use later if required
+         put tlineIndex & comma after tSkipLines
+      else
+         # fully justify this line
+         # first, get the number of gaps between words that we can pad
+         put the number of words in tline - 1 into tGaps
+         # we'll step through the gaps left to right
+         put 1 into tGapIndex
+         
+         # measure the existing line width - it may or not require processing
+         put measureText(tLine, pFieldId) into tLineWidth
+         
+         # pad the gaps as much as we can until we excede the available width
+         # when we do exceed the available width, the last valid text will be used 
+         repeat while tLineWidth < tWidth
+            put tJustifiedSpace after word tGapIndex of tLine
+            add 1 to tGapIndex
+            if tGapIndex > tGaps then
+               put 1 into tGapIndex
+            end if
+            
+            # check the new line width - if it's within the limit, we'll update tNewLine
+            put measureText(tLine, pFieldId) into tLineWidth
+            if tLineWidth <= tWidth then
+               put tLine into tNewLine
+            end if
+         end repeat
+      end if
+      
+      # update the new copy of the text
+      put tNewLine & LF after tNewText
+   end repeat
+   
+   # update the field with the fully justified text (not pixel perfect!)
+   --put tNewText into pFieldId
+   set the text of pFieldId to tNewText
+   
+   # for pixel perfect justification, we will use image spacers
+   # this part must be performed on the actual field object
+   if pPixelPerfect? then
+      local tSpacerId, tSpacer, tXWidth, tPos
+      put 0 into tSpacerId
+      
+      # make sure the group exists to contain the spacers
+      if there is no group "JustifySpacers" of pFieldId then
+         create invisible group "JustifySpacers" of pFieldId
+      end if
+      # process each line : pad remaining pixel gaps before the last word
+      repeat with tLineIndex = 1 to the number of lines in pFieldId
+         
+         if tLineIndex is not among the items of tSkipLines then
+            put line tLineIndex of pFieldId into tLine
+            
+            # lines only need processed if there is still extra width available
+            put tWidth - measureText(tLine, the target) into tXWidth
+            
+            # check for extra available width and if the current line should be skipped or processed
+            if tXWidth > 0 and the number of words in tLine > 1 then
+               # get the position to insert the padding : before the last word in the line
+               put the charIndex of word -1 of line tLineIndex of pFieldId into tPos
+               put space before char tPos of pFieldId
+               
+               # create the spacer image if it doesn't already exist
+               add 1 to tSpacerId
+               put word 3 of pFieldId & "-" & tSpacerId into tSpacer
+               if there is no image tSpacer of pFieldId then
+                  create invisible image tSpacer in group "JustifySpacers" in group "JustifySpacers"
+               end if
+               
+               # set the width of the new spacer image to fill the gap and assign it to the inserted space character
+               set the width of image tSpacer to tXWidth
+               set the height of image tSpacer to 1
+               set the imageSource of char tPos of pFieldId to the id of image tSpacer
+            end if
+         end if
+         
+      end repeat
+   end if
+   unlock screen
+end JustifyFull
+
+
+# clean up the group containing image spacers for pixel perfect justification
+private command justifyCleanUp
+   if there is a group "JustifySpacers" then delete group "JustifySpacers"
+end justifyCleanUp
 
 on revIDEStyleTextPlain
    ideActionStyleText "plain"

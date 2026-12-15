@@ -145,11 +145,11 @@ private on setupTextMenu
          put "!u" & tab & tColor & return after tText
       end if
    end repeat
-   --   put  "-" & return & "&Align" & return & "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" after tText
+   --   put  "-" & return & "&Align" & return & "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" & return & "!u" & tab & "Justified" after tText
    put  "-" & return after tText
    put "&Align" & return after tText
    put "!i:text.alignleft " before line -1 of tText
-   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" after tText
+   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" & return & "!u" & tab & "Full" after tText
    
    # Cache the text menu text in non-disabled state
    put tText into sTextMenuText
@@ -3486,6 +3486,7 @@ end systemAppearanceChanged
 
 
 private function isColorDark pColor
+   local tRed, tGreen, tBlue, tLuminance
    -- pColor: any LC color string "R,G,B" (0-255)
    -- Returns true if the colour reads as dark
    put item 1 of pColor into tRed
