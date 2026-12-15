@@ -722,6 +722,117 @@ intenum_t MCLine::CalculateTabAlignment(uindex_t p_which_tab)
         return t_alignments[t_count - 1];
 }
 
+void MCLine::ClearJustification(MCSegment *p_segment)
+{
+    bool t_changed;
+    t_changed = false;
+    
+    MCBlock *t_block;
+    t_block = p_segment -> GetFirstBlock();
+    do
+    {
+        if (t_block -> GetJustifyExtra(t_block -> GetOffset(), t_block -> GetLength()) != 0)
+        {
+            t_block -> SetJustify(0, 0, 0);
+            t_changed = true;
+        }
+        t_block = t_block -> next();
+    }
+    while(t_block -> prev() != p_segment -> GetLastBlock());
+    
+    if (t_changed)
+        p_segment -> ResetContentLength();
+}
+
+// Stretch the spaces of the given segment, the last of a wrapped line, so
+// that its text ends at p_available_width. The spaces before the first word
+// and after the last are left alone, as is a line that ends in an explicit
+// line break or holds any right-to-left text.
+void MCLine::JustifySegment(MCSegment *p_segment, coord_t p_available_width)
+{
+    ClearJustification(p_segment);
+    
+    if (parent -> gettextalign() != kMCParagraphTextAlignJustify ||
+        parent -> getvgrid() ||
+        parent -> getbasetextdirection() == kMCTextDirectionRTL ||
+        p_segment -> GetHorizontalAlignment() != kMCSegmentTextHAlignLeft)
+        return;
+    
+    MCBlock *t_first, *t_last;
+    t_first = p_segment -> GetFirstBlock();
+    t_last = p_segment -> GetLastBlock();
+    
+    findex_t t_start, t_end;
+    t_start = t_first -> GetOffset();
+    t_end = t_last -> GetOffset() + t_last -> GetLength();
+    if (t_end <= t_start)
+        return;
+    
+    if (MCParagraph::TextIsLineBreak(parent -> GetCodepointAtIndex(t_end - 1)))
+        return;
+    
+    MCBlock *t_block;
+    t_block = t_first;
+    do
+    {
+        if (t_block -> is_rtl())
+            return;
+        t_block = t_block -> next();
+    }
+    while(t_block -> prev() != t_last);
+    
+    // Trim the spaces at either end of the line.
+    findex_t t_text_start, t_text_end;
+    t_text_start = t_start;
+    t_text_end = t_end;
+    while(t_text_end > t_text_start && MCParagraph::TextIsWordBreak(parent -> GetCodepointAtIndex(t_text_end - 1)))
+        t_text_end--;
+    while(t_text_start < t_text_end && MCParagraph::TextIsWordBreak(parent -> GetCodepointAtIndex(t_text_start)))
+        t_text_start++;
+    
+    // Count the spaces between the words, and measure the trailing spaces,
+    // which hang beyond the end of the justified text.
+    uindex_t t_gaps;
+    t_gaps = 0;
+    coord_t t_trailing_width;
+    t_trailing_width = 0;
+    t_block = t_first;
+    do
+    {
+        t_gaps += t_block -> CountJustifySpaces(t_text_start, t_text_end);
+        
+        findex_t t_block_end;
+        t_block_end = t_block -> GetOffset() + t_block -> GetLength();
+        if (t_block_end > t_text_end)
+        {
+            findex_t t_from;
+            t_from = MCU_max(t_text_end, t_block -> GetOffset());
+            t_trailing_width += t_block -> getsubwidth(NULL, 0, t_from, t_block_end - t_from);
+        }
+        
+        t_block = t_block -> next();
+    }
+    while(t_block -> prev() != t_last);
+    
+    if (t_gaps == 0)
+        return;
+    
+    coord_t t_slack;
+    t_slack = p_available_width - (p_segment -> GetContentLength() - t_trailing_width);
+    if (t_slack <= 0)
+        return;
+    
+    t_block = t_first;
+    do
+    {
+        t_block -> SetJustify(t_slack / t_gaps, t_text_start, t_text_end);
+        t_block = t_block -> next();
+    }
+    while(t_block -> prev() != t_last);
+    
+    p_segment -> ResetContentLength();
+}
+
 void MCLine::NoFlowLayout()
 {
     MCLine *test = DoLayout(false, 0);
@@ -772,6 +883,14 @@ MCLine *MCLine::DoLayout(bool p_flow, int16_t p_linewidth)
             t_remaining = sgptr->Fit(p_linewidth - t_segment_pos);
         else
             t_remaining = NULL;
+        
+        // Full justification applies to the text after the last tab of a
+        // line that was wrapped. Otherwise make sure none is left over from
+        // an earlier layout.
+        if (t_remaining != NULL)
+            JustifySegment(sgptr, p_linewidth - t_segment_pos);
+        else
+            ClearJustification(sgptr);
         
         // Fitting has been completed; get the width of the segment so that
         // the segment boundaries can be calculated
