@@ -35,6 +35,16 @@ esac
 
 fail() { echo "::error::$*"; exit 1; }
 
+# show_output DIR: a standalone's stdout (less the memory map) and the end of
+# its stderr, where VLC and the engine log.
+show_output() {
+    echo "--- stdout"
+    sed '/^maps:/,$d' "$1/out"
+    echo "--- stderr (last 80 lines)"
+    tail -80 "$1/err"
+    echo "---"
+}
+
 echo "::group::Install the engine's dependencies, without VLC"
 # The package's Depends (first of each set of alternatives, no versions),
 # less VLC: what a user's system has for a standalone to start at all.
@@ -79,7 +89,7 @@ run_app() {
     HXT_TEST_MEDIA="$VIDEO" xvfb-run -a -s "-screen 0 1280x1024x24" \
         timeout 120 "$app/App" "$script" >"$app/out" 2>"$app/err" || status=$?
     if [ "$status" != 0 ]; then
-        echo "--- stdout"; cat "$app/out"; echo "--- stderr (last 60 lines)"; tail -60 "$app/err"
+        show_output "$app"
         fail "$(basename "$app"): the standalone exited with status $status"
     fi
 }
@@ -92,29 +102,47 @@ on startup
 end startup
 EOF
 
+# Everything happens inside startup: a standalone whose only stack is this
+# windowless script can quit once startup returns, before a message sent
+# "in <time>" arrives. Each step is reported, and a script error is written
+# out rather than lost.
 cat > "$WORK/player.livecodescript" <<'EOF'
 script "PlayerCheck"
 on startup
-   send "runCheck" to me in 200 milliseconds
+   try
+      runCheck
+   catch tError
+      write "error: " & tError & return to stdout
+      quit 1
+   end try
+   quit 0
 end startup
 
-on runCheck
+command step pWhat
+   write "step: " & pWhat & return to stdout
+end step
+
+command runCheck
    local tPlayer, tMaps
+   step "create and open a stack"
    create stack "PlayerCheckWindow"
    set the rect of stack "PlayerCheckWindow" to 100,100,420,340
    open stack "PlayerCheckWindow"
+   step "create a player"
    create player "Video" in card 1 of stack "PlayerCheckWindow"
    put the long id of player "Video" of card 1 of stack "PlayerCheckWindow" into tPlayer
    set the rect of tPlayer to 0,0,160,120
+   step "set its filename to" && $HXT_TEST_MEDIA
    set the filename of tPlayer to $HXT_TEST_MEDIA
+   step "start it, and wait 3 seconds"
    start tPlayer
    wait 3 seconds with messages
    write "duration=" & the duration of tPlayer & return to stdout
    write "currentTime=" & the currentTime of tPlayer & return to stdout
    -- What this process has loaded, to show where VLC and FFmpeg came from.
+   step "read /proc/" & the processID & "/maps"
    put shell("cat /proc/" & the processID & "/maps") into tMaps
    write "maps:" & return & tMaps & return to stdout
-   quit 0
 end runCheck
 EOF
 
@@ -125,19 +153,20 @@ check_player() {
     duration="$(sed -n 's/^duration=\([0-9]*\).*/\1/p' "$app/out")"
     current="$(sed -n 's/^currentTime=\([0-9]*\).*/\1/p' "$app/out")"
     echo "$name: duration=$duration currentTime=$current"
+    grep -q '^maps:' "$app/out" || { show_output "$app"; fail "$name: the check script didn't finish"; }
     loaded="$(sed -n '/^maps:/,$p' "$app/out" | awk '{print $6}' |
               grep -E '/(libvlc|libvlccore|libav[a-z]*|libsw[a-z]*)\.so|_plugin\.so$' | sort -u || true)"
     outside="$(printf '%s\n' "$loaded" | grep -v "^$app/" | grep -v '^$' || true)"
     for want in "$app/lib/libvlc.so.5" "$app/lib/libvlccore.so.9" \
                 "$app/vlc-plugins/plugins/codec/libavcodec_plugin.so"; do
         grep -Fqx "$want" <<< "$loaded" || {
-            tail -60 "$app/err"; fail "$name: $want was not loaded"; }
+            show_output "$app"; fail "$name: $want was not loaded"; }
     done
     grep -q "^$app/lib/libavcodec\.so\." <<< "$loaded" || {
-        tail -60 "$app/err"; fail "$name: the standalone's FFmpeg (libavcodec) was not loaded"; }
+        show_output "$app"; fail "$name: the standalone's FFmpeg (libavcodec) was not loaded"; }
     [ -z "$outside" ] || fail "$name: loaded from outside the standalone: $(echo $outside)"
     if [ -z "$duration" ] || [ "$duration" -le 0 ] || [ -z "$current" ] || [ "$current" -le 0 ]; then
-        tail -60 "$app/err"; fail "$name: the video didn't play"
+        show_output "$app"; fail "$name: the video didn't play"
     fi
     if grep -Eqi "no suitable decoder|codec .* (is )?not supported" "$app/err"; then
         grep -Ei "decoder|codec" "$app/err" | head; fail "$name: VLC couldn't decode the video"
@@ -148,7 +177,7 @@ check_player() {
 echo "::group::1. A standalone without a player"
 make_app "$WORK/NoPlayer" 0
 run_app "$WORK/NoPlayer" "$WORK/start.livecodescript"
-grep -q '^started: ' "$WORK/NoPlayer/out" || fail "NoPlayer: the standalone didn't run its script"
+grep -q '^started: ' "$WORK/NoPlayer/out" || { show_output "$WORK/NoPlayer"; fail "NoPlayer: the standalone didn't run its script"; }
 cat "$WORK/NoPlayer/out"
 echo "NoPlayer: started with $(du -sh "$WORK/NoPlayer/lib" | cut -f1) of VLC in lib/"
 echo "::endgroup::"
