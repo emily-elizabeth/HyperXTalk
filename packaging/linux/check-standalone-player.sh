@@ -110,7 +110,7 @@ cat > "$WORK/player.livecodescript" <<'EOF'
 script "PlayerCheck"
 on startup
    try
-      runCheck
+      runPlayerCheck
    catch tError
       write "error: " & tError & return to stdout
       quit 1
@@ -118,32 +118,31 @@ on startup
    quit 0
 end startup
 
-command step pWhat
-   write "step: " & pWhat & return to stdout
-end step
+command reportProgress pWhat
+   write "progress: " & pWhat & return to stdout
+end reportProgress
 
-command runCheck
-   local tPlayer, tMaps
-   step "create and open a stack"
+command runPlayerCheck
+   local tMaps
+   reportProgress "create and open a stack"
    create stack "PlayerCheckWindow"
    set the rect of stack "PlayerCheckWindow" to 100,100,420,340
    open stack "PlayerCheckWindow"
-   step "create a player"
+   reportProgress "create a player"
    create player "Video" in card 1 of stack "PlayerCheckWindow"
-   put the long id of player "Video" of card 1 of stack "PlayerCheckWindow" into tPlayer
-   set the rect of tPlayer to 0,0,160,120
-   step "set its filename to" && $HXT_TEST_MEDIA
-   set the filename of tPlayer to $HXT_TEST_MEDIA
-   step "start it, and wait 3 seconds"
-   start tPlayer
+   set the rect of player "Video" of card 1 of stack "PlayerCheckWindow" to 0,0,160,120
+   reportProgress "set its filename to" && $HXT_TEST_MEDIA
+   set the filename of player "Video" of card 1 of stack "PlayerCheckWindow" to $HXT_TEST_MEDIA
+   reportProgress "start it, and wait 3 seconds"
+   start player "Video" of card 1 of stack "PlayerCheckWindow"
    wait 3 seconds with messages
-   write "duration=" & the duration of tPlayer & return to stdout
-   write "currentTime=" & the currentTime of tPlayer & return to stdout
+   write "duration=" & the duration of player "Video" of card 1 of stack "PlayerCheckWindow" & return to stdout
+   write "currentTime=" & the currentTime of player "Video" of card 1 of stack "PlayerCheckWindow" & return to stdout
    -- What this process has loaded, to show where VLC and FFmpeg came from.
-   step "read /proc/" & the processID & "/maps"
+   reportProgress "read /proc/" & the processID & "/maps"
    put shell("cat /proc/" & the processID & "/maps") into tMaps
    write "maps:" & return & tMaps & return to stdout
-end runCheck
+end runPlayerCheck
 EOF
 
 # check_player DIR: it played, and loaded VLC and FFmpeg from the standalone.
@@ -153,6 +152,10 @@ check_player() {
     duration="$(sed -n 's/^duration=\([0-9]*\).*/\1/p' "$app/out")"
     current="$(sed -n 's/^currentTime=\([0-9]*\).*/\1/p' "$app/out")"
     echo "$name: duration=$duration currentTime=$current"
+    if [ ! -s "$app/out" ]; then
+        show_output "$app"
+        fail "$name: the standalone wrote nothing: the check script probably didn't compile"
+    fi
     grep -q '^maps:' "$app/out" || { show_output "$app"; fail "$name: the check script didn't finish"; }
     loaded="$(sed -n '/^maps:/,$p' "$app/out" | awk '{print $6}' |
               grep -E '/(libvlc|libvlccore|libav[a-z]*|libsw[a-z]*)\.so|_plugin\.so$' | sort -u || true)"
