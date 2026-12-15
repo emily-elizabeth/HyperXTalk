@@ -2882,6 +2882,7 @@ extern MCExecEnumTypeInfo *kMCInterfaceFieldCursorMovementTypeInfo;
 extern MCExecEnumTypeInfo *kMCInterfaceTextDirectionTypeInfo;
 extern MCExecCustomTypeInfo *kMCInterfaceFieldTabAlignmentsTypeInfo;
 extern MCExecEnumTypeInfo* kMCInterfaceKeyboardTypeTypeInfo;
+extern MCExecEnumTypeInfo* kMCInterfaceFieldVerticalAlignTypeInfo;
 extern MCExecEnumTypeInfo* kMCInterfaceReturnKeyTypeTypeInfo;
 extern MCExecEnumTypeInfo *kMCInterfaceToolbarDisplayModeTypeInfo;
 

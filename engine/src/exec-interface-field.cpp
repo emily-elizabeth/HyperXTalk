@@ -126,6 +126,22 @@ static MCExecEnumTypeInfo _kMCInterfaceKeyboardTypeTypeInfo =
 
 MCExecEnumTypeInfo* kMCInterfaceKeyboardTypeTypeInfo = &_kMCInterfaceKeyboardTypeTypeInfo;
 
+static MCExecEnumTypeElementInfo _kMCInterfaceFieldVerticalAlignElementInfo[] =
+{
+    { "top", kMCInterfaceFieldVerticalAlignTop, false},
+    { "center", kMCInterfaceFieldVerticalAlignCenter, false},
+    { "bottom", kMCInterfaceFieldVerticalAlignBottom, false},
+};
+
+static MCExecEnumTypeInfo _kMCInterfaceFieldVerticalAlignTypeInfo =
+{
+    "Interface.FieldVerticalAlign",
+    sizeof(_kMCInterfaceFieldVerticalAlignElementInfo) / sizeof(MCExecEnumTypeElementInfo),
+    _kMCInterfaceFieldVerticalAlignElementInfo
+};
+
+MCExecEnumTypeInfo* kMCInterfaceFieldVerticalAlignTypeInfo = &_kMCInterfaceFieldVerticalAlignTypeInfo;
+
 static MCExecEnumTypeElementInfo _kMCInterfaceReturnKeyTypeElementInfo[] =
 {
     { "", kMCInterfaceReturnKeyTypeNone, false},
@@ -1806,6 +1822,26 @@ void MCField::SetEffectiveRectangle(MCExecContext& ctxt, MCRectangle p_rect)
 {
     MCObject::SetEffectiveRectangle(ctxt, p_rect);
     Redraw(true, textx, texty);
+}
+
+void MCField::GetVerticalTextAlign(MCExecContext& ctxt, intenum_t& r_align)
+{
+    r_align = static_cast<intenum_t>(vertical_align);
+}
+
+void MCField::SetVerticalTextAlign(MCExecContext& ctxt, intenum_t p_align)
+{
+    if (static_cast<intenum_t>(vertical_align) == p_align)
+        return;
+    
+    vertical_align = static_cast<MCInterfaceFieldVerticalAlign>(p_align);
+    
+    // Only the origin of the content moves: the layout itself is unchanged.
+    if (opened)
+    {
+        layer_redrawall();
+        replacecursor(False, True);
+    }
 }
 
 void MCField::GetKeyboardType(MCExecContext& ctxt, intenum_t& r_type)
