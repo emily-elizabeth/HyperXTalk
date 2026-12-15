@@ -229,6 +229,87 @@ jobs:
           if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────────────────────
+  # Documentation site
+  #
+  # Builds the Dictionary and the Guides as a static web site with
+  # tools/docs/build_docs_site.livecodescript, run headless by the Linux build
+  # above: the same pages the IDE shows, made by the same parser. Every run
+  # keeps the site as an artifact, so a pull request that breaks the docs
+  # fails here.
+  #
+  # The site is published to GitHub Pages only from main (or a run started by
+  # hand), and only where the repository variable PUBLISH_DOCS_SITE is "true".
+  # Pages has to be switched on first, with "GitHub Actions" as its source
+  # (Settings > Pages).
+  # ─────────────────────────────────────────────────────────────────────────────
+  docs-site:
+    name: Documentation site
+    needs: build-linux
+    runs-on: ubuntu-24.04     # the same system as the build
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The libraries the engine links against.
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev
+
+      - name: Download the Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-${{ inputs.build_type || 'Release' }}
+          path: linux-x86_64-bin
+
+      # Artifacts don't keep the executable bit.
+      - name: Make the build's programs executable
+        run: find linux-x86_64-bin -type f -exec chmod +x {} +
+
+      - name: Build the site
+        timeout-minutes: 10
+        run: |
+          linux-x86_64-bin/standalone-community -ui \
+            tools/docs/build_docs_site.livecodescript \
+            "$PWD" "$PWD/linux-x86_64-bin" "$PWD/docs-site"
+
+      # The engine can leave without an error and without the files.
+      - name: Check the site
+        run: |
+          for f in index.html api.html guide.html data/built_api.js data/built_guide.js html_viewer/js/dictionary_functions.js; do
+            test -s "docs-site/$f" || { echo "::error::docs-site/$f is missing or empty"; exit 1; }
+          done
+          du -sh docs-site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs-site
+
+  publish-docs-site:
+    name: Publish documentation site
+    if: >-
+      vars.PUBLISH_DOCS_SITE == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: docs-site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  # ─────────────────────────────────────────────────────────────────────────────
   # Linux arm64 / Raspberry Pi
   #
   # Built natively on GitHub's arm64 runner, inside a Debian 13 "Trixie"
@@ -256,7 +337,7 @@ jobs:
             ca-certificates git curl wget zip unzip xz-utils file \
             build-essential automake autoconf libtool cmake nasm \
             meson ninja-build gawk flex bison python3 python3-pil pkg-config \
-            dpkg-dev imagemagick \
+            dpkg-dev imagemagick rsync \
             libssl-dev libcurl4-openssl-dev libidn2-dev libbrotli-dev zlib1g-dev \
             libx11-dev libxext-dev libxrender-dev libxft-dev libxinerama-dev \
             libxrandr-dev libxcb1-dev libxv-dev libxcursor-dev libdbus-1-dev \
