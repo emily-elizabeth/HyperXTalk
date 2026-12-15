@@ -130,10 +130,10 @@ check_player() {
     outside="$(printf '%s\n' "$loaded" | grep -v "^$app/" | grep -v '^$' || true)"
     for want in "$app/lib/libvlc.so.5" "$app/lib/libvlccore.so.9" \
                 "$app/vlc-plugins/plugins/codec/libavcodec_plugin.so"; do
-        printf '%s\n' "$loaded" | grep -Fqx "$want" || {
+        grep -Fqx "$want" <<< "$loaded" || {
             tail -60 "$app/err"; fail "$name: $want was not loaded"; }
     done
-    printf '%s\n' "$loaded" | grep -q "^$app/lib/libavcodec\.so\." || {
+    grep -q "^$app/lib/libavcodec\.so\." <<< "$loaded" || {
         tail -60 "$app/err"; fail "$name: the standalone's FFmpeg (libavcodec) was not loaded"; }
     [ -z "$outside" ] || fail "$name: loaded from outside the standalone: $(echo $outside)"
     if [ -z "$duration" ] || [ "$duration" -le 0 ] || [ -z "$current" ] || [ "$current" -le 0 ]; then

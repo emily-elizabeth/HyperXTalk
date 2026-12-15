@@ -38,7 +38,9 @@
 # patchelf and readelf (binutils) on the build system. Fails rather than
 # stage an incomplete copy.
 
-set -euo pipefail
+set -Eeuo pipefail
+# Say where it stopped, rather than end with only a status.
+trap 'echo "stage-vlc.sh: failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 ENGINE="$1"
 DEST="$2"
@@ -62,9 +64,22 @@ echo "Staging VLC for standalones from $VLC_LIBDIR"
 HOST_SKIP='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libanl\.so|libmvec\.so|libstdc\+\+\.so|libgcc_s\.so|libatomic\.so|libGL\.so|libGLX|libGLU|libEGL|libOpenGL|libGLdispatch|libglapi|libgbm|libdrm|libwayland-|libva\.so|libva-|libvdpau\.so|libasound\.so|libX|libxcb|libxkbcommon)'
 
 # needed_of FILE: the sonames FILE links (DT_NEEDED)
-needed_of() { readelf -d "$1" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
-# resolve_in FILE SONAME: where the loader finds SONAME for FILE ("not" if nowhere)
-resolve_in() { ldd "$1" 2>/dev/null | awk -v n="$2" '$1 == n && $2 == "=>" { print $3; exit }'; }
+needed_of() { { readelf -d "$1" 2>/dev/null || true; } | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
+
+# resolve_in FILE SONAME: sets RESOLVED to where the loader finds SONAME for
+# FILE, or to empty if it doesn't. ldd runs once per file (its output is
+# kept), and nothing in the pipeline stops reading early: under pipefail a
+# reader that quits first kills ldd with SIGPIPE and fails the script.
+declare -A LDD_OUT=()
+RESOLVED=""
+resolve_in() {
+    local file="$1" name="$2"
+    if [ -z "${LDD_OUT[$file]+set}" ]; then
+        LDD_OUT[$file]="$(ldd "$file" 2>/dev/null || true)"
+    fi
+    RESOLVED="$(awk -v n="$name" '$1 == n && $2 == "=>" && $3 != "not" { p = $3 } END { print p }' \
+                <<< "${LDD_OUT[$file]}")"
+}
 
 # Everything the engine loads without VLC: on the user's system by definition.
 declare -A FROM_HOST=()
@@ -75,8 +90,8 @@ while [ "${#queue[@]}" -gt 0 ]; do
         case "$n" in libvlc.so*|libvlccore.so*) continue ;; esac
         [ -n "${FROM_HOST[$n]:-}" ] && continue
         FROM_HOST[$n]=1
-        p="$(resolve_in "$f" "$n")"
-        if [ -n "$p" ] && [ "$p" != "not" ]; then queue+=("$p"); fi
+        resolve_in "$f" "$n"
+        if [ -n "$RESOLVED" ]; then queue+=("$RESOLVED"); fi
     done < <(needed_of "$f")
 done
 
@@ -96,8 +111,9 @@ bundle_deps() {
             [[ "$n" =~ $HOST_SKIP ]] && continue
             [ -n "${FROM_HOST[$n]:-}" ] && continue
             [ -n "${BUNDLED[$n]:-}" ] && continue
-            p="$(resolve_in "$f" "$n")"
-            if [ -z "$p" ] || [ "$p" = "not" ]; then MISSING="$n (needed by $(basename "$f"))"; return 1; fi
+            resolve_in "$f" "$n"
+            p="$RESOLVED"
+            if [ -z "$p" ]; then MISSING="$n (needed by $(basename "$f"))"; return 1; fi
             cp -L "$p" "$into/$n"
             BUNDLED[$n]="$p"
             queue+=("$p")
