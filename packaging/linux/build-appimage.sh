@@ -107,13 +107,18 @@ if [ -d "$OUT_DIR/Externals" ]; then
     cp -a "$OUT_DIR/Externals/"* "$APPBIN/Externals/" 2>/dev/null || true
 fi
 
-# --- Runtime/Linux/x86-64 — standalone builder engine and support files ---
+# --- Runtime/Linux/<arch> — standalone builder engine and support files ---
 # revEnvironmentRuntimePath() = sToolsPath & "/Runtime", where sToolsPath is
 # item 1 to -3 of the home-stack path — i.e. usr/bin (parent of Toolset/).
 # So the Runtime tree must live at usr/bin/Runtime/, NOT usr/bin/Toolset/Runtime/.
 # revEngineCheck("Linux x64") checks for Runtime/Linux/x86-64/Standalone;
 # without it the "Linux x64" checkbox is hidden and the builder refuses to run.
-RUNTIME_LNX="$APPBIN/Runtime/Linux/x86-64"
+case "$(uname -m)" in
+    x86_64)        RUNTIME_ARCH="x86-64" ;;
+    aarch64|arm64) RUNTIME_ARCH="arm64" ;;
+    *)             RUNTIME_ARCH="$(uname -m)" ;;
+esac
+RUNTIME_LNX="$APPBIN/Runtime/Linux/$RUNTIME_ARCH"
 mkdir -p "$RUNTIME_LNX/Support" "$RUNTIME_LNX/Externals/Database Drivers"
 
 # Engine binary — must be the standalone-mode binary (compiled with
@@ -299,9 +304,19 @@ convert "$ICON_SRC" -resize 512x512 "$APPDIR/hyperxtalk.png"
 # (3) needs VLC_PLUGIN_PATH set so libvlccore can find them.
 # Dependencies of all three layers are bundled by the recursive ldd pass below.
 
-# Libraries that must come from the host (core OS ABI).
+# Libraries that must come from the host and must never be bundled:
+#   - Graphics/EGL stack: libGL, libEGL, libGLX, libOpenGL, libGLdispatch,
+#     libglapi -- tied to the host Mesa version and kernel DRM driver.
+#     Bundling libwayland caused Mesa's EGL driver to fail at load time:
+#     "undefined symbol: wl_fixes_interface" because Mesa was built against a
+#     newer libwayland than the one the AppImage was carrying.
+#   - Wayland client/cursor/egl/server -- host-ABI Wayland surface.
+#   - DRM/GBM -- kernel driver interface.
+#   - Core libc/runtime and X11 ABI (unchanged).
 SKIP_PATTERN="linux-vdso|ld-linux|libpthread|libdl|librt|libc\\.so|libm\\.so\
-|libGL\\.so|libEGL\\.so|libGLdispatch|libGLX\
+|libGL\\.so|libGLX|libEGL|libOpenGL\\.so|libGLdispatch|libglapi\\.so\
+|libwayland-client|libwayland-cursor|libwayland-egl|libwayland-server\
+|libdrm|libgbm\
 |libX11|libXext|libXfixes|libXrender|libXi|libxcb|libXau|libXdmcp\
 |libgcc_s|libstdc++"
 

@@ -253,16 +253,26 @@ static IO_stat MCS_lnx_shellread(int fd, char *&buffer, uint4 &buffersize, uint4
 
             // SN-2015-02-12: [[ Bug 14441 ]] poll might as well get signal interrupted
             //  and we don't want to miss the reading for that only reason.
+            // -- 2026-11-06: The old exit test also looked at errno after a
+            //  *successful* poll, where errno is just whatever the preceding
+            //  read() or the SIGCHLD handler left behind.  When that was not
+            //  EAGAIN/EINTR/EWOULDBLOCK, poll kept returning 1 (POLLIN/POLLHUP)
+            //  and the loop spun at 100% CPU, hanging e.g. the extension build
+            //  (server-community running extension-utils.lc on Debian).
+            //  Retry only when poll itself was interrupted; give up on a hard
+            //  poll error instead of spinning on it.
             int t_result;
             do
             {
                 t_result = poll(&t_poll_fd, 1, -1);
             }
-            while (t_result != 1 ||
-                   (errno != EAGAIN && errno != EINTR && errno != EWOULDBLOCK));
+            while (t_result == -1 && (errno == EINTR || errno == EAGAIN));
 
-            // SN-2015-02-26: [[ CID 37859 ]] Dead code removed (t_result is
-            //  always different from -1 here
+            if (t_result == -1)
+            {
+                MCshellfd = -1;
+                return IO_ERROR;
+            }
 #else
             if (MCscreen->wait(READ_INTERVAL, False, True))
             {
@@ -462,6 +472,11 @@ static void handle_signal(int sig)
         break;
     case SIGCHLD:
         {
+            // -- 2026-11-06: waitpid() in MCS_checkprocesses can change errno;
+            //  a signal handler must leave it as it found it, or code that was
+            //  interrupted between a system call and its errno check (such as
+            //  the shell() read loop) sees a stale value.
+            int t_saved_errno = errno;
 #ifdef FEATURE_MPLAYER
             MCPlayerHandle t_player = MCplayers;
             waitedpid = -1;
@@ -499,6 +514,7 @@ static void handle_signal(int sig)
 #else
             MCS_checkprocesses();
 #endif
+            errno = t_saved_errno;
         }
         break;
     case SIGALRM:
@@ -910,6 +926,73 @@ public:
         /* UNCHECKED */ t_path.Lock(*t_resolved_path);
         Boolean done = unlink(*t_path) == 0;
         return done;
+    }
+
+    virtual Boolean MoveFileToTrash(MCStringRef p_path)
+    {
+        MCAutoStringRefAsSysString t_path;
+        MCAutoStringRef t_resolved_path;
+        MCS_resolvepath(p_path, &t_resolved_path);
+        /* UNCHECKED */ t_path.Lock(*t_resolved_path);
+
+        // Prefer gio if available (covers most modern desktop Linux installs)
+        {
+            // Use execvp to avoid shell injection from paths with spaces or metacharacters.
+            pid_t t_pid = fork();
+            if (t_pid == 0)
+            {
+                // Child: redirect stderr, exec gio
+                int t_dev_null = open("/dev/null", O_WRONLY);
+                if (t_dev_null >= 0) dup2(t_dev_null, STDERR_FILENO);
+                execlp("gio", "gio", "trash", "--", *t_path, (char *)NULL);
+                _exit(127); // gio not found
+            }
+            else if (t_pid > 0)
+            {
+                int t_status = 0;
+                waitpid(t_pid, &t_status, 0);
+                if (WIFEXITED(t_status) && WEXITSTATUS(t_status) == 0)
+                    return True;
+            }
+        }
+
+        // XDG Trash spec fallback:
+        // Move file to ~/.local/share/Trash/files/ and write a .trashinfo
+        const char *t_home = getenv("HOME");
+        if (t_home == NULL)
+            return False;
+
+        char t_trash_files[PATH_MAX], t_trash_info[PATH_MAX];
+        snprintf(t_trash_files, sizeof(t_trash_files), "%s/.local/share/Trash/files", t_home);
+        snprintf(t_trash_info,  sizeof(t_trash_info),  "%s/.local/share/Trash/info",  t_home);
+        mkdir(t_trash_files, 0700);
+        mkdir(t_trash_info,  0700);
+
+        // Derive the destination name from the basename
+        const char *t_basename = strrchr(*t_path, '/');
+        t_basename = t_basename ? t_basename + 1 : *t_path;
+
+        char t_dest[PATH_MAX], t_info_file[PATH_MAX];
+        snprintf(t_dest,      sizeof(t_dest),      "%s/%s", t_trash_files, t_basename);
+        snprintf(t_info_file, sizeof(t_info_file),  "%s/%s.trashinfo", t_trash_info, t_basename);
+
+        if (rename(*t_path, t_dest) != 0)
+            return False;
+
+        // Write the .trashinfo metadata file
+        FILE *t_fp = fopen(t_info_file, "w");
+        if (t_fp != NULL)
+        {
+            // Get deletion time as ISO 8601 local time
+            time_t t_now = time(NULL);
+            struct tm *t_tm = localtime(&t_now);
+            char t_date[32];
+            strftime(t_date, sizeof(t_date), "%Y-%m-%dT%H:%M:%S", t_tm);
+            fprintf(t_fp, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", *t_path, t_date);
+            fclose(t_fp);
+        }
+
+        return True;
     }
 
     virtual Boolean RenameFileOrFolder(MCStringRef p_old_name, MCStringRef p_new_name)
@@ -1503,6 +1586,7 @@ public:
                 MCprocesses[MCnprocesses].mode = OM_NEITHER;
                 MCprocesses[MCnprocesses].ohandle = NULL;
                 MCprocesses[MCnprocesses].ihandle = NULL;
+                MCprocesses[MCnprocesses].retcode = 0;
                 if ((MCprocesses[MCnprocesses++].pid = fork()) == 0)
                 {
                     close(tochild[1]);
@@ -1593,18 +1677,38 @@ public:
         //  that MCScreen->wait can bring, and which was avoided in
         //  MCPosixSystem::Shell
 #ifdef _SERVER
-        pid_t t_wait_result;
-        int t_wait_stat;
-        t_wait_result = waitpid(MCprocesses[index].pid, &t_wait_stat, WNOHANG);
-        if (t_wait_result == 0)
+        // If CheckProcesses (or the SIGCHLD handler) has already reaped the
+        // child, it has stored the exit code and emptied the slot, and there
+        // is nothing to wait for: waitpid and kill with a pid of zero would
+        // act on the whole process group.
+        pid_t t_pid = MCprocesses[index].pid;
+        if (t_pid != 0)
         {
-            Kill(MCprocesses[index].pid, SIGKILL);
-            waitpid(MCprocesses[index].pid, &t_wait_stat, 0);
-        }
-        else
-            t_wait_stat = 0;
+            int t_wait_stat = 0;
+            pid_t t_wait_result;
+            t_wait_result = waitpid(t_pid, &t_wait_stat, WNOHANG);
+            if (t_wait_result == 0)
+            {
+                // It has closed its output but has not gone yet. Do not wait
+                // for it to finish in its own time (bug 14441).
+                Kill(t_pid, SIGKILL);
+                do
+                {
+                    t_wait_result = waitpid(t_pid, &t_wait_stat, 0);
+                }
+                while (t_wait_result == -1 && errno == EINTR);
+            }
 
-        MCprocesses[index].retcode = WEXITSTATUS(t_wait_stat);
+            // If the signal handler reached the child first, it has stored
+            // the exit code already. Otherwise the status is ours to store.
+            if (t_wait_result == t_pid)
+                MCprocesses[index].retcode = WEXITSTATUS(t_wait_stat);
+
+            // The child is gone, so forget its pid. Left in the table it made
+            // every later CheckProcesses call waitpid for a process that is
+            // no longer a child.
+            MCprocesses[index].pid = 0;
+        }
 #else
 
         if (MCprocesses[index].pid != 0)
@@ -2073,6 +2177,16 @@ public:
         // poll() has no FD_SETSIZE limitation; timeout in milliseconds.
         int t_poll_timeout_ms = (p_delay <= 0.0) ? 0 : (int)(p_delay * 1000.0 + 0.5);
 
+        // Honour GLib's own deadline (from g_main_context_query above).
+        // Without this, GLib timer sources -- the GTK3 frame clock,
+        // gtk_widget_queue_draw, menu/popover animations, WebKit timers and
+        // every g_timeout_add in the engine -- only fire when some unrelated
+        // X event happens to wake the poll, because the engine's p_delay can
+        // be the full wait() duration when no engine messages are pending.
+        // -1 means GLib has no timeout of its own.
+        if (t_glib_timeout >= 0 && t_glib_timeout < t_poll_timeout_ms)
+            t_poll_timeout_ms = t_glib_timeout;
+
         n = poll(t_poll_fds.Ptr(), (nfds_t)t_poll_fds.Size(), t_poll_timeout_ms);
 
         if (n <= 0)
@@ -2474,3 +2588,90 @@ bool MCS_get_browsers(MCStringRef &r_browsers)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+
+void MCS_show_in_finder(MCExecContext &ctxt, MCStringRef p_path)
+{
+    MCAutoStringRefAsSysString t_path_sys;
+    /* UNCHECKED */ t_path_sys.Lock(p_path);
+
+    const char *t_path = *t_path_sys;
+
+    // Derive the parent directory for fallback
+    char t_parent[PATH_MAX];
+    strncpy(t_parent, t_path, PATH_MAX - 1);
+    t_parent[PATH_MAX - 1] = '\0';
+    char *t_sep = strrchr(t_parent, '/');
+    if (t_sep != nullptr)
+        *t_sep = '\0';
+    else
+        strncpy(t_parent, ".", PATH_MAX - 1);
+
+    char t_cmd[PATH_MAX * 2 + 256];
+
+    // Check the desktop environment first so we can route to the most
+    // reliable method per DE before falling back to generic D-Bus.
+    const char *t_de = getenv("XDG_CURRENT_DESKTOP");
+    if (t_de == nullptr)
+        t_de = "";
+
+    // Cinnamon/MATE: call nemo directly — the D-Bus ShowItems path triggers
+    // a "cannot handle 'file' locations" error on some Nemo versions.
+    if ((strcasestr(t_de, "X-Cinnamon") != nullptr || strcasestr(t_de, "MATE") != nullptr)
+        && system("which nemo > /dev/null 2>&1") == 0)
+    {
+        snprintf(t_cmd, sizeof(t_cmd), "nemo \"%s\" > /dev/null 2>&1 &", t_path);
+        if (system(t_cmd) == 0)
+            return;
+    }
+
+    // XFCE: Thunar opens the folder but doesn't select the file — best we can do.
+    if (strcasestr(t_de, "XFCE") != nullptr && system("which thunar > /dev/null 2>&1") == 0)
+    {
+        snprintf(t_cmd, sizeof(t_cmd), "thunar \"%s\" > /dev/null 2>&1 &", t_parent);
+        if (system(t_cmd) == 0)
+            return;
+    }
+
+    // For GNOME (including Fedora 43+), KDE, and other DEs: use the
+    // org.freedesktop.FileManager1 D-Bus interface. Nautilus 43+ dropped
+    // --select so D-Bus is the only reliable way there.
+    // No & — we need the real exit code to know if the call succeeded.
+    if (system("which dbus-send > /dev/null 2>&1") == 0)
+    {
+        snprintf(t_cmd, sizeof(t_cmd),
+            "dbus-send --session --print-reply --reply-timeout=2000 "
+            "--dest=org.freedesktop.FileManager1 "
+            "/org/freedesktop/FileManager1 "
+            "org.freedesktop.FileManager1.ShowItems "
+            "array:string:\"file://%s\" string:\"\" "
+            "> /dev/null 2>&1",
+            t_path);
+        if (system(t_cmd) == 0)
+            return;
+    }
+
+    // CLI fallback for GNOME/KDE if D-Bus failed.
+    if ((strcasestr(t_de, "GNOME") != nullptr || strcasestr(t_de, "Unity") != nullptr || strcasestr(t_de, "Budgie") != nullptr)
+        && system("which nautilus > /dev/null 2>&1") == 0)
+    {
+        snprintf(t_cmd, sizeof(t_cmd), "nautilus --select \"%s\" > /dev/null 2>&1 &", t_path);
+        if (system(t_cmd) == 0)
+            return;
+    }
+    else if (strcasestr(t_de, "KDE") != nullptr && system("which dolphin > /dev/null 2>&1") == 0)
+    {
+        snprintf(t_cmd, sizeof(t_cmd), "dolphin --select \"%s\" > /dev/null 2>&1 &", t_path);
+        if (system(t_cmd) == 0)
+            return;
+    }
+
+    // Last resort: xdg-open on the parent folder
+    if (system("which xdg-open > /dev/null 2>&1") == 0)
+    {
+        snprintf(t_cmd, sizeof(t_cmd), "xdg-open \"%s\" > /dev/null 2>&1 &", t_parent);
+        system(t_cmd);
+    }
+}

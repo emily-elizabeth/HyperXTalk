@@ -1879,6 +1879,36 @@ void MCWebKitGTKBrowser::RequestSnapshot(void *ctx)
         (GAsyncReadyCallback)on_snapshot_done, b);
 }
 
+// True if two snapshot surfaces hold identical pixels.  Used to skip the
+// engine repaint when the 4 Hz snapshot poll finds nothing has changed —
+// a memcmp of the viewport is far cheaper than a full stack composite.
+static bool hxt_snapshots_equal(cairo_surface_t *a, cairo_surface_t *b)
+{
+    if (a == nil || b == nil)
+        return false;
+    if (cairo_surface_get_type(a) != CAIRO_SURFACE_TYPE_IMAGE ||
+        cairo_surface_get_type(b) != CAIRO_SURFACE_TYPE_IMAGE)
+        return false;
+
+    int t_w = cairo_image_surface_get_width(a);
+    int t_h = cairo_image_surface_get_height(a);
+    int t_stride = cairo_image_surface_get_stride(a);
+    if (t_w != cairo_image_surface_get_width(b) ||
+        t_h != cairo_image_surface_get_height(b) ||
+        t_stride != cairo_image_surface_get_stride(b) ||
+        cairo_image_surface_get_format(a) != cairo_image_surface_get_format(b))
+        return false;
+
+    cairo_surface_flush(a);
+    cairo_surface_flush(b);
+    const unsigned char *t_pa = cairo_image_surface_get_data(a);
+    const unsigned char *t_pb = cairo_image_surface_get_data(b);
+    if (t_pa == nil || t_pb == nil)
+        return false;
+
+    return memcmp(t_pa, t_pb, (size_t)t_stride * (size_t)t_h) == 0;
+}
+
 // static
 // Async completion for webkit_web_view_get_snapshot().
 // Stores the surface as "hxt-snapshot" on the web view, then calls
@@ -1899,6 +1929,15 @@ void MCWebKitGTKBrowser::on_snapshot_done(GObject *source, GAsyncResult *result,
     // Replace any previously cached snapshot.
     cairo_surface_t *t_old =
         (cairo_surface_t*)g_object_get_data(G_OBJECT(b->m_web_view), "hxt-snapshot");
+
+    // Nothing changed on the page: keep the cached surface and skip the
+    // repaint entirely (the common case for an idle, static page).
+    if (hxt_snapshots_equal(t_old, t_surf))
+    {
+        cairo_surface_destroy(t_surf);
+        return;
+    }
+
     if (t_old)
         cairo_surface_destroy(t_old);
     g_object_set_data(G_OBJECT(b->m_web_view), "hxt-snapshot", (gpointer)t_surf);

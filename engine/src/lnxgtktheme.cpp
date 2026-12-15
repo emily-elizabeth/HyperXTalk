@@ -228,6 +228,12 @@ static GtkWidgetState getpartandstate(const MCWidgetInfo &winfo, GtkThemeWidgetT
 	case WTHEME_TYPE_MENUITEMHIGHLIGHT:
 		moztype = MOZ_GTK_MENUITEMHIGHLIGHT;
 		break;
+	case WTHEME_TYPE_SLIDER_FILL_VERTICAL:
+		moztype = MOZ_GTK_SCALE_FILL_VERTICAL;
+		break;
+	case WTHEME_TYPE_SLIDER_FILL_HORIZONTAL:
+		moztype = MOZ_GTK_SCALE_FILL_HORIZONTAL;
+		break;
 	case WTHEME_TYPE_SLIDER_TRACK_VERTICAL:
 		moztype = MOZ_GTK_SCALE_TRACK_VERTICAL;
 		break;
@@ -306,8 +312,8 @@ void MCLinuxThemeFlushCache(void);
 
 // Called by the GLib main loop whenever org.freedesktop.portal.Settings emits
 // SettingChanged.  We only care about org.freedesktop.appearance / color-scheme;
-// for everything else we return early.  No cache update is needed here because
-// MCplatformIsDarkMode() always does a fresh synchronous Read.
+// for everything else we return early.  reload_theme() invalidates the
+// dark-mode cache, so the reload it drives does a fresh synchronous Read.
 static void on_portal_setting_changed(GDBusConnection * /*connection*/,
                                        const gchar     * /*sender*/,
                                        const gchar     * /*object_path*/,
@@ -544,8 +550,36 @@ static gboolean theme_poll_cb(gpointer /*data*/)
 // MCplatformSetPreferredAppearance() can hold it while it sets the same property.
 static bool s_reload_in_progress = false;
 
+// ── Dark-mode answer cache ───────────────────────────────────────────────────
+// MCLinuxSystemIsDarkMode() makes a synchronous D-Bus round trip to the
+// settings portal (plus possible GSettings lookups).  Each one is fast, but it
+// is asked constantly: every `the systemAppearance` in IDE script (revIDEColor,
+// per-tool loops in the Tools palette, ...) and MCNativeTheme::
+// isdarkmodeactive() while drawing buttons.  Opening one window in the IDE made
+// hundreds of these calls -- ~1.5 s spent blocked on D-Bus.
+//
+// The answer is cached and invalidated whenever the desktop reports a change.
+// Every change path (portal SettingChanged, GSettings color-scheme,
+// notify::gtk-theme-name, the 2 s colour poll, preferredAppearance) funnels
+// through reload_theme(), which invalidates at entry -- even when its
+// re-entrancy guard turns the call into a no-op -- so the reload and the
+// systemAppearanceChanged message it sends always see a fresh read.  It also
+// invalidates on exit, because load() refreshes the luminance fallback mid-way.
+// The short TTL is a safety net for any change that arrives without a signal.
+static bool   s_dark_cache_valid = false;
+static bool   s_dark_cache_value = false;
+static gint64 s_dark_cache_time  = 0;
+static const gint64 kDarkCacheTTL = 1000000;   // 1 s, in microseconds
+
+static void MCLinuxInvalidateDarkModeCache(void)
+{
+	s_dark_cache_valid = false;
+}
+
 static gboolean reload_theme(void)
 {
+	MCLinuxInvalidateDarkModeCache();
+
 	if (s_reload_in_progress)
 		return TRUE;
 	s_reload_in_progress = true;
@@ -587,6 +621,10 @@ static gboolean reload_theme(void)
 		// Notify scripts that the system appearance may have changed.
 		MCPlatformHandleSystemAppearanceChanged();
 	}
+	// load() above may have refreshed state the dark-mode check falls back on
+	// (luminance, session prefer-dark), so don't let an answer computed
+	// mid-reload outlive the reload.
+	MCLinuxInvalidateDarkModeCache();
 	s_reload_in_progress = false;
 	return (TRUE);
 }
@@ -700,18 +738,20 @@ static void MCLinuxNoteSessionPreferDark(GtkSettings *p_settings)
 }
 
 // The desktop's own dark-mode setting, ignoring the preferredAppearance.
-static bool MCLinuxSystemIsDarkMode(void)
+// Uncached: always queries the portal / GSettings / theme.  Callers should use
+// MCLinuxSystemIsDarkMode(), which caches this (see s_dark_cache_valid).
+static bool MCLinuxSystemIsDarkModeUncached(void)
 {
 	bool t_gnome = MCLinuxDesktopUsesColorScheme();
 
 	// ── 1. XDG Desktop Portal — live synchronous read ─────────────────────────
-	// Always read fresh from the portal rather than from a cached bool.  A
-	// cached value is inherently stale during live switches: the portal
+	// Read fresh from the portal here.  During live switches the portal
 	// SettingChanged signal, the GtkSettings XSETTINGS notify, and the GTK
-	// theme-name notify all arrive in non-deterministic order, so whichever
-	// triggers this call first would see the wrong cached state.  A fresh
-	// synchronous D-Bus call to the local portal service is < 1 ms and gives
-	// the unambiguous current truth with no feedback-loop risk.
+	// theme-name notify arrive in non-deterministic order; each of them goes
+	// through reload_theme(), which invalidates the cache in
+	// MCLinuxSystemIsDarkMode() first, so whichever arrives first still gets
+	// a fresh read.  A single call is < 1 ms, but callers ask hundreds of
+	// times per window open, hence the cache wrapper.
 	//
 	// "prefer-dark" and "prefer-light" are answers on every desktop; "no
 	// preference" is an answer (light) only where the colour scheme is the
@@ -815,6 +855,18 @@ static bool MCLinuxSystemIsDarkMode(void)
 		return s_luminance_dark;
 
 	return false;
+}
+
+static bool MCLinuxSystemIsDarkMode(void)
+{
+	gint64 t_now = g_get_monotonic_time();
+	if (s_dark_cache_valid && t_now - s_dark_cache_time < kDarkCacheTTL)
+		return s_dark_cache_value;
+
+	s_dark_cache_value = MCLinuxSystemIsDarkModeUncached();
+	s_dark_cache_time  = t_now;
+	s_dark_cache_valid = true;
+	return s_dark_cache_value;
 }
 
 extern "C" void MCplatformGetWindowBackgroundColor(char *p_buf, size_t p_buflen)
@@ -1429,31 +1481,31 @@ void MCNativeTheme::getscrollbarrects(const MCWidgetInfo & winfo,
 					real8 height = srect.height - (sbdecarrowrect.height + sbincarrowrect.height) - (troughBorder * 2);
 					if (range != 0.0 && fabs(sbinfo->endvalue - sbinfo->startvalue) != sbinfo->thumbsize)
 					{
+						// Normalised 0→1 fraction before fabs so direction is preserved
+						// for reversed sliders (startValue > endValue).
+						real8 t_fraction = (sbinfo->thumbpos - sbinfo->startvalue) / range;
 						int2 miny = sbthumbrect.y;
-
 
 						real8 offset = height * (sbinfo->thumbpos - sbinfo->startvalue);
 						sbthumbrect.y += (int2) (offset / range);
 						range = fabs(range);
 						sbthumbrect.height = (uint2)(sbinfo->thumbsize * height / range);
-						uint2 minsize = srect.width;
+						// Minimum thumb height = GTK-metric track width (sbthumbrect.width,
+						// already set to trackwidth above), not srect.width.  This keeps
+						// the thumb proportional to the GTK theme regardless of widget size
+						// and keeps sbthumbrect strictly within the track.
+						uint2 minsize = (uint2)sbthumbrect.width;
 						if (sbthumbrect.height < minsize)
 						{
-							uint2 diff =
-								minsize -
-								sbthumbrect.height;
+							uint2 diff = minsize - sbthumbrect.height;
 							sbthumbrect.height = minsize;
-							sbthumbrect.y -=
-								(int2) (diff *
-										(sbinfo->
-										 thumbpos +
-										 sbinfo->
-										 thumbsize -
-										 sbinfo->
-										 startvalue) /
-										range);
+							sbthumbrect.y -= (int2)(diff * t_fraction);
+							// Clamp so thumb stays strictly inside the track.
+							int2 maxy = miny + (int2)height - (int2)minsize;
 							if (sbthumbrect.y < miny)
 								sbthumbrect.y = miny;
+							if (sbthumbrect.y > maxy)
+								sbthumbrect.y = maxy;
 						}
 					}
 					else
@@ -1516,29 +1568,29 @@ void MCNativeTheme::getscrollbarrects(const MCWidgetInfo & winfo,
 					if (range != 0.0 && fabs(sbinfo->endvalue - sbinfo->startvalue) != sbinfo->thumbsize)
 					{
 
+						// Normalised 0→1 fraction before fabs so direction is preserved
+						// for reversed sliders (startValue > endValue).
+						real8 t_fraction = (sbinfo->thumbpos - sbinfo->startvalue) / range;
 						int2 minx = sbthumbrect.x;
+
 						real8 offset = (width * (sbinfo->thumbpos - sbinfo->startvalue));
 						sbthumbrect.x += (int2)(offset / range);
 						range = fabs(range);
 						sbthumbrect.width = (uint2) ((slider?0:sbinfo->thumbsize) * width / range);
-						uint2 minsize = srect.height;
+						// Minimum thumb width = GTK-metric track height (sbthumbrect.height,
+						// already set to trackheight above), not srect.height.
+						uint2 minsize = (uint2)sbthumbrect.height;
 						if (sbthumbrect.width < minsize)
 						{
-							uint2 diff =
-								minsize -
-								sbthumbrect.width;
+							uint2 diff = minsize - sbthumbrect.width;
 							sbthumbrect.width = minsize;
-							sbthumbrect.x -=
-								(int2) (diff *
-										(sbinfo->
-										 thumbpos +
-										 (slider?0:sbinfo->
-										  thumbsize) -
-										 sbinfo->
-										 startvalue) /
-										range);
+							sbthumbrect.x -= (int2)(diff * t_fraction);
+							// Clamp so thumb stays strictly inside the track.
+							int2 maxx = minx + (int2)width - (int2)minsize;
 							if (sbthumbrect.x < minx)
 								sbthumbrect.x = minx;
+							if (sbthumbrect.x > maxx)
+								sbthumbrect.x = maxx;
 						}
 
 					}
@@ -2075,7 +2127,6 @@ void MCNativeTheme::drawSlider(MCDC *dc, const MCWidgetInfo &winfo,
 	        winfo.type != WTHEME_TYPE_SMALLSCROLLBAR)
 		return;
 
-	//draw arrows
 	MCWidgetInfo twinfo = winfo;
 	MCRectangle sbincarrowrect, sbdecarrowrect, sbthumbrect,
 	sbinctrackrect, sbdectrackrect;
@@ -2086,20 +2137,48 @@ void MCNativeTheme::drawSlider(MCDC *dc, const MCWidgetInfo &winfo,
 	                  sbinctrackrect, sbdectrackrect);
 	getwidgetrect(winfo, WTHEME_METRIC_DRAWSIZE, drect, rangerect);
 	uint4 sbpartdefaultstate = winfo.state & WTHEME_STATE_DISABLED ? WTHEME_STATE_DISABLED : WTHEME_STATE_CLEAR;
-	memset(&twinfo, 0, sizeof(MCWidgetInfo));	//clear widget info
-	twinfo.type = winfo.attributes & WTHEME_ATT_SBVERTICAL
-	              ? WTHEME_TYPE_SLIDER_TRACK_VERTICAL
-	              : WTHEME_TYPE_SLIDER_TRACK_HORIZONTAL;
+
+	// For a reversed slider (startvalue > endvalue), swap dec/inc so the
+	// accent fill always covers the low-value side of the track.
+	if (winfo.data != nil)
+	{
+		MCWidgetScrollBarInfo *t_sb = (MCWidgetScrollBarInfo *)winfo.data;
+		if (t_sb->startvalue > t_sb->endvalue)
+		{
+			MCRectangle t_tmp = sbdectrackrect;
+			sbdectrackrect = sbinctrackrect;
+			sbinctrackrect = t_tmp;
+		}
+	}
+
+	memset(&twinfo, 0, sizeof(MCWidgetInfo));
+	// HXT themes: the parts are painted for the same object as the whole
+	twinfo.whichobject = winfo.whichobject;
+	bool t_vertical = (winfo.attributes & WTHEME_ATT_SBVERTICAL) != 0;
+	bool t_disabled = (winfo.state & WTHEME_STATE_DISABLED) != 0;
+
+	// Draw the full GTK trough (neutral colour).
+	twinfo.type  = t_vertical ? WTHEME_TYPE_SLIDER_TRACK_VERTICAL
+	                           : WTHEME_TYPE_SLIDER_TRACK_HORIZONTAL;
 	twinfo.state = sbpartdefaultstate;
 	if (winfo.part == WTHEME_PART_TRACK_DEC)
 		twinfo.state = winfo.state;
 	drawwidget(dc, twinfo, rangerect);
-	if(sbthumbrect.height && sbthumbrect.width)
+
+	// Draw the GTK accent fill on the low-value side of the track.
+	if (!t_disabled && sbdectrackrect.width > 0 && sbdectrackrect.height > 0)
 	{
-		//draw thumb - use slider thumb, not scrollbar thumb!
-		twinfo.type = winfo.attributes & WTHEME_ATT_SBVERTICAL
-		              ? WTHEME_TYPE_SLIDER_THUMB_VERTICAL
-		              : WTHEME_TYPE_SLIDER_THUMB_HORIZONTAL;
+		twinfo.type  = t_vertical ? WTHEME_TYPE_SLIDER_FILL_VERTICAL
+		                           : WTHEME_TYPE_SLIDER_FILL_HORIZONTAL;
+		twinfo.state = sbpartdefaultstate;
+		drawwidget(dc, twinfo, sbdectrackrect);
+	}
+
+	// Draw the GTK thumb on top.
+	if (sbthumbrect.height && sbthumbrect.width)
+	{
+		twinfo.type  = t_vertical ? WTHEME_TYPE_SLIDER_THUMB_VERTICAL
+		                           : WTHEME_TYPE_SLIDER_THUMB_HORIZONTAL;
 		twinfo.state = sbpartdefaultstate;
 		if (winfo.part == WTHEME_PART_THUMB)
 			twinfo.state = winfo.state;
@@ -2143,6 +2222,8 @@ void MCNativeTheme::drawScrollbar(MCDC *dc, const MCWidgetInfo &winfo,
 
 	uint4 sbpartdefaultstate = winfo.state & WTHEME_STATE_DISABLED ? WTHEME_STATE_DISABLED : WTHEME_STATE_CLEAR;
 	memset(&twinfo, 0, sizeof(MCWidgetInfo));	//clear widget info
+	// HXT themes: the parts are painted for the same object as the whole
+	twinfo.whichobject = winfo.whichobject;
 
 	// Crux needs the track to be the same size as the actual scroll bar, so we
 	// paint that first.
@@ -2294,6 +2375,34 @@ Boolean MCNativeTheme::drawwidget(MCDC *dc, const MCWidgetInfo & winfo,
 
 	if (rect.width <= 0 || rect.height <= 0)
 		return False;
+
+	// HXT colour themes: GTK draws in the system's colours, which do not suit
+	// an object whose stack has a colour theme, so such a control is painted
+	// in the theme's colours instead. Controls made of parts (scrollbar,
+	// slider, progress bar, combo box) carry on below and come back here for
+	// each part.
+	if (winfo.type != WTHEME_TYPE_SLIDER && winfo.type != WTHEME_TYPE_SCROLLBAR &&
+	    winfo.type != WTHEME_TYPE_PROGRESSBAR && winfo.type != WTHEME_TYPE_COMBO)
+	{
+		MCThemedControlPalette t_pal;
+		if (MCThemeGetThemedControlPalette(winfo.whichobject, t_pal))
+		{
+			MCRectangle t_paint_rect = crect;
+			if (winfo.type == WTHEME_TYPE_CHECKBOX || winfo.type == WTHEME_TYPE_RADIOBUTTON)
+			{
+				// The rect is the indicator plus its spacing, the full height
+				// of the button: paint a square indicator in the middle of it.
+				uint2 t_size = t_paint_rect.width < t_paint_rect.height ? t_paint_rect.width : t_paint_rect.height;
+				if (t_size > 16)
+					t_size = 16;
+				t_paint_rect.x += (t_paint_rect.width - t_size) / 2;
+				t_paint_rect.y += (t_paint_rect.height - t_size) / 2;
+				t_paint_rect.width = t_paint_rect.height = t_size;
+			}
+			if (MCThemeDrawThemedControl(dc, winfo, t_paint_rect, t_pal))
+				return True;
+		}
+	}
 	
 	// -- tperry 15-11-2025: GTK3 - create/resize offscreen window as needed
 	if (gtkpix_offscreen == NULL || gtkpixrect.width != rect.width || gtkpixrect.height != rect.height)
@@ -2623,6 +2732,12 @@ static GdkPixbuf* drawtheme_gtk3_direct(MCThemeDrawInfo &p_info)
 	{
 		surface = moz_gtk_scale_thumb_paint_to_surface(
 			p_info.moztype, &p_info.drect, &p_info.state, &widget_width, &widget_height);
+	}
+	else if (p_info.moztype == MOZ_GTK_SCALE_FILL_HORIZONTAL ||
+	         p_info.moztype == MOZ_GTK_SCALE_FILL_VERTICAL)
+	{
+		surface = moz_gtk_scale_fill_paint_to_surface(
+			p_info.moztype, &p_info.drect, &widget_width, &widget_height);
 	}
 	else if (p_info.moztype == MOZ_GTK_SCROLLBAR_THUMB_HORIZONTAL || 
 	         p_info.moztype == MOZ_GTK_SCROLLBAR_THUMB_VERTICAL)
@@ -2961,6 +3076,8 @@ bool MCThemeDraw(MCGContextRef p_context, MCThemeDrawType p_type, MCThemeDrawInf
 		    p_info->moztype == MOZ_GTK_SCALE_TRACK_VERTICAL ||
 		    p_info->moztype == MOZ_GTK_SCALE_THUMB_HORIZONTAL ||
 		    p_info->moztype == MOZ_GTK_SCALE_THUMB_VERTICAL ||
+		    p_info->moztype == MOZ_GTK_SCALE_FILL_HORIZONTAL ||
+		    p_info->moztype == MOZ_GTK_SCALE_FILL_VERTICAL ||
 		    p_info->moztype == MOZ_GTK_SCROLLBAR_THUMB_HORIZONTAL ||
 		    p_info->moztype == MOZ_GTK_SCROLLBAR_THUMB_VERTICAL ||
 		    p_info->moztype == MOZ_GTK_SCROLLBAR_TRACK_HORIZONTAL ||

@@ -103,7 +103,8 @@ private command __extensionInstallPackage pPackageLocation
    put __extensionCacheID("download_package_path", pPackageLocation) \
          into tCacheIndex
    if tCacheIndex is not a number then
-      put the number of elements of sExtensions + 1 into tCacheIndex
+      //put the number of elements of sExtensions + 1 into tCacheIndex
+      put __extensionNewCacheIndex() into tCacheIndex
       __extensionPropertySet tCacheIndex, "download_package_path", pPackageLocation
       __extensionUpdateUIWithPackage tCacheIndex, pPackageLocation
    end if
@@ -316,7 +317,8 @@ private command __extensionDownloadBegin pExtensionUrl, pType, pCallbackObject, 
    
    # If the extension cache ID couldn't be found, generate a new one
    if tCacheIndex is empty then 
-      put the number of elements of sExtensions + 1 into tCacheIndex
+      //put the number of elements of sExtensions + 1 into tCacheIndex
+      put __extensionNewCacheIndex() into tCacheIndex
    end if
    
    # Add callback data to cache
@@ -910,31 +912,25 @@ treated as a script library in the raw: the same generators the build and
 the Extension Builder use produce its api.lcdoc from the doc comments and
 its manifest.xml from the library-level block. A folder that already has a
 manifest, holds no script, more than one, or an LCB source, is left alone.
-A folder with one of the two files but not the other is left alone as well,
-and named in the result, so the developer can delete the one present and
-have both regenerated.
+A script library folder with one of the two files but not the other has
+the missing one generated: the api.lcdoc from the script, or the
+manifest.xml from the api.lcdoc. The file already there is not touched.
 */
 command revIDEExtensionPackageBareScriptLibrary pFolder
    local tHasManifest, tHasDocs
+   # A compiled extension (an LCB widget or library installed from a
+   # package) has a manifest and often no api.lcdoc. It is not a script
+   # library, so there is nothing to generate or to warn about.
+   if there is a file (pFolder & slash & "module.lcm") then
+      return empty
+   end if
    put there is a file (pFolder & slash & "manifest.xml") into tHasManifest
    put there is a file (pFolder & slash & "api.lcdoc") into tHasDocs
    if tHasManifest and tHasDocs then
       return empty
    end if
-   if tHasManifest or tHasDocs then
-      local tPresent, tMissing
-      if tHasManifest then
-         put "manifest.xml" into tPresent
-         put "api.lcdoc" into tMissing
-      else
-         put "api.lcdoc" into tPresent
-         put "manifest.xml" into tMissing
-      end if
-      return "The script library folder" && pFolder && "has" && tPresent && \
-            "but no" && tMissing & ". Delete" && tPresent && "(keep the script)" && \
-            "and both" && tPresent && "and" && tMissing && "will be regenerated" && \
-            "from the script at the next launch."
-   end if
+   -- Only a folder holding exactly one script and no LCB source is a script
+   -- library; any other folder is left alone.
    local tFiles, tScripts, tModules
    put files(pFolder) into tFiles
    put tFiles into tScripts
@@ -948,9 +944,16 @@ command revIDEExtensionPackageBareScriptLibrary pFolder
    if there is no stack "revDocsParser" then
       return "The docs parser is not available"
    end if
+   -- Generate whichever of the two files is missing, and leave one that is
+   -- already there as it is: the api.lcdoc comes from the script, the
+   -- manifest.xml from the api.lcdoc.
    try
-      extensionExtractDocs "revDocsParser", pFolder, pFolder & slash & tScripts
-      extensionGenerateManifestForLCSExtension "revDocsParser", pFolder
+      if not tHasDocs then
+         extensionExtractDocs "revDocsParser", pFolder, pFolder & slash & tScripts
+      end if
+      if not tHasManifest then
+         extensionGenerateManifestForLCSExtension "revDocsParser", pFolder
+      end if
    catch tError
       return tError
    end try
@@ -1282,7 +1285,8 @@ private command __revIDELCBExtensionLoad pID, pFolder, pVersion, pStatus, \
    
    # If no entry is in the cache, create one
    if tCacheIndex is not a number then
-      put the number of elements of sExtensions + 1 into tCacheIndex
+      //put the number of elements of sExtensions + 1 into tCacheIndex
+      put __extensionNewCacheIndex() into tCacheIndex
       __extensionPropertySet tCacheIndex, "install_path", pFolder
    end if
    
@@ -1404,7 +1408,8 @@ private command __revIDELCSExtensionLoad pFullPath, pFolder, pVersion, pStatus, 
    
    # If no entry is in the cache, create one
    if tCacheIndex is not a number then
-      put the number of elements of sExtensions + 1 into tCacheIndex
+      //put the number of elements of sExtensions + 1 into tCacheIndex
+      put __extensionNewCacheIndex() into tCacheIndex
       __extensionPropertySet tCacheIndex, "install_path", pFolder
    end if
    
@@ -1963,3 +1968,18 @@ command revIDEExtensionLaunchSampleStack pSampleStack
     ## Open the sample stack
     open stack pSampleStack
 end revIDEExtensionLaunchSampleStack
+
+
+// HXT, thanks to Seth Morrow for the code
+private function __extensionNewCacheIndex
+   local tMax
+   put 0 into tMax
+
+   repeat for each key tExtensionID in sExtensions
+      if tExtensionID is an integer and tExtensionID > tMax then
+         put tExtensionID into tMax
+      end if
+   end repeat
+
+   return tMax + 1
+end __extensionNewCacheIndex

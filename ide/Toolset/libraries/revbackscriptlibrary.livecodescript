@@ -31,6 +31,22 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
    pass systemAppearanceChanged
 end systemAppearanceChanged
 
+## HXT themes: the engine sends themeChanged to the current card of a stack
+## when its theme (the lightTheme or the darkTheme of the stack) is set. Pass
+## it on to the stack's Data Grids and widgets as for an appearance change, so
+## that they paint again with the new theme's colours.
+on themeChanged
+   local tTarget, tStack
+   put the long id of the target into tTarget
+   if word 1 of tTarget is "card" then
+      put ideStackOfObject(tTarget) into tStack
+      if exists(tStack) and not revIDEStackIsIDEStack(tStack) then
+         __ForwardAppearanceChangeToDataGrids tStack, the systemAppearance, the systemWindowColor, the systemTextColor
+      end if
+   end if
+   pass themeChanged
+end themeChanged
+
 private command __ForwardAppearanceChangeToDataGrids pStack, pMode, pWindowColor, pTextColor
    -- Walks every control (nested ones included) of every card of pStack:
    --   * Data Grids get the systemAppearanceChanged message dispatched to them
@@ -2180,13 +2196,25 @@ on revSEDelayTogglePalettes pShow
       end repeat
       
       delete variable sHiddenPalettes
+      
+      # Docked layout: the panes are back, so lay them out again (the
+      # divider between them, and the area left for the user's stacks).
+      revIDEDockLayout
    else
       if the mode of stack "revErrorDisplay" is not 0 and revIDEGetPreference("cSEHideErrors") then
          hide stack "revErrorDisplay"
          put empty into sHiddenPalettes["revErrorDisplay"]
       end if
       
-      if the cSEHidePalettes of stack "revPreferences" then
+      # Docked layout: the docked panes (and the dividers between them)
+      # fill the edges of the screen and would sit on top of the Script
+      # Editor, so they always make way for it, as if both of these
+      # preferences were ticked. Everything else, a detached pane included,
+      # is an ordinary palette and follows the preferences.
+      local tHidePalettes, tDocked
+      put the cSEHidePalettes of stack "revPreferences" is true into tHidePalettes
+      put revIDEDockIsOn() into tDocked
+      if tHidePalettes or tDocked then
          local tOpenStacks
          put the openStacks into tOpenStacks
          repeat for each line tStackName in tOpenStacks
@@ -2196,6 +2224,12 @@ on revSEDelayTogglePalettes pShow
             
             if not the visible of stack tStackName then
                next repeat
+            end if
+            
+            if not tHidePalettes then
+               if not (revIDEDockManages(tStackName) or tStackName begins with "revIDEDockDivider") then
+                  next repeat
+               end if
             end if
             
             if (tStackName is not among the items of kDontHide) and the mode of stack tStackName is 4 then
@@ -2215,7 +2249,7 @@ on revSEDelayTogglePalettes pShow
          end repeat
       end if
       -- must be after the others
-      if the mode of stack "Message Box" is not 0 and revIDEGetPreference("cSEHideMessageBox") then
+      if the mode of stack "Message Box" is not 0 and (revIDEGetPreference("cSEHideMessageBox") or (tDocked and revIDEDockManages("Message Box"))) then
          hide stack "Message Box"
          put empty into sHiddenPalettes["Message Box"]
       end if

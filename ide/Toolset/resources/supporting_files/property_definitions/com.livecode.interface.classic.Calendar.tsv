@@ -1,0 +1,29 @@
+Property : optional getter : optional setter	Label	Section	Editor	User Visible	Read Only	Group	Default	Options	Subsection	min	max	step
+type	calendar											
+title	Calendar											
+svgicon	M12 8H88A8 8 0 0 1 96 16V72A8 8 0 0 1 88 80H12A8 8 0 0 1 4 72V16A8 8 0 0 1 12 8Z M10 28V74H90V28Z M26 0H34V14H26Z M66 0H74V14H66Z M20 36H32V46H20Z M44 36H56V46H44Z M68 36H80V46H68Z M20 56H32V66H20Z M44 56H56V66H44Z											
+												
+-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----
+name							Calendar					
+hxtDate:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Date	Basic	com.livecode.pi.string	true	false		no_default					
+hxtMinDate:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Earliest date	Basic	com.livecode.pi.string	true	false		no_default					
+hxtMaxDate:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Latest date	Basic	com.livecode.pi.string	true	false		no_default					
+hxtFirstDayOfWeek:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Week starts on	Basic	com.livecode.pi.enum	true	false		no_default	auto,Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday				
+hxtAppearance:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Appearance	Basic	com.livecode.pi.enum	true	false		no_default	auto,light,dark				
+hxtAccentColor:revIDEGetDatePickerProperty:revIDESetDatePickerProperty	Accent color	Basic	com.livecode.pi.color	true	false		no_default					
+tooltip												
+visible												
+disabled												
+layerMode												
+customProperties												
+textFont												
+textSize												
+textStyle												
+lockLoc							false					
+blendLevel												
+ink												
+dropShadow												
+innerShadow												
+outerGlow												
+innerGlow												
+colorOverlay												

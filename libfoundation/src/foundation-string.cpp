@@ -3676,7 +3676,39 @@ static bool __MCStringFind(MCStringRef self, MCRange p_range, MCStringRef p_need
         codepoint_t t_codepoint =  MCStringGetCodepointAtIndex(p_needle, 0);
         // if codepoint is among first 64 ASCII characters then do case and form sensitive comparison.
         if (t_codepoint < 0x41)
+        {
             p_options = kMCStringOptionCompareExact;
+            
+            // Fast path: exact search for a single ASCII char in a UTF-16
+            // string -- the line / item / column delimiter case (return,
+            // tab, comma, ...).  MCUnicodeFind tries a match at every
+            // position via MCUnicodeSharedPrefix, which heap-allocates two
+            // MCTextFilter objects per position; on any text containing a
+            // non-ASCII character that made "line N of", "the number of
+            // lines", lineOffset, split and repeat-for-each-line an order of
+            // magnitude slower than on native text (malloc/free was ~45% of
+            // CPU when editing a large script).
+            //
+            // An exact compare does no case folding or normalisation, and an
+            // ASCII code unit can never be part of a surrogate pair, so the
+            // first matching code unit is exactly what MCUnicodeFind returns,
+            // with a matched length of 1.
+            if (!self_native)
+            {
+                const unichar_t *t_chars = self -> chars + p_range . offset;
+                const unichar_t t_needle_unit = (unichar_t)t_codepoint;
+                for (uindex_t i = 0; i < p_range . length; i++)
+                {
+                    if (t_chars[i] == t_needle_unit)
+                    {
+                        if (r_result != nil)
+                            *r_result = MCRangeMake(p_range . offset + i, 1);
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
     }
     
     // Similar to contains, this searches for needle but only with range of self.
@@ -4912,6 +4944,9 @@ bool MCStringSubstring(MCStringRef self, MCRange p_range)
     if (p_range . offset + p_range . length != self -> char_count)
         __MCStringShrinkAt(self, p_range . length, self -> char_count - p_range . length);
 
+    // Whatever was known about the string as a number no longer holds.
+    self -> flags &= ~(kMCStringFlagHasNumber | kMCStringFlagIsNotNumber);
+
     // We succeeded.
     return true;
 }
@@ -5315,6 +5350,9 @@ bool MCStringFindAndReplaceChar(MCStringRef self, char_t p_pattern, char_t p_rep
 			if (__MCNativeChar_Fold(self -> native_chars[i]) == t_from)
 				self -> native_chars[i] = p_replacement;
 	}
+    
+	// Whatever was known about the string as a number no longer holds.
+	self -> flags &= ~(kMCStringFlagHasNumber | kMCStringFlagIsNotNumber);
     
 	return true;
 }
@@ -5771,6 +5809,9 @@ bool MCStringFindAndReplaceChar(MCStringRef self, codepoint_t p_pattern, codepoi
                 self -> chars[i] = p_replacement;
         }
     }
+    
+    // Whatever was known about the string as a number no longer holds.
+    self -> flags &= ~(kMCStringFlagHasNumber | kMCStringFlagIsNotNumber);
     
       return true;
 }
@@ -6263,6 +6304,7 @@ static void __MCStringChanged(MCStringRef self, uindex_t basic, uindex_t trivial
 
     self -> flags &= ~kMCStringFlagIsChecked;
     self -> flags &= ~kMCStringFlagHasNumber;
+    self -> flags &= ~kMCStringFlagIsNotNumber;
     
     __MCStringSetFlags(self, basic, trivial, native);
 }
@@ -7011,6 +7053,33 @@ bool MCStringGetNumericValue(MCStringRef self, double &r_value)
     }
     else
         return false;
+}
+
+MC_DLLEXPORT_DEF
+bool MCStringSetIsNotNumeric(MCStringRef self)
+{
+	__MCAssertIsString(self);
+
+    if (__MCStringIsIndirect(self))
+        self = self -> string;
+    
+    if (MCStringIsMutable(self))
+        return false;
+    
+    self -> flags |= kMCStringFlagIsNotNumber;
+    
+    return true;
+}
+
+MC_DLLEXPORT_DEF
+bool MCStringIsNotNumeric(MCStringRef self)
+{
+	__MCAssertIsString(self);
+
+    if (__MCStringIsIndirect(self))
+        self = self -> string;
+    
+    return (self -> flags & kMCStringFlagIsNotNumber) != 0;
 }
 
 MC_DLLEXPORT bool
