@@ -23,12 +23,21 @@
 # Left to the user's system, not bundled:
 #   - glibc and the C/C++ runtime
 #   - the graphics and sound stacks, which are tied to the system's drivers
-#     and configuration: GL/EGL/GLX, DRM/GBM, Wayland, VA-API/VDPAU, ALSA
+#     and configuration: GL/GLES/EGL/GLX, DRM/GBM, Wayland, ALSA. (libdrm is
+#     on every system with working graphics: Mesa depends on it.)
 #   - X11, xcb and xkbcommon
 #   - every library the engine itself links (GTK, GLib, D-Bus...): a
 #     standalone can't start without those anyway
 # A plugin that needs one of these the user's system lacks is skipped by
 # VLC, as on any VLC install.
+#
+# Bundled even so (ALWAYS_BUNDLE), because something essential links them
+# and many systems don't have them:
+#   - the VA-API and VDPAU client libraries, which FFmpeg (libavutil) links:
+#     without them FFmpeg doesn't load and nothing decodes. They load the
+#     system's hardware drivers when there are any; with none, decoding is
+#     done in software.
+#   - libX11-xcb, which PulseAudio's client library links.
 #
 # Every bundled library gets RUNPATH $ORIGIN and every plugin
 # $ORIGIN/../../../lib, so they find each other once copied into the
@@ -61,7 +70,9 @@ done
 echo "Staging VLC for standalones from $VLC_LIBDIR"
 
 # Libraries the user's system provides (see above), as sonames.
-HOST_SKIP='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libanl\.so|libmvec\.so|libstdc\+\+\.so|libgcc_s\.so|libatomic\.so|libGL\.so|libGLX|libGLU|libEGL|libOpenGL|libGLdispatch|libglapi|libgbm|libdrm|libwayland-|libva\.so|libva-|libvdpau\.so|libasound\.so|libX|libxcb|libxkbcommon)'
+HOST_SKIP='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libanl\.so|libmvec\.so|libstdc\+\+\.so|libgcc_s\.so|libatomic\.so|libGL\.so|libGLX|libGLU|libGLES|libEGL|libOpenGL|libGLdispatch|libglapi|libgbm|libdrm|libwayland-|libasound\.so|libX|libxcb|libxkbcommon)'
+# ...except these (see above), even if the engine's closure has them.
+ALWAYS_BUNDLE='^(libva\.so|libva-drm\.so|libva-x11\.so|libva-wayland\.so|libvdpau\.so|libX11-xcb\.so)'
 
 # needed_of FILE: the sonames FILE links (DT_NEEDED)
 needed_of() { { readelf -d "$1" 2>/dev/null || true; } | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
@@ -108,9 +119,11 @@ bundle_deps() {
     while [ "${#queue[@]}" -gt 0 ]; do
         f="${queue[0]}"; queue=("${queue[@]:1}")
         while IFS= read -r n; do
-            [[ "$n" =~ $HOST_SKIP ]] && continue
-            [ -n "${FROM_HOST[$n]:-}" ] && continue
             [ -n "${BUNDLED[$n]:-}" ] && continue
+            if ! [[ "$n" =~ $ALWAYS_BUNDLE ]]; then
+                [[ "$n" =~ $HOST_SKIP ]] && continue
+                [ -n "${FROM_HOST[$n]:-}" ] && continue
+            fi
             resolve_in "$f" "$n"
             p="$RESOLVED"
             if [ -z "$p" ]; then MISSING="$n (needed by $(basename "$f"))"; return 1; fi
@@ -167,6 +180,20 @@ for required in \
     [ -f "$DEST/$required" ] || die "$required is missing from the staged VLC"
 done
 compgen -G "$DEST/plugin-lib/libavcodec.so.*" >/dev/null || die "FFmpeg (libavcodec) is missing from the staged VLC"
+
+# Every library in lib/ and plugin-lib/ must find what it links either in
+# the bundle or among the libraries left to the user's system (HOST_SKIP,
+# or the engine's own). Anything else would be missing on a user's system.
+unaccounted=""
+while IFS= read -r -d '' f; do
+    while IFS= read -r n; do
+        [ -e "$DEST/lib/$n" ] || [ -e "$DEST/plugin-lib/$n" ] && continue
+        [[ "$n" =~ $HOST_SKIP ]] && continue
+        [ -n "${FROM_HOST[$n]:-}" ] && continue
+        unaccounted="$unaccounted $n($(basename "$f"))"
+    done < <(needed_of "$f")
+done < <(find "$DEST/lib" "$DEST/plugin-lib" -type f -print0)
+[ -z "$unaccounted" ] || die "bundled libraries need libraries that are neither bundled nor left to the system:$unaccounted"
 
 echo "  lib: $(find "$DEST/lib" -type f | wc -l) libraries, $(du -sh "$DEST/lib" | cut -f1)"
 echo "  plugin-lib: $(find "$DEST/plugin-lib" -type f | wc -l) libraries, $(du -sh "$DEST/plugin-lib" | cut -f1)"

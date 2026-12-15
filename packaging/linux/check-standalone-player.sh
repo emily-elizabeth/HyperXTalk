@@ -6,8 +6,10 @@
 #
 #   packaging/linux/check-standalone-player.sh path/to/hyperxtalk_<v>_<arch>.deb [VIDEO]
 #
-# Installs what the engine needs except VLC, plus a virtual X display, and
-# makes sure no libvlc or FFmpeg is on the system. Then lays out standalones
+# Installs what the engine needs except VLC, plus a virtual X display and
+# libdrm (on every system with working graphics, as Mesa depends on it, and
+# left to the system by stage-vlc.sh), and makes sure no libvlc, FFmpeg,
+# VA-API or VDPAU library is on the system. Then lays out standalones
 # from the package's Runtime/Linux/<arch> the way the standalone builder
 # does (revSBCopyVLCToStandalone, revSaveAsLinuxStandalone) and runs them:
 #
@@ -56,14 +58,14 @@ DEPS="$(dpkg-deb -f "$DEB" Depends | tr ',' '\n' | sed 's/|.*//; s/(.*)//; s/ //
 echo "$DEPS" | sed 's/^/  /'
 apt-get update
 # shellcheck disable=SC2086
-apt-get install -y --no-install-recommends $DEPS xvfb xauth
+apt-get install -y --no-install-recommends $DEPS xvfb xauth libdrm2
 echo "::endgroup::"
 
-if dpkg -s libvlc5 >/dev/null 2>&1 || ldconfig -p | grep -Eq 'libvlc(core)?\.so|libavcodec\.so'; then
-    ldconfig -p | grep -E 'libvlc|libavcodec' || true
-    fail "VLC or FFmpeg is installed, so this can't show that standalones work without them"
+if dpkg -s libvlc5 >/dev/null 2>&1 || ldconfig -p | grep -Eq 'libvlc(core)?\.so|libav(codec|util)\.so|libva\.so|libvdpau\.so'; then
+    ldconfig -p | grep -E 'libvlc|libav(codec|util)|libva\.so|libvdpau' || true
+    fail "VLC, FFmpeg, VA-API or VDPAU is installed, so this can't show that standalones work without them"
 fi
-echo "No libvlc or FFmpeg on the system."
+echo "No libvlc, FFmpeg, VA-API or VDPAU on the system."
 
 dpkg-deb -x "$DEB" "$WORK/deb"
 RT="$WORK/deb/opt/hyperxtalk/Runtime/Linux/$RUNTIME_ARCH"
