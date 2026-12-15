@@ -56,6 +56,7 @@ done
 for tool in dpkg-deb dpkg-shlibdeps; do
     command -v "$tool" >/dev/null 2>&1 || { echo "ERROR: $tool not found (apt install dpkg-dev)." >&2; exit 1; }
 done
+command -v rsync >/dev/null 2>&1 || { echo "ERROR: rsync not found (apt install rsync)." >&2; exit 1; }
 
 # Version from the version file (format: KEY = VALUE)
 VERSION="$(grep '^BUILD_SHORT_VERSION' "$REPO_ROOT/version" | sed 's/.*= *//')"
@@ -152,6 +153,44 @@ mkdir -p "$RUNTIME_LNX"
 cp "$OUT_DIR/standalone-community" "$RUNTIME_LNX/Standalone"
 strip_debug "$RUNTIME_LNX/Standalone"
 copy_externals "$RUNTIME_LNX/Externals" "$RUNTIME_LNX/Support"
+
+# Externals discovery files, read by the standalone builder
+# (revEnvironmentRuntimePath()/Linux/<arch>/Externals/Externals.txt) to find
+# the library file for each external.  Same "Name,file" format as the Mac and
+# Windows lists; only externals that were actually built are listed.
+write_externals_lists() {
+    local ext="$1" entry
+    : > "$ext/Externals.txt"
+    for entry in "Speech,revspeech.so" "XML,revxml.so" "Revolution Zip,revzip.so" "Database,revdb.so"; do
+        [ -f "$ext/${entry#*,}" ] && printf '%s\n' "$entry" >> "$ext/Externals.txt"
+    done
+    : > "$ext/Database Drivers/Database Drivers.txt"
+    for entry in "MySQL,dbmysql.so" "ODBC,dbodbc.so" "PostgreSQL,dbpostgresql.so" "SQLite,dbsqlite.so"; do
+        [ -f "$ext/Database Drivers/${entry#*,}" ] && printf '%s\n' "$entry" >> "$ext/Database Drivers/Database Drivers.txt"
+    done
+}
+write_externals_lists "$RUNTIME_LNX/Externals"
+
+# --- Runtimes shared between build machines ---
+# ide/Runtime is synced between the Mac, Windows, ThinkPad and Pi with
+# Syncthing (it is not tracked in git).  Publish this machine's Linux runtime
+# there so the other IDEs can cross-build for it, then bundle every other
+# platform's runtime so this IDE can cross-build Mac/Windows/other-Linux
+# standalones.
+SHARED_RT="$IDE_DIR/Runtime"
+RT_EXCLUDES=(--exclude '.stfolder' --exclude '.stignore' --exclude '.DS_Store'
+             --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '*.sync-conflict-*')
+mkdir -p "$SHARED_RT/Linux/$RUNTIME_ARCH"
+rsync -a --delete "${RT_EXCLUDES[@]}" "$RUNTIME_LNX/" "$SHARED_RT/Linux/$RUNTIME_ARCH/"
+echo "  published Runtime/Linux/$RUNTIME_ARCH to ide/Runtime"
+rsync -a "${RT_EXCLUDES[@]}" --exclude "/Linux/$RUNTIME_ARCH/" "$SHARED_RT/" "$APPBIN/Runtime/"
+for rt in "Mac OS X/arm64" "Windows/x86-64" "Linux/x86-64" "Linux/arm64"; do
+    if [ -e "$APPBIN/Runtime/$rt/Standalone" ] || [ -d "$APPBIN/Runtime/$rt/Standalone.app" ]; then
+        echo "  bundled runtime: $rt"
+    else
+        echo "  WARNING: no $rt runtime in ide/Runtime -- this IDE can't build $rt standalones."
+    fi
+done
 
 # --- Packaged extensions (widgets and libraries) ---
 # When installed, the IDE looks in "Extensions" rather than "packaged_extensions".
@@ -305,6 +344,9 @@ printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$PKG_NAME" "$PKG_NAME" 
 
 mapfile -d '' ELF_FILES < <(find "$APPBIN" -type f \( -perm -u+x -o -name '*.so' -o -name '*.so.*' \) -print0 |
     while IFS= read -r -d '' f; do
+        # Other platforms' runtimes are payload for cross-building, not
+        # something this package runs -- keep them out of dependency scanning.
+        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
         if head -c 4 "$f" | grep -q $'\x7fELF'; then printf '%s\0' "$f"; fi
     done)
 

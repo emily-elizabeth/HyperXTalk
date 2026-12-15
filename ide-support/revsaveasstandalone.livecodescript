@@ -826,15 +826,33 @@ command revSaveAsMacStandalone pStack, pRestoreFileName, pFolder, @xStandalonePa
       -- even in projects that contain no player object.  Only the 340 codec plugins
       -- (~150 MB) are omitted when there is no player.
       if tTarget begins with "MacOSX" then
-         local tVLCLibSrcPost
+         local tVLCLibSrcPost, tVLCRuntimeSrc
+         local tVLCContentsPath, tVLCLibDestPost, tVLCPluginsDestPost, tVLCR
+         set the itemDelimiter to slash
+         put item 1 to -3 of tStandalonePath into tVLCContentsPath
+         set the itemDelimiter to ","
+         put tVLCContentsPath & "/Resources/vlc-plugins/lib" into tVLCLibDestPost
+         put tVLCContentsPath & "/Resources/vlc-plugins/plugins" into tVLCPluginsDestPost
+         -- HXT: Prefer the VLC that ships inside the Mac runtime
+         -- (Runtime/Mac OS X/arm64/vlc-plugins, prepared by Makefile.Mac).  Its dylibs
+         -- are already patched, and the runtime engine already has an LC_RPATH to
+         -- Resources/vlc-plugins/lib, so this is a plain copy that works on any build
+         -- host (macOS, Linux, Windows) and doesn't need VLC.app to be installed.
+         put revEnvironmentRuntimePath() & "/Mac OS X/arm64/vlc-plugins" into tVLCRuntimeSrc
          put "/Applications/VLC.app/Contents/MacOS/lib" into tVLCLibSrcPost
-         if there is a folder tVLCLibSrcPost then
-            local tVLCContentsPath, tVLCLibDestPost, tVLCPluginsDestPost, tVLCR
-            set the itemDelimiter to slash
-            put item 1 to -3 of tStandalonePath into tVLCContentsPath
-            set the itemDelimiter to ","
-            put tVLCContentsPath & "/Resources/vlc-plugins/lib" into tVLCLibDestPost
-            put tVLCContentsPath & "/Resources/vlc-plugins/plugins" into tVLCPluginsDestPost
+         if there is a folder (tVLCRuntimeSrc & "/lib") then
+            revSBCopyFolder tVLCRuntimeSrc & "/lib", tVLCLibDestPost, "revStandaloneProgressCallback", the long id of me
+            if tNeedsVLC and there is a folder (tVLCRuntimeSrc & "/plugins") then
+               revSBCopyFolder tVLCRuntimeSrc & "/plugins", tVLCPluginsDestPost, "revStandaloneProgressCallback", the long id of me
+            end if
+            if tNeedsVLC then
+               revStandaloneProgress "VLC player runtime bundled."
+            else
+               revStandaloneProgress "VLC runtime stubs bundled (no player in project)."
+            end if
+         else if the platform is "MacOS" and there is a folder tVLCLibSrcPost then
+            -- Fallback: copy from an installed VLC.app and patch it here.  macOS only,
+            -- because it needs install_name_tool and codesign.
             -- Always create lib dir and copy the two dylibs (required to satisfy the binary dependency)
             put shell("mkdir -p " & QUOTE & tVLCLibDestPost & QUOTE) into tVLCR
             put shell("cp -f " & QUOTE & tVLCLibSrcPost & "/libvlc.dylib" & QUOTE & " " & QUOTE & tVLCLibDestPost & "/libvlc.dylib" & QUOTE) into tVLCR
@@ -881,6 +899,8 @@ command revSaveAsMacStandalone pStack, pRestoreFileName, pFolder, @xStandalonePa
             else
                revStandaloneProgress "VLC runtime stubs bundled (no player in project)."
             end if
+         else if tNeedsVLC then
+            revStandaloneAddWarning "VLC was not bundled: the Mac runtime has no VLC and /Applications/VLC.app isn't installed, so video playback won't work in this standalone."
          end if
       end if
 
