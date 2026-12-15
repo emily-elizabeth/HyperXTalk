@@ -1,0 +1,169 @@
+#!/bin/bash
+# Check that Linux standalones built from a HyperXTalk .deb run on a system
+# with no VLC or FFmpeg installed. Run as root in a clean container of the
+# distribution the package was built for, BEFORE installing the .deb (which
+# depends on the system's libvlc):
+#
+#   packaging/linux/check-standalone-player.sh path/to/hyperxtalk_<v>_<arch>.deb [VIDEO]
+#
+# Installs what the engine needs except VLC, plus a virtual X display, and
+# makes sure no libvlc or FFmpeg is on the system. Then lays out standalones
+# from the package's Runtime/Linux/<arch> the way the standalone builder
+# does (revSBCopyVLCToStandalone, revSaveAsLinuxStandalone) and runs them:
+#
+#   1. a stack without a player: the engine plus vlc/lib only. It must start.
+#   2. a stack with a player: plus vlc/plugin-lib and vlc/plugins. It must
+#      play VIDEO (default: testdata/h264-4s.mp4, H.264, so FFmpeg decodes
+#      it), and every VLC and FFmpeg library and plugin it loads must be the
+#      standalone's own.
+#   3. the same after the bundled patchelf sets the RPATH, as the builder
+#      does on a deployed standalone.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+DEB="$(realpath "$1")"
+VIDEO="$(realpath "${2:-$SCRIPT_DIR/testdata/h264-4s.mp4}")"
+WORK="$(mktemp -d)"
+export DEBIAN_FRONTEND=noninteractive
+
+case "$(dpkg --print-architecture)" in
+    amd64) RUNTIME_ARCH="x86-64" ;;
+    arm64) RUNTIME_ARCH="arm64" ;;
+    *)     RUNTIME_ARCH="$(uname -m)" ;;
+esac
+
+fail() { echo "::error::$*"; exit 1; }
+
+echo "::group::Install the engine's dependencies, without VLC"
+# The package's Depends (first of each set of alternatives, no versions),
+# less VLC: what a user's system has for a standalone to start at all.
+DEPS="$(dpkg-deb -f "$DEB" Depends | tr ',' '\n' | sed 's/|.*//; s/(.*)//; s/ //g' |
+        grep -v '^$' | grep -v '^libvlc' | sort -u)"
+echo "$DEPS" | sed 's/^/  /'
+apt-get update
+# shellcheck disable=SC2086
+apt-get install -y --no-install-recommends $DEPS xvfb xauth
+echo "::endgroup::"
+
+if dpkg -s libvlc5 >/dev/null 2>&1 || ldconfig -p | grep -Eq 'libvlc(core)?\.so|libavcodec\.so'; then
+    ldconfig -p | grep -E 'libvlc|libavcodec' || true
+    fail "VLC or FFmpeg is installed, so this can't show that standalones work without them"
+fi
+echo "No libvlc or FFmpeg on the system."
+
+dpkg-deb -x "$DEB" "$WORK/deb"
+RT="$WORK/deb/opt/hyperxtalk/Runtime/Linux/$RUNTIME_ARCH"
+[ -x "$RT/Standalone" ] || fail "no Runtime/Linux/$RUNTIME_ARCH/Standalone in the package"
+[ -d "$RT/vlc/lib" ] && [ -d "$RT/vlc/plugin-lib" ] && [ -d "$RT/vlc/plugins" ] ||
+    fail "no self-contained VLC (Runtime/Linux/$RUNTIME_ARCH/vlc) in the package"
+
+# make_app DIR WITH_PLAYER: a standalone's layout, as the builder makes it.
+make_app() {
+    local app="$1" with_player="$2"
+    mkdir -p "$app/lib"
+    cp "$RT/Standalone" "$app/App"
+    cp -a "$RT/vlc/lib/." "$app/lib/"
+    if [ "$with_player" = 1 ]; then
+        cp -a "$RT/vlc/plugin-lib/." "$app/lib/"
+        mkdir -p "$app/vlc-plugins/plugins"
+        cp -a "$RT/vlc/plugins/." "$app/vlc-plugins/plugins/"
+        rm -f "$app/vlc-plugins/plugins/plugins.dat"
+    fi
+}
+
+# run_app DIR SCRIPT: run the standalone on SCRIPT under a virtual display;
+# its output in DIR/out and DIR/err.
+run_app() {
+    local app="$1" script="$2" status=0
+    HXT_TEST_MEDIA="$VIDEO" xvfb-run -a -s "-screen 0 1280x1024x24" \
+        timeout 120 "$app/App" "$script" >"$app/out" 2>"$app/err" || status=$?
+    if [ "$status" != 0 ]; then
+        echo "--- stdout"; cat "$app/out"; echo "--- stderr (last 60 lines)"; tail -60 "$app/err"
+        fail "$(basename "$app"): the standalone exited with status $status"
+    fi
+}
+
+cat > "$WORK/start.livecodescript" <<'EOF'
+script "StartCheck"
+on startup
+   write "started: " & the version & " " & the platform & " " & the processor & return to stdout
+   quit 0
+end startup
+EOF
+
+cat > "$WORK/player.livecodescript" <<'EOF'
+script "PlayerCheck"
+on startup
+   send "runCheck" to me in 200 milliseconds
+end startup
+
+on runCheck
+   local tPlayer, tMaps
+   create stack "PlayerCheckWindow"
+   set the rect of stack "PlayerCheckWindow" to 100,100,420,340
+   open stack "PlayerCheckWindow"
+   create player "Video" in card 1 of stack "PlayerCheckWindow"
+   put the long id of player "Video" of card 1 of stack "PlayerCheckWindow" into tPlayer
+   set the rect of tPlayer to 0,0,160,120
+   set the filename of tPlayer to $HXT_TEST_MEDIA
+   start tPlayer
+   wait 3 seconds with messages
+   write "duration=" & the duration of tPlayer & return to stdout
+   write "currentTime=" & the currentTime of tPlayer & return to stdout
+   -- What this process has loaded, to show where VLC and FFmpeg came from.
+   put shell("cat /proc/" & the processID & "/maps") into tMaps
+   write "maps:" & return & tMaps & return to stdout
+   quit 0
+end runCheck
+EOF
+
+# check_player DIR: it played, and loaded VLC and FFmpeg from the standalone.
+check_player() {
+    local app="$1" name duration current loaded outside
+    name="$(basename "$app")"
+    duration="$(sed -n 's/^duration=\([0-9]*\).*/\1/p' "$app/out")"
+    current="$(sed -n 's/^currentTime=\([0-9]*\).*/\1/p' "$app/out")"
+    echo "$name: duration=$duration currentTime=$current"
+    loaded="$(sed -n '/^maps:/,$p' "$app/out" | awk '{print $6}' |
+              grep -E '/(libvlc|libvlccore|libav[a-z]*|libsw[a-z]*)\.so|_plugin\.so$' | sort -u || true)"
+    outside="$(printf '%s\n' "$loaded" | grep -v "^$app/" | grep -v '^$' || true)"
+    for want in "$app/lib/libvlc.so.5" "$app/lib/libvlccore.so.9" \
+                "$app/vlc-plugins/plugins/codec/libavcodec_plugin.so"; do
+        printf '%s\n' "$loaded" | grep -Fqx "$want" || {
+            tail -60 "$app/err"; fail "$name: $want was not loaded"; }
+    done
+    printf '%s\n' "$loaded" | grep -q "^$app/lib/libavcodec\.so\." || {
+        tail -60 "$app/err"; fail "$name: the standalone's FFmpeg (libavcodec) was not loaded"; }
+    [ -z "$outside" ] || fail "$name: loaded from outside the standalone: $(echo $outside)"
+    if [ -z "$duration" ] || [ "$duration" -le 0 ] || [ -z "$current" ] || [ "$current" -le 0 ]; then
+        tail -60 "$app/err"; fail "$name: the video didn't play"
+    fi
+    if grep -Eqi "no suitable decoder|codec .* (is )?not supported" "$app/err"; then
+        grep -Ei "decoder|codec" "$app/err" | head; fail "$name: VLC couldn't decode the video"
+    fi
+    echo "$name: played, with $(printf '%s\n' "$loaded" | wc -l) VLC/FFmpeg files, all its own"
+}
+
+echo "::group::1. A standalone without a player"
+make_app "$WORK/NoPlayer" 0
+run_app "$WORK/NoPlayer" "$WORK/start.livecodescript"
+grep -q '^started: ' "$WORK/NoPlayer/out" || fail "NoPlayer: the standalone didn't run its script"
+cat "$WORK/NoPlayer/out"
+echo "NoPlayer: started with $(du -sh "$WORK/NoPlayer/lib" | cut -f1) of VLC in lib/"
+echo "::endgroup::"
+
+echo "::group::2. A standalone with a player"
+make_app "$WORK/Player" 1
+run_app "$WORK/Player" "$WORK/player.livecodescript"
+check_player "$WORK/Player"
+echo "::endgroup::"
+
+echo "::group::3. The same, after the bundled patchelf (as the builder does)"
+make_app "$WORK/PlayerPatched" 1
+"$WORK/deb/opt/hyperxtalk/patchelf" --set-rpath '$ORIGIN/lib' "$WORK/PlayerPatched/App"
+run_app "$WORK/PlayerPatched" "$WORK/player.livecodescript"
+check_player "$WORK/PlayerPatched"
+echo "::endgroup::"
+
+echo "Standalones run without VLC installed."

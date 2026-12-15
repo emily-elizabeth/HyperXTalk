@@ -55,6 +55,45 @@ the IDE, the process will be initiated.  It can also be completed via make:
 
     make build-docs-api
 
+## Packaging
+
+`packaging/linux/build-deb.sh` makes a `.deb` of the build: the IDE installs in
+`/opt/hyperxtalk`, with a `/usr/bin/hyperxtalk` launcher. This is what CI
+releases for Linux. The package's dependencies are named after the system it's
+built on, so build it on the distribution you're packaging for (CI uses Ubuntu
+24.04).
+
+1. Install the packaging tools, and VLC's plugins:
+
+       sudo apt install -y dpkg-dev rsync patchelf vlc-plugin-base vlc-plugin-video-output
+
+   The package carries a self-contained copy of VLC and FFmpeg for the
+   standalones the IDE builds, so they start and play video on systems without
+   VLC. `packaging/linux/stage-vlc.sh` copies it from this system into
+   `Runtime/Linux/<arch>/vlc`, and stops with an error if `patchelf` or the
+   plugins are missing.
+
+2. For speech recognition, fetch libvosk and its model (once; they stay in
+   `prebuilt/`, which git ignores):
+
+       ./packaging/linux/fetch-vosk.sh
+
+   It downloads libvosk 0.3.45 and the small English model
+   (`vosk-model-small-en-us-0.15`) and checks both against pinned SHA-256
+   hashes. Without them the package is built without speech recognition;
+   `REQUIRE_VOSK=1` before `build-deb.sh` makes that an error instead, as CI
+   does.
+
+3. Build the package (from the Release build by default):
+
+       ./packaging/linux/build-deb.sh
+
+   It's written to `build-linux-<arch>/hyperxtalk/out/`. Install it with:
+
+       sudo apt install ./build-linux-x86_64/hyperxtalk/out/hyperxtalk_*_amd64.deb
+
+`packaging/linux/build-appimage.sh` still makes an AppImage, for local use.
+
 ## Standard build environments
 
 **Note:** The following information is provided for reference purposes.  It should be possible to build and run on any modern Linux desktop distribution.
