@@ -515,7 +515,12 @@ package-mac-bin:
 	@# ----------------------------------------------------------------
 	@# Runtime: copy ide/Runtime to Tools/Runtime
 	@# ----------------------------------------------------------------
-	@[ -d "ide/Runtime" ] && cp -R "ide/Runtime/." "$(MACBIN_TOOLS)/Runtime/" || true
+	@# (ide/Runtime is shared between build machines with Syncthing; skip
+	@# its housekeeping files so they don't end up inside the signed bundle.)
+	@[ -d "ide/Runtime" ] && rsync -a \
+	    --exclude '.stfolder' --exclude '.stignore' --exclude '.DS_Store' \
+	    --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '*.sync-conflict-*' \
+	    "ide/Runtime/" "$(MACBIN_TOOLS)/Runtime/" || true
 	@# ----------------------------------------------------------------
 	@# Toolset libraries: IDE support scripts from ide-support/
 	@# ----------------------------------------------------------------
@@ -580,6 +585,14 @@ package-mac-bin:
 	@[ -d "$(MACBIN_BIN)/HyperXTalk-Standalone.app" ] && \
 	    cp -R "$(MACBIN_BIN)/HyperXTalk-Standalone.app" \
 	      "$(MACBIN_RT_ARM64)/Standalone.app" || true
+	@# Give the runtime engine an LC_RPATH to the VLC that the standalone
+	@# builder copies into Resources/vlc-plugins/lib, so the builder never
+	@# has to patch the engine binary (it can't on Linux or Windows).
+	@ENG="$(MACBIN_RT_ARM64)/Standalone.app/Contents/MacOS/HyperXTalk-Standalone"; \
+	if [ -f "$$ENG" ]; then \
+	  otool -l "$$ENG" | grep -q "@executable_path/../Resources/vlc-plugins/lib" || \
+	    install_name_tool -add_rpath "@executable_path/../Resources/vlc-plugins/lib" "$$ENG"; \
+	fi
 	@# Re-sign Standalone.app inside-out with hardened runtime so
 	@# notarization accepts it (strips get-task-allow from debug build).
 	@if [ -d "$(MACBIN_RT_ARM64)/Standalone.app" ]; then \
@@ -607,6 +620,43 @@ package-mac-bin:
 	@[ -f "$(MACBIN_BIN)/revsecurity.dylib" ] && \
 	    cp "$(MACBIN_BIN)/revsecurity.dylib" \
 	      "$(MACBIN_RT_ARM64)/Support/" || true
+	@# VLC for standalones: a patched, signed copy in the runtime
+	@# (vlc-plugins/lib + vlc-plugins/plugins, the same layout the standalone
+	@# builder writes into Contents/Resources).  The patching needs macOS
+	@# tools, so it's done once here; the builder then only copies files and
+	@# works on any host, with or without VLC.app installed.
+	@VLC_APP="/Applications/VLC.app/Contents/MacOS"; \
+	RT_VLC="$(MACBIN_RT_ARM64)/vlc-plugins"; \
+	rm -rf "$$RT_VLC"; \
+	if [ -f "$$VLC_APP/lib/libvlc.dylib" ]; then \
+	  echo "Adding VLC to the Mac standalone runtime..."; \
+	  mkdir -p "$$RT_VLC/lib"; \
+	  cp "$$VLC_APP/lib/libvlc.dylib" "$$VLC_APP/lib/libvlccore.dylib" "$$RT_VLC/lib/"; \
+	  cp -R "$$VLC_APP/plugins" "$$RT_VLC/plugins"; \
+	  find "$$RT_VLC/plugins" -name "plugins.dat" -delete; \
+	  codesign --remove-signature "$$RT_VLC/lib/libvlccore.dylib"; \
+	  codesign --remove-signature "$$RT_VLC/lib/libvlc.dylib"; \
+	  install_name_tool -id @rpath/libvlccore.dylib "$$RT_VLC/lib/libvlccore.dylib"; \
+	  for REF in $$(otool -L "$$RT_VLC/lib/libvlc.dylib" | awk '/libvlccore/{print $$1}'); do \
+	    [ "$$REF" = "@rpath/libvlccore.dylib" ] || \
+	      install_name_tool -change "$$REF" @rpath/libvlccore.dylib "$$RT_VLC/lib/libvlc.dylib"; \
+	  done; \
+	  install_name_tool -id @rpath/libvlc.dylib "$$RT_VLC/lib/libvlc.dylib"; \
+	  otool -l "$$RT_VLC/lib/libvlc.dylib" | grep -q "path @loader_path " || \
+	    install_name_tool -add_rpath @loader_path "$$RT_VLC/lib/libvlc.dylib"; \
+	  for L in "$$RT_VLC/lib/"*.dylib; do \
+	    codesign --force --sign "$(CODESIGN_IDENTITY)" --options runtime "$$L"; \
+	  done; \
+	else \
+	  echo "WARNING: VLC.app not found at $$VLC_APP -- the Mac runtime will have no VLC,"; \
+	  echo "         so Mac standalones will be built without video playback."; \
+	fi
+	@# Publish the signed Mac runtime to ide/Runtime (shared via Syncthing)
+	@# so the Linux and Windows IDEs can cross-build Mac standalones.
+	@mkdir -p "ide/Runtime/Mac OS X/arm64"
+	@rsync -a --delete --exclude '.DS_Store' \
+	    "$(MACBIN_RT_ARM64)/" "ide/Runtime/Mac OS X/arm64/"
+	@echo "Published Runtime/Mac OS X/arm64 to ide/Runtime"
 	@# ----------------------------------------------------------------
 	@# Toolchain: compiler, runner, LCB modules
 	@# ----------------------------------------------------------------

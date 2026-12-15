@@ -15,10 +15,13 @@ def build_archive(engine: Path, output: Path) -> None:
             raise FileNotFoundError(source)
         files[destination] = source
 
-    def add_tree(source: Path, destination: str) -> None:
+    def add_tree(source: Path, destination: str, skip: frozenset = frozenset()) -> None:
         for path in sorted(source.rglob("*")):
+            rel = path.relative_to(source)
+            if skip and any(part in skip or ".sync-conflict-" in part for part in rel.parts):
+                continue
             if path.is_file():
-                add(path, f"{destination}/{path.relative_to(source).as_posix()}")
+                add(path, f"{destination}/{rel.as_posix()}")
 
     for path in sorted(engine.iterdir()):
         if path.suffix.lower() in {".exe", ".dll"}:
@@ -28,7 +31,16 @@ def build_archive(engine: Path, output: Path) -> None:
 
     for folder in ("Toolset", "Resources", "Documentation", "Plugins", "Externals"):
         add_tree(ide / folder, folder)
-    add_tree(ide / "Runtime" / "Windows", "Runtime/Windows")
+    # ide/Runtime is shared between the build machines with Syncthing, so on
+    # the Windows box it also holds the Mac and Linux runtimes; bundle them
+    # all so this IDE can cross-build standalones.  (On CI it only holds the
+    # git-tracked templates, and the Windows runtime is added from the engine
+    # build below either way.)
+    add_tree(ide / "Runtime", "Runtime", skip=frozenset({
+        ".stfolder", ".stignore", ".DS_Store", "Thumbs.db", "desktop.ini"}))
+    for rt in ("Mac OS X/arm64", "Linux/x86-64", "Linux/arm64"):
+        found = any(d.startswith(f"Runtime/{rt}/Standalone") for d in files)
+        print(f"  {'bundled runtime' if found else 'WARNING: no runtime for'}: {rt}")
     for path in sorted((repo / "ide-support").glob("*.livecodescript")):
         add(path, f"Toolset/libraries/{path.name}")
 
