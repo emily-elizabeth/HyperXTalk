@@ -131,6 +131,15 @@ on idePropertyChanged
 end idePropertyChanged
 
 on __IdePropertyChanged
+   # While a standalone is being built the stack is saved under another
+   # path, so the objects held here would resolve to the original file and
+   # load it a second time. Wait until the build is over.
+   if there is a stack "revStandaloneProgress" and \
+         the mode of stack "revStandaloneProgress" is not 0 then
+      idePropertyChanged
+      exit __IdePropertyChanged
+   end if
+   
    lock screen
    # Check if the object 'types' have been changed via PI
    local tNewTypes

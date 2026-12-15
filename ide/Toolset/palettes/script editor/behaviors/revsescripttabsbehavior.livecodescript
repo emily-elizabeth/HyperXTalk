@@ -932,7 +932,9 @@ on mouseUp pButtonNumber
          revSESetCurrentObject sTabMap[tClickedTabNumber]
       end if
    end if
-   send "checkFolding" to field "Script" of group "Editor" of the owner of me
+   if sePrefGet("editor,folding") then
+      send "checkFolding" to field "Script" of group "Editor" of the owner of me
+   end if
    unlock screen
 end mouseUp
 

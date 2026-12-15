@@ -214,7 +214,16 @@ on revInternal__openStack
       
       if tSuccess and not revEnvironmentIsInstalled() then
          hxtInternal__setSplashStatus "Building Dictionary..."
-         revInternal__BuildDictionary
+         -- A failure here (for example a development build without the
+         -- database library) must not stop the start-up: the final steps
+         -- install the front script and shortcuts libraries, without which
+         -- double-clicking and right-clicking objects do nothing.
+         local tDictionaryError
+         try
+            revInternal__BuildDictionary
+         catch tDictionaryError
+            revInternal__Log "Error", "Building Dictionary failed:" && tDictionaryError
+         end try
          put true into tSuccess
       end if
       
@@ -1206,6 +1215,7 @@ command revInternal__InitialiseLibraries
    put return & "revSBLibrary" after tLoadList
    put return & "revIDELibrary" after tLoadList
    put return & "revidemessagehandlerlibrary" after tLoadList
+   put return & "revIDEDockLibrary" after tLoadList
    put return & "revBackScriptLibrary" after tLoadList 
    // HXT put return & "revDeployLibrary" after tLoadList
    put return & "revDebuggerLibrary" after tLoadList 
@@ -1636,7 +1646,17 @@ command revInternal__InitialiseTools
    
    --PM-2015-10-05: [[ Bug 16099 ]] IDE should default to Pointer tool and highlight its icon on the Tools palette
    revIDESetTool "pointer"
-   
+
+   # Docked layout: the toolbar stands in for the Tools palette, so do not
+   # open the palette at all. Opening it and closing it again a moment
+   # later shows as a flash while the IDE starts.
+   if revIDEDockIsOn() then
+      set the showInvisibles of stack tToolsStackName to false
+      set the _ideoverride of stack tToolsStackName to true
+      revInternal__Log "Leave", "Tools Initialisation"
+      return true
+   end if
+
    lock screen
    go invisible stack tToolsStackName as palette
    revIDEPositionPalette("tools")

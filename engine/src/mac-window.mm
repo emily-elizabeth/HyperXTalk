@@ -2545,6 +2545,12 @@ void MCMacPlatformWindow::DoShowAsPopover(MCRectangle p_anchor, MCPlatformWindow
 	{
 		MCMacPlatformRegisterPopoverWindow(t_popover_ns_window, this);
 
+		// NSPopover makes its window a child of the window it is shown from,
+		// at that window's level. Shown from a document window, it would be
+		// below every palette (a floating panel) that it overlaps, so raise
+		// it: a popover is always above palettes.
+		[t_popover_ns_window setLevel: NSPopUpMenuWindowLevel];
+
 		// MapPointFromScreenToWindow uses m_content.{x,y} to subtract the
 		// window's screen origin from raw screen coordinates. m_content was
 		// set when we realized the backing NSPanel, which may be at a

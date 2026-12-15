@@ -92,6 +92,12 @@ void MCExecTypeRelease(MCExecValue &self);
 void MCExecTypeSetValueRef(MCExecValue &self, MCValueRef p_value);
 bool MCExecTypeIsValueRef(MCExecValueType p_type);
 bool MCExecTypeIsNumber(MCExecValueType p_type);
+
+// If the value is a number, or is text whose numeric value has already been
+// worked out, return that number. Nothing is converted and nothing is cached:
+// false means only that the number is not immediately to hand, not that the
+// value could not be converted to one.
+bool MCExecTypeFetchKnownNumber(const MCExecValue& p_value, real64_t& r_number);
 void MCExecTypeCopy(const MCExecValue &self, MCExecValue &r_dest);
 
 // Defined for convenience in exec-interface-field-chunk.cpp
@@ -1828,6 +1834,14 @@ void MCLogicEvalIsGreaterThanOrEqualTo(MCExecContext& ctxt, MCValueRef p_left, M
 void MCLogicEvalIsLessThan(MCExecContext& ctxt, MCValueRef p_left, MCValueRef p_right, bool& r_result);
 void MCLogicEvalIsLessThanOrEqualTo(MCExecContext& ctxt, MCValueRef p_left, MCValueRef p_right, bool& r_result);
 
+// The comparisons above as they apply when both sides are numbers.
+bool MCLogicIsNumberEqualTo(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberNotEqualTo(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberGreaterThan(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberGreaterThanOrEqualTo(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberLessThan(real64_t p_left, real64_t p_right);
+bool MCLogicIsNumberLessThanOrEqualTo(real64_t p_left, real64_t p_right);
+
 void MCLogicEvalAnd(MCExecContext& ctxt, bool p_a, bool p_b, bool& r_result);
 void MCLogicEvalOr(MCExecContext& ctxt, bool p_a, bool p_b, bool& r_result);
 void MCLogicEvalNot(MCExecContext& ctxt, bool p_bool, bool& r_result);
@@ -2017,6 +2031,8 @@ void MCStringsEvalCodepointProperty(MCExecContext& ctxt, MCStringRef p_text, MCS
 void MCStringsEvalLength(MCExecContext& ctxt, MCStringRef p_string, integer_t& r_length);
 
 void MCStringsEvalMatchText(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCStringRef* r_results, uindex_t p_result_count, bool& r_match);
+void MCStringsEvalMatchAll(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, bool p_chunks, MCArrayRef& r_matches);
+void MCStringsEvalSplitText(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCArrayRef& r_pieces);
 void MCStringsEvalMatchChunk(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCStringRef* r_results, uindex_t p_result_count, bool& r_match);
 void MCStringsEvalReplaceText(MCExecContext& ctxt, MCStringRef p_string, MCStringRef p_pattern, MCStringRef p_replacement, MCStringRef& r_result);
 
@@ -2669,6 +2685,10 @@ void MCInterfaceSetSelectionMode(MCExecContext& ctxt, intenum_t p_value);
 void MCInterfaceGetSystemAppearance(MCExecContext& ctxt, intenum_t& r_value);
 void MCInterfaceGetPreferredAppearance(MCExecContext& ctxt, intenum_t& r_value);
 void MCInterfaceSetPreferredAppearance(MCExecContext& ctxt, intenum_t p_value);
+void MCInterfaceGetLightTheme(MCExecContext& ctxt, MCArrayRef& r_value);
+void MCInterfaceSetLightTheme(MCExecContext& ctxt, MCArrayRef p_value);
+void MCInterfaceGetDarkTheme(MCExecContext& ctxt, MCArrayRef& r_value);
+void MCInterfaceSetDarkTheme(MCExecContext& ctxt, MCArrayRef p_value);
 void MCInterfaceGetSystemWindowColor(MCExecContext& ctxt, MCStringRef& r_value);
 void MCInterfaceGetSystemTextColor(MCExecContext& ctxt, MCStringRef& r_value);
 void MCInterfaceGetSystemThemeName(MCExecContext& ctxt, MCStringRef& r_value);

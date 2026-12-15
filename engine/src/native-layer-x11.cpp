@@ -689,6 +689,39 @@ gboolean MCNativeLayerX11::onRedrawIdle(gpointer user_data)
     return G_SOURCE_REMOVE;
 }
 
+// Ask libbrowser for a fresh webkit_web_view_get_snapshot(), at most once per
+// 200 ms per browser.  The snapshot is the ONLY way WebKit content reaches the
+// screen (gtk_widget_draw is skipped, see doPaint), so this is what keeps the
+// widget live.  When the snapshot arrives, libbrowser's on_snapshot_done()
+// calls TriggerRedraw() -- but only if the pixels actually changed, so a
+// static page costs a snapshot request and a memcmp, not a full repaint.
+static void hxt_request_snapshot_throttled(GtkWidget *p_browser)
+{
+    if (p_browser == NULL)
+        return;
+
+    typedef void (*SnapFn)(void*);
+    SnapFn snap_fn  = (SnapFn)g_object_get_data(G_OBJECT(p_browser), "hxt-snap-fn");
+    void  *snap_ctx =         g_object_get_data(G_OBJECT(p_browser), "hxt-snap-ctx");
+    if (snap_fn == NULL || snap_ctx == NULL)
+        return;
+
+    gint64 *t_throttle = (gint64*)g_object_get_data(G_OBJECT(p_browser),
+                                                    "hxt-snap-throttle");
+    gint64 t_now = g_get_monotonic_time();
+    if (t_throttle != NULL && t_now - *t_throttle < 200000)  // 200 ms
+        return;
+
+    if (t_throttle == NULL)
+    {
+        t_throttle = g_new0(gint64, 1);
+        g_object_set_data_full(G_OBJECT(p_browser), "hxt-snap-throttle",
+                               t_throttle, g_free);
+    }
+    *t_throttle = t_now;
+    snap_fn(snap_ctx);
+}
+
 // static
 // Called by libbrowser's on_snapshot_done() via the "hxt-repaint-fn" bridge
 // after a fresh webkit_web_view_get_snapshot() surface has been stored.
@@ -791,17 +824,21 @@ void MCNativeLayerX11::doAttach()
         }
     }
 
-    // 60 Hz repaint timer — drives continuous HXT Redraw() calls so WebKit
-    // animations, auto-refreshing pages, and async tile deliveries always
-    // appear within one frame.  Started here (not inside the m_child_window==NULL
-    // guard) so it also runs on re-attach.
+    // Snapshot poll timer (4 Hz) — keeps WebKit animations, auto-refreshing
+    // pages and async loads appearing on screen.  This used to be a 60 Hz
+    // timer calling Redraw() unconditionally, but since content only arrives
+    // via snapshots (themselves capped at ~4/s) that re-blitted the same image
+    // ~15 times per snapshot and kept the engine compositing continuously even
+    // for a static page.  Now we just request a snapshot; on_snapshot_done()
+    // triggers a Redraw only when the pixels changed.  Started here (not
+    // inside the m_child_window==NULL guard) so it also runs on re-attach.
     if (m_paint_timer_id == 0)
     {
-        m_paint_timer_id = g_timeout_add(16, [](gpointer data) -> gboolean {
+        m_paint_timer_id = g_timeout_add(250, [](gpointer data) -> gboolean {
             MCNativeLayerX11 *t_layer = static_cast<MCNativeLayerX11*>(data);
             if (t_layer->m_visible && t_layer->m_show_for_tool &&
                 t_layer->m_object != NULL)
-                t_layer->m_object->Redraw();
+                hxt_request_snapshot_throttled(t_layer->m_browser_widget);
             return G_SOURCE_CONTINUE;
         }, this);
     }
@@ -892,16 +929,16 @@ bool MCNativeLayerX11::doPaint(MCGContextRef p_context)
     if (t_w <= 0 || t_h <= 0)
         return false;
 
-    // On HiDPI displays (GDK_SCALE > 1), gtk_widget_draw() asks WebKit to render
-    // at gdk_window_get_scale_factor() × the widget's logical size.  With a 1×
-    // cairo surface this clips the CSS viewport to 1/scale of the page width.
-    // Fix: allocate a physical-resolution surface (t_w*scale × t_h*scale) and
-    // set its device_scale so cairo user coordinates stay in logical pixels.
-    // gtk_widget_draw then fills the full physical surface correctly.
-    // MCGContextDrawImage scales the result back down to m_rect dimensions.
-    GdkDisplay *t_dpy2 = gdk_display_get_default();
-    GdkMonitor *t_mon2 = t_dpy2 ? gdk_display_get_primary_monitor(t_dpy2) : NULL;
-    int t_scale = (t_mon2 ? gdk_monitor_get_scale_factor(t_mon2) : 1);
+    // On HiDPI displays (GDK scale factor > 1) WebKit renders the page at
+    // scale × the widget's logical size.  Allocate a physical-resolution
+    // surface (t_w*scale × t_h*scale) and set its device_scale so cairo user
+    // coordinates stay in logical pixels; MCGContextDrawImage scales the
+    // result back down to m_rect dimensions.
+    //
+    // Ask the browser widget for its scale factor: that is the value WebKit
+    // itself uses for the view's device scale, so the two always agree
+    // (the primary monitor's factor can differ on a multi-monitor setup).
+    int t_scale = gtk_widget_get_scale_factor(m_browser_widget);
     if (t_scale < 1) t_scale = 1;
 
     int t_pw = t_w * t_scale;   // physical pixel width
@@ -935,40 +972,36 @@ bool MCNativeLayerX11::doPaint(MCGContextRef p_context)
     }
     cairo_surface_flush(t_surf);
 
-    // Blit cached snapshot if available; request a fresh one at most 4×/s
-    // (250 ms throttle) to avoid keeping a blocking snapshot callback
-    // perpetually queued in the GLib main context.
+    // Blit cached snapshot if available; request a fresh one (throttled to
+    // one per 200 ms, shared with the 4 Hz poll timer in doAttach) to avoid
+    // keeping a snapshot callback perpetually queued in the GLib main context.
     {
         cairo_surface_t *t_snap = (cairo_surface_t*)g_object_get_data(
             G_OBJECT(m_browser_widget), "hxt-snapshot");
         if (t_snap)
         {
+            // webkit_web_view_get_snapshot() returns the visible viewport at
+            // device resolution (logical size × WebKit's device scale factor)
+            // as a plain image surface with no cairo device scale set.  Pasting
+            // it 1:1 into t_surf, whose user space is logical pixels, draws it
+            // scale× too large and shows only the top-left 1/scale of the page
+            // (upstream issue 589: page "zoomed in" at 125%+ display scaling).
+            // Map the snapshot's pixel extents onto the widget's logical rect
+            // instead.  When the snapshot matches t_pw × t_ph this is a 1:1
+            // copy; a stale snapshot from before a resize is stretched to fit
+            // until the next one arrives (at most 250 ms later).
+            int t_snap_w = cairo_image_surface_get_width(t_snap);
+            int t_snap_h = cairo_image_surface_get_height(t_snap);
+
             cairo_t *t_cr2 = cairo_create(t_surf);
+            if (t_snap_w > 0 && t_snap_h > 0)
+                cairo_scale(t_cr2, (double)t_w / t_snap_w, (double)t_h / t_snap_h);
             cairo_set_source_surface(t_cr2, t_snap, 0, 0);
             cairo_paint(t_cr2);
             cairo_destroy(t_cr2);
         }
 
-        typedef void (*SnapFn)(void*);
-        SnapFn snap_fn  = (SnapFn)g_object_get_data(G_OBJECT(m_browser_widget), "hxt-snap-fn");
-        void  *snap_ctx =         g_object_get_data(G_OBJECT(m_browser_widget), "hxt-snap-ctx");
-        if (snap_fn && snap_ctx)
-        {
-            gint64 *t_throttle = (gint64*)g_object_get_data(
-                G_OBJECT(m_browser_widget), "hxt-snap-throttle");
-            gint64 t_now = g_get_monotonic_time();
-            if (!t_throttle || t_now - *t_throttle >= 250000)  // 250 ms
-            {
-                if (!t_throttle)
-                {
-                    t_throttle = g_new0(gint64, 1);
-                    g_object_set_data_full(G_OBJECT(m_browser_widget),
-                                           "hxt-snap-throttle", t_throttle, g_free);
-                }
-                *t_throttle = t_now;
-                snap_fn(snap_ctx);
-            }
-        }
+        hxt_request_snapshot_throttled(m_browser_widget);
     }
 
     unsigned char *t_data   = cairo_image_surface_get_data(t_surf);

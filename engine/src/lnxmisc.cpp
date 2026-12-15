@@ -78,9 +78,12 @@ void MCStacklist::hidepalettes(Boolean hide)
 	while (tptr != stacks);
 }
 
+// Defined in lnxdcs.cpp: keeps palettes transient for the backdrop on labwc.
+extern GdkWindow *hxt_palette_transient_parent(GdkWindow *p_requested);
+
 void MCLinuxWindowSetTransientFor(GdkWindow* p_window, GdkWindow* p_transient_for)
 {
-	gdk_window_set_transient_for(p_window, p_transient_for);
+	gdk_window_set_transient_for(p_window, hxt_palette_transient_parent(p_transient_for));
 }
 
 ////////////////////////////////////////////////////////////////////////////////

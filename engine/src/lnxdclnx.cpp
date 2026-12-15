@@ -403,11 +403,61 @@ void safe_gdk_event_free(GdkEvent *event)
     gdk_event_free(event);
 }
 
+// See the check at the top of MCScreenDC::handle.
+static bool s_focus_in_doubt = false;
+static gint64 s_focus_check_at = 0;
+static const gint64 kFocusCheckInterval = 200 * 1000; // microseconds
+
+// True while that check is due, so that MCScreenDC::wait does not sleep
+// through it.
+bool MCLinuxFocusCheckPending(void)
+{
+    return s_focus_in_doubt;
+}
+
 Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, Boolean& reset)
 {
     // Event object. Note that GDK requires these to be disposed of after handling
     GdkEvent *t_event = NULL;
     
+    // A focus-out event was seen while the focus was still on one of our
+    // windows. If a keyboard grab was the cause (a desktop's Alt-Tab
+    // switcher takes one), the focus may since have gone to another
+    // application, and no event tells us so: GDK reports the focus-out when
+    // the grab starts and ignores the one sent when the focus really moves.
+    // So look again until the focus comes back or is seen to have left;
+    // without this, palettes hidden by "the hidePalettes" stayed above the
+    // application switched to.
+    if (s_focus_in_doubt && m_application_has_focus && dispatch
+        && g_get_monotonic_time() >= s_focus_check_at)
+    {
+        s_focus_check_at = g_get_monotonic_time() + kFocusCheckInterval;
+
+        x11::Window t_focus_window;
+        int t_revert;
+        x11::XGetInputFocus(x11::gdk_x11_display_get_xdisplay(dpy), &t_focus_window, &t_revert);
+
+        // None and PointerRoot say nothing about who has the focus.
+        if (t_focus_window > 1)
+        {
+            GdkWindow *t_window;
+            t_window = x11::gdk_x11_window_lookup_for_display(dpy, t_focus_window);
+            if (t_window == NULL
+                || (!hxt_is_backdrop_window(t_window) && MCdispatcher->findstackd(t_window) == NULL))
+            {
+                // Another application gained focus
+                s_focus_in_doubt = false;
+                m_application_has_focus = false;
+                static_cast<MCScreenDC*>(MCscreen)->backdrop_focus_lost();
+                hidebackdrop(true);
+                if (MCdefaultstackptr)
+                    MCdefaultstackptr->getcard()->message(MCM_suspend);
+
+                MCstacks->hidepalettes(true);
+            }
+        }
+    }
+
     // Loop until both the pending event queue and GDK event queue are empty
     abort = reset = False;
     bool t_handled = false;
@@ -457,6 +507,8 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
                 // Was focus gained or lost?
                 if (t_event->focus_change.in)
                 {
+                    s_focus_in_doubt = false;
+
                     // Focus was gained. If we do not currently have focus, we
                     // can now assume that we do.
                     if (!m_application_has_focus)
@@ -524,6 +576,7 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
                         if (t_lostfocus)
                         {
                             // Another application gained focus
+                            s_focus_in_doubt = false;
                             m_application_has_focus = false;
                             static_cast<MCScreenDC*>(MCscreen)->backdrop_focus_lost();
                             hidebackdrop(true);
@@ -531,6 +584,16 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
                                 MCdefaultstackptr->getcard()->message(MCM_suspend);
                             
                             MCstacks->hidepalettes(true);
+                        }
+                        else
+                        {
+                            // The focus is still on one of our windows. That
+                            // is so when it is moving between them, but also
+                            // when something has grabbed the keyboard, as a
+                            // desktop's Alt-Tab switcher does: see the check
+                            // at the top of this method.
+                            s_focus_in_doubt = true;
+                            s_focus_check_at = g_get_monotonic_time() + kFocusCheckInterval;
                         }
                     }
                     

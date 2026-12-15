@@ -8,6 +8,12 @@ constant kLineAdd = 1000
 
 # The background colour of the code folding field when the colorization scheme does not specify one.
 constant kDefaultFoldingBackground = "227,227,227"
+constant kDefaultFoldingBackgroundDark = "89,89,89"
+
+# The least contrast the line numbers and the folding glyphs may have with
+# their backgrounds. The folding glyphs are small and thin, so need more.
+constant kMinimumNumbersContrast = 3
+constant kMinimumFoldingContrast = 4.5
 
 # The current number of line numbers stored
 local sCurrentLineStore
@@ -57,6 +63,7 @@ local sErrors
 #   Called by the parent when something has changed that might have affected the gutter.
 #   Causes the gutter to update itself.
 local sLastScriptLines = 0, sLastId
+local sFoldCheckRequest  -- pending deferred checkFolding (see update)
 command update pOffset, pSelectedLine, pOldNumber, pNewNumber, pTextChanged, pUpdateCompilationErrors, pForceBreakpointRedraw
    local tContext, tUpdateRequired
    
@@ -88,15 +95,48 @@ command update pOffset, pSelectedLine, pOldNumber, pNewNumber, pTextChanged, pUp
       updateCompilationErrors, tContext
    end if
    
-   local tScriptLines, tID
+   local tScriptLines, tID, tDelta, tCRs
    if (sePrefGet("Editor,folding")) then
       put the number of lines of field "script" of the owner of me into tScriptLines
       put the short id of field "Script" of the owner of me into tID
-      if tScriptLines <> sLastScriptLines or tID <> sLastID then
+      if tID <> sLastID then
+         -- A different script (new editor or tab): fold markers are needed
+         -- now, so scan immediately and drop any scan pending for the old one.
+         if sFoldCheckRequest is not empty then
+            cancel sFoldCheckRequest
+            put empty into sFoldCheckRequest
+         end if
          send "checkFolding" to field "Script" of the owner of me
-         put tScriptLines into sLastScriptLines
-         put tID into sLastId
+      else if tScriptLines <> sLastScriptLines then
+         -- Lines added or removed while editing.  The folding scan reads the
+         -- whole script (~0.4 s on a 15k-line script), so running it on every
+         -- Return made typing lag.  Instead, shift the existing markers at
+         -- the edit so the ones below stay aligned with their lines, and
+         -- rescan once typing pauses.  The shift is approximate (it can't
+         -- know whether the edited line itself became foldable); the
+         -- deferred rescan corrects that 300 ms later.
+         put tScriptLines - sLastScriptLines into tDelta
+         if pSelectedLine is an integer and pSelectedLine > 0 \
+               and pSelectedLine <= the number of lines of field "Folding" of me then
+            if tDelta > 0 then
+               put empty into tCRs
+               repeat tDelta times
+                  put cr after tCRs
+               end repeat
+               put tCRs after line pSelectedLine of field "Folding" of me
+            else
+               delete line (pSelectedLine + 1) to (pSelectedLine - tDelta) of field "Folding" of me
+            end if
+         end if
+         
+         if sFoldCheckRequest is not empty then
+            cancel sFoldCheckRequest
+         end if
+         send "checkFolding" to field "Script" of the owner of me in 300 milliseconds
+         put the result into sFoldCheckRequest
       end if
+      put tScriptLines into sLastScriptLines
+      put tID into sLastId
    end if
    
    unlock screen
@@ -283,27 +323,33 @@ end initializeLineNumbers
 #   these with "editor gutterbackground", "editor gutterforeground",
 #   "editor foldingbackground" and "editor foldingforeground" lines; otherwise
 #   the built-in light or dark colours are used. The folding glyphs default
-#   to the same colour as the line numbers.
+#   to the same colour as the line numbers. Many schemes have very muted
+#   gutters, so a foreground colour too close to its background is moved away
+#   from it until it can be read.
 private command applyGutterAppearance
-   local tBackground, tForeground
+   local tBackground, tForeground, tFoldingBackground
    if seIsDarkAppearance() then
       put "128,128,128" into tBackground
       put "217,217,217" into tForeground
+      put kDefaultFoldingBackgroundDark into tFoldingBackground
    else
       put "217,217,217" into tBackground
       put "128,128,128" into tForeground
+      put kDefaultFoldingBackground into tFoldingBackground
    end if
    
-   set the backgroundColor of field "Numbers" of me to \
-         seColorizationEditorColor("gutterbackground", tBackground)
+   put seColorizationEditorColor("gutterbackground", tBackground) into tBackground
+   set the backgroundColor of field "Numbers" of me to tBackground
    set the foregroundColor of field "Numbers" of me to \
-         seColorizationEditorColor("gutterforeground", tForeground)
+         revIDEColorWithContrast(seColorizationEditorColor("gutterforeground", tForeground), \
+         tBackground, kMinimumNumbersContrast)
    
    if there is a field "Folding" of me then
-      set the backgroundColor of field "Folding" of me to \
-            seColorizationEditorColor("foldingbackground", kDefaultFoldingBackground)
+      put seColorizationEditorColor("foldingbackground", tFoldingBackground) into tFoldingBackground
+      set the backgroundColor of field "Folding" of me to tFoldingBackground
       set the foregroundColor of field "Folding" of me to \
-            seColorizationEditorColor("foldingforeground", tForeground)
+            revIDEColorWithContrast(seColorizationEditorColor("foldingforeground", tForeground), \
+            tFoldingBackground, kMinimumFoldingContrast)
    end if
 end applyGutterAppearance
 

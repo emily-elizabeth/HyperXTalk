@@ -292,21 +292,29 @@ on inspectorLayoutGroups pGroupList, pForceHeight
       put tInspectorHeight + tMargin into tStackHeight
    end if
    
-   if tCanExpand then
+   local tScreenRect, tNewStackHeight
+   if revIDEDockIsOn() and revIDEDockManages(the short name of me) then
+      # Docked layout: the inspector fills the pane it has been given.
+      # Sizing itself to what it shows here, only for the docked layout
+      # to stretch it back to the pane a moment later, made it flicker
+      # in place as it first appeared.
       set the maxheight of me to 65535
    else
-      set the maxheight of me to tStackHeight
-   end if
-   
-   -- Make stack smaller rather than go offscreen
-   local tScreenRect, tNewStackHeight
-   put revIDEStackScreenRect(the long id of me, true) into tScreenRect
-   
-   if sManualHeightOfStack is not empty then
-      put min(sManualHeightOfStack, tStackHeight) into tNewStackHeight
-      set the height of this stack to min(tNewStackHeight, item 4 of tScreenRect - tStackTop)
-   else
-      set the height of this stack to min(tStackHeight, item 4 of tScreenRect - tStackTop)
+      if tCanExpand then
+         set the maxheight of me to 65535
+      else
+         set the maxheight of me to tStackHeight
+      end if
+      
+      -- Make stack smaller rather than go offscreen
+      put revIDEStackScreenRect(the long id of me, true) into tScreenRect
+      
+      if sManualHeightOfStack is not empty then
+         put min(sManualHeightOfStack, tStackHeight) into tNewStackHeight
+         set the height of this stack to min(tNewStackHeight, item 4 of tScreenRect - tStackTop)
+      else
+         set the height of this stack to min(tStackHeight, item 4 of tScreenRect - tStackTop)
+      end if
    end if
    set the left of me to tStackLeft
    set the top of me to tStackTop
@@ -611,8 +619,44 @@ on inspectorChanged
    # Layout
    inspectorLayout true
    
+   # Deal with any popup the editors just deleted left open
+   inspectorPopupsReconcile
+   
    unlock screen
 end inspectorChanged
+
+# An editor's popup (the settings of a graphic effect, say) can outlive its
+# editor when the inspector is rebuilt for another object. Hand each such
+# popup of this inspector to the new editor of the same property, so that it
+# goes on to show and change the newly inspected object, or close it if the
+# rebuilt inspector has no such editor.
+private command inspectorPopupsReconcile
+   local tStack, tTarget, tProperty, tAdopted, tRow, tRowID
+   repeat for each line tStack in the openStacks
+      if not (tStack begins with "revPropertyPopup ") then next repeat
+      put the editorTarget of stack tStack into tTarget
+      if tTarget is empty or exists(tTarget) then next repeat
+      if not (tTarget ends with ("of" && the name of me)) then next repeat
+      
+      put word 2 to -1 of tStack into tProperty
+      put false into tAdopted
+      if there is a group "inspector" of me then
+         repeat with tRow = 1 to the number of groups of group "inspector" of me
+            put the long id of group tRow of group "inspector" of me into tRowID
+            if there is a group tProperty of tRowID then
+               dispatch "editorAdoptPopup" to group tProperty of tRowID
+               if it is "handled" then
+                  put true into tAdopted
+                  exit repeat
+               end if
+            end if
+         end repeat
+      end if
+      if not tAdopted then
+         delete stack tStack
+      end if
+   end repeat
+end inspectorPopupsReconcile
 
 # Sent when the user changes the section
 on inspectorSectionChanged pSection
@@ -688,6 +732,13 @@ on inspectorClear
          delete group 1 of card 1 of me
       else
          dispatch "rowFinalize" to group 2 of card 1 of me
+         # The rows are inside the scrolling "inspector" group, so they
+         # have to be finalized too: that is what closes an editor's popup
+         # (the graphic effect panel, say) before its editor is deleted.
+         local tRow
+         repeat with tRow = 1 to the number of groups of group 2 of card 1 of me
+            dispatch "rowFinalize" to group tRow of group 2 of card 1 of me
+         end repeat
          delete group 2 of card 1 of me
       end if
    end repeat
@@ -766,6 +817,19 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
    put pTextColor into tFgColor
    if tFgColor is not a color then put the systemTextColor into tFgColor
    if tFgColor is not a color then put revIDEColor("text_1") into tFgColor
+
+   -- An IDE theme for the current appearance wins over the system's colours
+   -- (revIDEWindowColor gives the theme's colour, or the system's if none).
+   -- The engine sends this message with the system's window colour, so
+   -- without this a live light/dark switch put the inspector back in the
+   -- plain system colour while the other palettes kept the theme.
+   local tThemeColor
+   try
+      put revIDEWindowColor("background") into tThemeColor
+      if tThemeColor is a color then put tThemeColor into tBgColor
+      put revIDEWindowColor("text") into tThemeColor
+      if tThemeColor is a color then put tThemeColor into tFgColor
+   end try
 
    set the cInspectorBackgroundColor of stack "revPreferences" to tBgColor
    set the backgroundColor of this stack to tBgColor

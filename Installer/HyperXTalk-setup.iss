@@ -20,6 +20,8 @@
 ; Source tree — relative to this .iss file.
 ; The Release build script places all outputs here.
 #define SourceDir "..\build-win-x86_64\hyperxtalk\Release"
+; Syncthing housekeeping and OS junk that must never ship from ide\Runtime.
+#define RuntimeExcludes ".stfolder,.stignore,.DS_Store,Thumbs.db,desktop.ini,*.sync-conflict-*"
 
 ; ============================================================
 [Setup]
@@ -321,7 +323,31 @@ Source: "..\ide-support\*.livecodescript"; \
 ; to embed DPI awareness and UAC settings into compiled standalones.
 Source: "..\ide\Runtime\Windows\*"; \
     DestDir: "{app}\Runtime\Windows"; \
+    Excludes: "{#RuntimeExcludes}"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
+
+; ---- Other platforms' runtimes (for cross-building standalones) ----
+; ide\Runtime is shared between the build machines with Syncthing, so by the
+; time the installer is built it should also hold the Mac and Linux runtimes
+; published by `make package-mac-bin` and packaging/linux/build-deb.sh.
+; A missing one doesn't stop the build: the IDE just can't target it.
+#if !FileExists(AddBackslash(SourcePath) + "..\ide\Runtime\Mac OS X\arm64\Standalone.app\Contents\Info.plist")
+  #pragma warning "No Mac OS X/arm64 runtime in ide\Runtime - this installer can't build Mac standalones."
+#endif
+#if !FileExists(AddBackslash(SourcePath) + "..\ide\Runtime\Linux\x86-64\Standalone")
+  #pragma warning "No Linux/x86-64 runtime in ide\Runtime - this installer can't build Linux x86-64 standalones."
+#endif
+#if !FileExists(AddBackslash(SourcePath) + "..\ide\Runtime\Linux\arm64\Standalone")
+  #pragma warning "No Linux/arm64 runtime in ide\Runtime - this installer can't build Linux arm64 standalones."
+#endif
+Source: "..\ide\Runtime\Mac OS X\*"; \
+    DestDir: "{app}\Runtime\Mac OS X"; \
+    Excludes: "{#RuntimeExcludes}"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\ide\Runtime\Linux\*"; \
+    DestDir: "{app}\Runtime\Linux"; \
+    Excludes: "{#RuntimeExcludes}"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 ; ============================================================
 [Dirs]
