@@ -160,6 +160,23 @@ if [ -d "$OUT_DIR/Externals" ]; then
     cp -a "$OUT_DIR/Externals/"* "$RUNTIME_LNX/Externals/" 2>/dev/null || true
 fi
 
+# Externals discovery files, read by the standalone builder
+# (revEnvironmentRuntimePath()/Linux/<arch>/Externals/Externals.txt) to find
+# the library file for each external.  Same as build-deb.sh: "Name,file",
+# listing only the externals that were actually built.
+write_externals_lists() {
+    local ext="$1" entry
+    : > "$ext/Externals.txt"
+    for entry in "Speech,revspeech.so" "XML,revxml.so" "Revolution Zip,revzip.so" "Database,revdb.so"; do
+        [ -f "$ext/${entry#*,}" ] && printf '%s\n' "$entry" >> "$ext/Externals.txt"
+    done
+    : > "$ext/Database Drivers/Database Drivers.txt"
+    for entry in "MySQL,dbmysql.so" "ODBC,dbodbc.so" "PostgreSQL,dbpostgresql.so" "SQLite,dbsqlite.so"; do
+        [ -f "$ext/Database Drivers/${entry#*,}" ] && printf '%s\n' "$entry" >> "$ext/Database Drivers/Database Drivers.txt"
+    done
+}
+write_externals_lists "$RUNTIME_LNX/Externals"
+
 # --- Packaged extensions (widgets and libraries) ---
 # When packaged/installed, the IDE looks in "Extensions" rather than "packaged_extensions"
 if [ -d "$OUT_DIR/packaged_extensions" ]; then
@@ -832,6 +849,28 @@ fi
 exec "$HERE/usr/bin/HyperXTalk" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"
+
+# --- Other platforms' runtimes (for cross-building standalones) ---
+# ide/Runtime is synced between the build machines with Syncthing (not git).
+# build-deb.sh publishes this machine's Linux runtime there; the AppImage only
+# consumes it, bundling every other platform's runtime so this IDE can build
+# Mac, Windows and other-arch Linux standalones.  Done here, after the ldd and
+# patchelf passes, so those never touch the other platforms' binaries.
+if command -v rsync >/dev/null 2>&1; then
+    rsync -a --exclude '.stfolder' --exclude '.stignore' --exclude '.stversions' \
+          --exclude '.DS_Store' --exclude 'Thumbs.db' --exclude 'desktop.ini' \
+          --exclude '*.sync-conflict-*' --exclude "/Linux/$RUNTIME_ARCH/" \
+          "$IDE_DIR/Runtime/" "$APPBIN/Runtime/"
+else
+    echo "WARNING: rsync not found (apt install rsync) -- not bundling other platforms' runtimes."
+fi
+for rt in "Mac OS X/arm64" "Windows/x86-64" "Linux/x86-64" "Linux/arm64"; do
+    if [ -e "$APPBIN/Runtime/$rt/Standalone" ] || [ -d "$APPBIN/Runtime/$rt/Standalone.app" ]; then
+        echo "  bundled runtime: $rt"
+    else
+        echo "  WARNING: no $rt runtime in ide/Runtime -- this IDE can't build $rt standalones."
+    fi
+done
 
 # --- Obtain appimagetool ---
 # A pinned release, checked against its SHA-256 (from the release's assets on

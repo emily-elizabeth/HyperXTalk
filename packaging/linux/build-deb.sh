@@ -198,7 +198,7 @@ chmod 755 "$APPBIN/patchelf"
 # platform's runtime so this IDE can cross-build Mac/Windows/other-Linux
 # standalones.
 SHARED_RT="$IDE_DIR/Runtime"
-RT_EXCLUDES=(--exclude '.stfolder' --exclude '.stignore' --exclude '.DS_Store'
+RT_EXCLUDES=(--exclude '.stfolder' --exclude '.stignore' --exclude '.stversions' --exclude '.DS_Store'
              --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '*.sync-conflict-*')
 mkdir -p "$SHARED_RT/Linux/$RUNTIME_ARCH"
 rsync -a --delete "${RT_EXCLUDES[@]}" "$RUNTIME_LNX/" "$SHARED_RT/Linux/$RUNTIME_ARCH/"
