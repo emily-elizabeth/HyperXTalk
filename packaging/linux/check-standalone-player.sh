@@ -171,8 +171,11 @@ check_player() {
     loaded="$(sed -n '/^maps:/,$p' "$app/out" | awk '{print $6}' |
               grep -E '/(libvlc|libvlccore|libav[a-z]*|libsw[a-z]*)\.so|_plugin\.so$' | sort -u || true)"
     outside="$(printf '%s\n' "$loaded" | grep -v "^$app/" | grep -v '^$' || true)"
+    # libvlc, the FFmpeg decoder, and VLC's X11 window, which embeds the
+    # video in the standalone's own window.
     for want in "$app/lib/libvlc.so.5" "$app/lib/libvlccore.so.9" \
-                "$app/vlc-plugins/plugins/codec/libavcodec_plugin.so"; do
+                "$app/vlc-plugins/plugins/codec/libavcodec_plugin.so" \
+                "$app/vlc-plugins/plugins/video_output/libxcb_window_plugin.so"; do
         grep -Fqx "$want" <<< "$loaded" || {
             show_output "$app"; fail "$name: $want was not loaded"; }
     done

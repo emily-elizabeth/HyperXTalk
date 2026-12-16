@@ -25,7 +25,10 @@
 #   - the graphics and sound stacks, which are tied to the system's drivers
 #     and configuration: GL/GLES/EGL/GLX, DRM/GBM, Wayland, ALSA. (libdrm is
 #     on every system with working graphics: Mesa depends on it.)
-#   - X11, xcb and xkbcommon
+#   - X11, the core xcb library (libxcb.so.1) and xkbcommon. The xcb
+#     extension libraries (libxcb-keysyms, libxcb-xv...) are bundled: they're
+#     separate packages many systems lack, and VLC's X11 window, which embeds
+#     the video in the standalone's window, needs libxcb-keysyms.
 #   - every library the engine itself links (GTK, GLib, D-Bus...): a
 #     standalone can't start without those anyway
 # A plugin that needs one of these the user's system lacks is skipped by
@@ -70,7 +73,7 @@ done
 echo "Staging VLC for standalones from $VLC_LIBDIR"
 
 # Libraries the user's system provides (see above), as sonames.
-HOST_SKIP='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libanl\.so|libmvec\.so|libstdc\+\+\.so|libgcc_s\.so|libatomic\.so|libGL\.so|libGLX|libGLU|libGLES|libEGL|libOpenGL|libGLdispatch|libglapi|libgbm|libdrm|libwayland-|libasound\.so|libX|libxcb|libxkbcommon)'
+HOST_SKIP='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libanl\.so|libmvec\.so|libstdc\+\+\.so|libgcc_s\.so|libatomic\.so|libGL\.so|libGLX|libGLU|libGLES|libEGL|libOpenGL|libGLdispatch|libglapi|libgbm|libdrm|libwayland-|libasound\.so|libX|libxcb\.so|libxkbcommon)'
 # ...except these (see above), even if the engine's closure has them.
 ALWAYS_BUNDLE='^(libva\.so|libva-drm\.so|libva-x11\.so|libva-wayland\.so|libvdpau\.so|libX11-xcb\.so)'
 
@@ -149,6 +152,12 @@ for group in "$VLC_LIBDIR/vlc/plugins"/*/; do
     cp -a "$VLC_LIBDIR/vlc/plugins/$group" "$DEST/plugins/"
 done
 rm -f "$DEST/plugins/plugins.dat"   # the build system's plugin cache, with its paths
+# Video outputs that draw on a terminal, the console framebuffer or a
+# network LED panel. If the X11 window failed, VLC would fall back to them,
+# take over the terminal and can end the process: never in an embedded player.
+for vout in libaa_plugin.so libcaca_plugin.so libfb_plugin.so libflaschen_plugin.so; do
+    rm -f "$DEST/plugins/video_output/$vout"
+done
 
 dropped=0
 while IFS= read -r -d '' plugin; do
@@ -176,10 +185,44 @@ for required in \
     plugins/demux/libmp4_plugin.so \
     plugins/codec/libavcodec_plugin.so \
     plugins/video_output/libxcb_x11_plugin.so \
+    plugins/video_output/libxcb_window_plugin.so \
     plugins/audio_output/libpulse_plugin.so; do
     [ -f "$DEST/$required" ] || die "$required is missing from the staged VLC"
 done
 compgen -G "$DEST/plugin-lib/libavcodec.so.*" >/dev/null || die "FFmpeg (libavcodec) is missing from the staged VLC"
+
+# Those plugins must also load on a user's system: everything they and the
+# libraries they pull in link has to be bundled, the engine's own (which
+# the user's system has, or the standalone wouldn't start), or the base
+# system (glibc, the C++ runtime, libdrm). A library that's merely "left to
+# the system" (GL, ALSA...) doesn't count here: a user's system may lack it.
+BASE_SYSTEM='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libmvec\.so|libgcc_s\.so|libstdc\+\+\.so|libatomic\.so|libdrm\.so)'
+declare -A CHECKED=()
+missing_for_required=""
+check_loadable() {
+    local queue=("$1") f n
+    while [ "${#queue[@]}" -gt 0 ]; do
+        f="${queue[0]}"; queue=("${queue[@]:1}")
+        while IFS= read -r n; do
+            [ -n "${CHECKED[$n]:-}" ] && continue
+            CHECKED[$n]=1
+            if [ -e "$DEST/lib/$n" ]; then queue+=("$DEST/lib/$n"); continue; fi
+            if [ -e "$DEST/plugin-lib/$n" ]; then queue+=("$DEST/plugin-lib/$n"); continue; fi
+            [ -n "${FROM_HOST[$n]:-}" ] && continue
+            [[ "$n" =~ $BASE_SYSTEM ]] && continue
+            missing_for_required="$missing_for_required $n($(basename "$1"))"
+        done < <(needed_of "$f")
+    done
+}
+for required in \
+    plugins/access/libfilesystem_plugin.so plugins/demux/libmp4_plugin.so \
+    plugins/codec/libavcodec_plugin.so plugins/video_output/libxcb_x11_plugin.so \
+    plugins/video_output/libxcb_window_plugin.so plugins/audio_output/libpulse_plugin.so; do
+    CHECKED=()
+    check_loadable "$DEST/$required"
+done
+[ -z "$missing_for_required" ] ||
+    die "plugins a player needs link libraries a user's system may not have:$missing_for_required"
 
 # Every library in lib/ and plugin-lib/ must find what it links either in
 # the bundle or among the libraries left to the user's system (HOST_SKIP,
