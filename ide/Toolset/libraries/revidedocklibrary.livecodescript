@@ -452,6 +452,19 @@ command revIDEDockPlaceBeforeShowing pStackName
    if there is not a stack pStackName then exit revIDEDockPlaceBeforeShowing
    if sLayingOut is true then exit revIDEDockPlaceBeforeShowing
    
+   # A pane hidden for Run mode stays hidden: the inspector is refreshed
+   # each time a stack of the user's comes to the front, but reopening a
+   # hidden palette does not show it. Laid out as if it were about to
+   # appear, the column's divider was opened and closed again each time;
+   # on Windows a window takes the activation as it opens, so the stack
+   # lost it and got it back, which refreshed the inspector again, and the
+   # stack's title bar flashed for as long as it was in Run mode.
+   if pStackName is among the lines of sHiddenForRun \
+         and the mode of stack pStackName is not 0 \
+         and not the visible of stack pStackName then
+      exit revIDEDockPlaceBeforeShowing
+   end if
+   
    local tError
    put pStackName into sAboutToShow
    try
