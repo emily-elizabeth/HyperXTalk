@@ -233,6 +233,14 @@ void MCInterfaceTabStopsParse(MCExecContext& ctxt, bool p_is_relative, uinteger_
 
 //////////
 
+// Vertical placement of a field's text when it is shorter than the field.
+enum MCInterfaceFieldVerticalAlign : unsigned
+{
+    kMCInterfaceFieldVerticalAlignTop,
+    kMCInterfaceFieldVerticalAlignCenter,
+    kMCInterfaceFieldVerticalAlignBottom,
+};
+
 enum MCInterfaceKeyboardType : unsigned
 {
     kMCInterfaceKeyboardTypeNone,

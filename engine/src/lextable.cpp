@@ -1916,6 +1916,7 @@ const LT factor_table[] =
         {"vcs", TT_CLASS, CT_VIDEO_CLIP},
         {"vectordotproduct", TT_FUNCTION, F_VECTOR_DOT_PRODUCT},
         {"version", TT_FUNCTION, F_VERSION},
+        {"verticaltextalign", TT_PROPERTY, P_VERTICAL_TEXT_ALIGN},
         {"vgrid", TT_PROPERTY, P_VGRID},
         {"videoclip", TT_CHUNK, CT_VIDEO_CLIP},
         {"videoclipplayer", TT_PROPERTY, P_VC_PLAYER},
