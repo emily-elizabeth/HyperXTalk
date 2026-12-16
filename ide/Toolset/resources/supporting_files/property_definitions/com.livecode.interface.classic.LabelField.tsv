@@ -61,6 +61,7 @@ textFont
 textSize												
 textStyle												
 textAlign							right					
+verticalTextAlign												
 fixedLineHeight												
 textHeight												
 margins							8					

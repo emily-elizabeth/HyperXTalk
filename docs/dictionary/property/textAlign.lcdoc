@@ -2,7 +2,7 @@ Name: textAlign
 
 Type: property
 
-Syntax: set the textAlign [of <line>] of {<button> | <field>} to {left | center | right}
+Syntax: set the textAlign [of <line>] of {<button> | <field>} to {left | center | right | justify}
 
 Summary:
 Specifies how text is aligned or justified in a <field> or <button>.
@@ -21,12 +21,29 @@ set the textAlign of field "myField" to center
 Example:
 set the textAlign of line 1 of field "myField" to right
 
+Example:
+set the textAlign of field "Article" to "justify"
+
 Description:
 Use the <textAlign> <property> to change the alignment of individual
 lines of text in a field, the whole field or <button|buttons>.
 
 By default, the <textAlign> of newly created fields and buttons is
 "left". 
+
+In a field, a <textAlign> of "justify" gives full justification: the
+spaces between the words of each wrapped line are widened so that the
+text reaches both the left and the right edge. The text itself is not
+changed, and it wraps exactly as it does when aligned left. These lines
+are not stretched and stay aligned left:
+
+- the last line of each paragraph
+- a line that ends in an explicit line break
+- lines of a field whose <dontWrap> or <vGrid> is true
+- lines that contain right-to-left text
+
+Where a line contains tabs, only the text after the last tab is
+stretched. In a button, "justify" behaves as "left".
 
 References: property (glossary), field (keyword), button (keyword),
 button (object), borderWidth (property), vgrid (property),

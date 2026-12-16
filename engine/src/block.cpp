@@ -71,6 +71,8 @@ MCBlock::MCBlock(void)
     origin = 0;
     tabpos = 0;
     direction_level = 0;
+    m_justify_extra = 0;
+    m_justify_start = m_justify_end = 0;
 
     // SN-2014-12-16: [[ Bug 14227 ]] Make sure to initialise the segment to nil.
     segment = nil;
@@ -1202,7 +1204,64 @@ void MCBlock::drawstring(MCDC *dc, coord_t x, coord_t p_cell_left, coord_t p_cel
         t_range = MCRangeMake(sptr, size);
         if (size > 0 && parent->GetCodepointAtIndex(sptr + size - 1) == '\t')
             t_range.length--;
-        dc -> drawtext_substring(x, y, parent->GetInternalStringRef(), t_range, m_font, image == True, kMCDrawTextBreak, is_rtl() ? kMCDrawTextDirectionRTL : kMCDrawTextDirectionLTR);
+        if (GetJustifyExtra(t_range . offset, t_range . length) == 0)
+            dc -> drawtext_substring(x, y, parent->GetInternalStringRef(), t_range, m_font, image == True, kMCDrawTextBreak, is_rtl() ? kMCDrawTextDirectionRTL : kMCDrawTextDirectionLTR);
+        else
+        {
+            // The line is fully justified: draw the text a run at a time, each
+            // run ending after a space that is stretched, and move on by the
+            // extra width after each.
+            MCGAffineTransform t_transform;
+            t_transform = parent -> getparent() -> getstack() -> getdevicetransform();
+            
+            findex_t t_run_start, t_end;
+            t_run_start = t_range . offset;
+            t_end = t_range . offset + t_range . length;
+            
+            coord_t t_x;
+            t_x = x;
+            while(t_run_start < t_end)
+            {
+                findex_t t_run_end;
+                t_run_end = t_run_start;
+                bool t_stretch;
+                t_stretch = false;
+                while(t_run_end < t_end && !t_stretch)
+                {
+                    t_stretch = t_run_end >= m_justify_start && t_run_end < m_justify_end &&
+                                    parent -> GetCodepointAtIndex(t_run_end) == ' ';
+                    t_run_end++;
+                }
+                
+                MCRange t_run;
+                t_run = MCRangeMakeMinMax(t_run_start, t_run_end);
+                dc -> drawtext_substring(t_x, y, parent->GetInternalStringRef(), t_run, m_font, image == True, kMCDrawTextBreak, kMCDrawTextDirectionLTR);
+                
+                t_x += MCFontMeasureTextSubstringFloat(m_font, parent->GetInternalStringRef(), t_run, t_transform);
+                
+                if (t_stretch)
+                {
+                    // A background colour has to cover the stretched gap too,
+                    // which is done by drawing the space again across it.
+                    if (image)
+                    {
+                        MCRange t_space;
+                        t_space = MCRangeMake(t_run_end - 1, 1);
+                        coord_t t_space_width;
+                        t_space_width = MCFontMeasureTextSubstringFloat(m_font, parent->GetInternalStringRef(), t_space, t_transform);
+                        // Each fill is rounded to whole pixels, so overlap the
+                        // text either side by a pixel to leave no seam.
+                        if (t_space_width >= 1)
+                            for(coord_t t_gap_x = t_x - 1; t_gap_x < t_x + m_justify_extra + 1; t_gap_x += t_space_width)
+                                dc -> drawtext_substring(MCU_min(t_gap_x, t_x + m_justify_extra + 1 - t_space_width), y, parent->GetInternalStringRef(), t_space, m_font, true, kMCDrawTextBreak, kMCDrawTextDirectionLTR);
+                    }
+                    
+                    t_x += m_justify_extra;
+                }
+                
+                t_run_start = t_run_end;
+            }
+        }
 
 		// Apply strike/underline.
 		if ((style & FA_UNDERLINE) != 0)
@@ -1815,7 +1874,7 @@ coord_t MCBlock::getsubwidth(MCDC *dc, coord_t x /* IGNORED */, findex_t i, find
 		MCRange t_range;
 		t_range = MCRangeMake(sptr, l);
         // MM-2014-04-16: [[ Bug 11964 ]] Pass through the transform of the stack to make sure the measurment is correct for scaled text.
-        return twidth + MCFontMeasureTextSubstringFloat(m_font, parent->GetInternalStringRef(), t_range, parent -> getparent() -> getstack() -> getdevicetransform());
+        return twidth + GetJustifyExtra(sptr, l) + MCFontMeasureTextSubstringFloat(m_font, parent->GetInternalStringRef(), t_range, parent -> getparent() -> getstack() -> getdevicetransform());
 	}
 }
 
@@ -1835,6 +1894,44 @@ coord_t MCBlock::getwidth(MCDC *dc, coord_t x)
 void MCBlock::reset()
 {
 	width = 0;
+	m_justify_extra = 0;
+}
+
+void MCBlock::SetJustify(coord_t p_extra, findex_t p_start, findex_t p_end)
+{
+	m_justify_extra = p_extra;
+	m_justify_start = p_start;
+	m_justify_end = p_end;
+	
+	// The cached width includes the justification.
+	width = 0;
+}
+
+uindex_t MCBlock::CountJustifySpaces(findex_t p_start, findex_t p_end)
+{
+	// An image stands in for its character.
+	if (flags & F_HAS_IMAGE && atts->image != NULL)
+		return 0;
+	
+	p_start = MCU_max(p_start, m_index);
+	p_end = MCU_min(p_end, m_index + m_size);
+	
+	uindex_t t_count;
+	t_count = 0;
+	for(findex_t i = p_start; i < p_end; i++)
+		if (parent -> GetCodepointAtIndex(i) == ' ')
+			t_count++;
+	
+	return t_count;
+}
+
+coord_t MCBlock::GetJustifyExtra(findex_t p_index, findex_t p_length)
+{
+	if (m_justify_extra == 0)
+		return 0;
+	
+	return m_justify_extra * CountJustifySpaces(MCU_max(p_index, m_justify_start),
+												MCU_min(p_index + p_length, m_justify_end));
 }
 
 coord_t MCBlock::GetAscent() const
