@@ -2053,7 +2053,7 @@ on addGroupToProjectBrowser pTarget
    
    put sDisplayArray["objects"][tParentRow]["expanded"] into tParentExpanded
    
-   put allparentsExpanded(pParentID)into tParendExpanded
+   put allParentsExpanded(pParentID) into tParentExpanded
    
    if tParentExpanded is false then exit addGroupToProjectBrowser
    
