@@ -6,7 +6,9 @@
 # BUILD_DIR  defaults to build-linux-x86_64/hyperxtalk
 # BUILDTYPE  defaults to Debug
 #
-# Requires: appimagetool (downloaded automatically if not on PATH)
+# Requires: appimagetool (a pinned release is downloaded if not on the PATH),
+# patchelf, and VLC with its plugins (libvlc-dev, vlc-plugin-base,
+# vlc-plugin-video-output) for stage-vlc.sh.
 
 set -euo pipefail
 
@@ -312,12 +314,15 @@ convert "$ICON_SRC" -resize 512x512 "$APPDIR/hyperxtalk.png"
 #     newer libwayland than the one the AppImage was carrying.
 #   - Wayland client/cursor/egl/server -- host-ABI Wayland surface.
 #   - DRM/GBM -- kernel driver interface.
-#   - Core libc/runtime and X11 ABI (unchanged).
+#   - Core libc/runtime and X11 ABI (unchanged). Only the core libxcb.so: the
+#     xcb extension libraries (libxcb-keysyms, libxcb-xv...) are separate
+#     packages many systems lack, and VLC's X11 window plugin, which embeds the
+#     video in the player, needs libxcb-keysyms.
 SKIP_PATTERN="linux-vdso|ld-linux|libpthread|libdl|librt|libc\\.so|libm\\.so\
 |libGL\\.so|libGLX|libEGL|libOpenGL\\.so|libGLdispatch|libglapi\\.so\
 |libwayland-client|libwayland-cursor|libwayland-egl|libwayland-server\
 |libdrm|libgbm\
-|libX11|libXext|libXfixes|libXrender|libXi|libxcb|libXau|libXdmcp\
+|libX11|libXext|libXfixes|libXrender|libXi|libxcb\\.so|libXau|libXdmcp\
 |libgcc_s|libstdc++"
 
 LIB_DEST="$APPDIR/usr/lib"
@@ -363,6 +368,13 @@ if [ -n "$VLC_DIR" ]; then
     # won't match the AppImage mount point (/tmp/.mount_XXXXXX/...).  Without
     # deleting it VLC uses the stale cache and fails to find codecs at runtime.
     rm -f "$APPBIN/vlc-plugins/plugins/plugins.dat"
+
+    # Video outputs that draw on a terminal, the console framebuffer or a
+    # network LED panel: if the X11 window failed, VLC would fall back to them,
+    # take over the terminal and can end the process.
+    for vout in libaa_plugin.so libcaca_plugin.so libfb_plugin.so libflaschen_plugin.so; do
+        rm -f "$APPBIN/vlc-plugins/plugins/video_output/$vout"
+    done
 
     # Patch RPATH on every VLC plugin .so so it can find bundled FFmpeg/VLC libs
     # in <standalone_dir>/lib/ at runtime.  The system RPATH baked into these
@@ -429,6 +441,12 @@ for f in "$LIB_DEST"/*.so "$LIB_DEST"/*.so.*; do
     [ -f "$f" ] || continue
     real="$(readlink -f "$f" 2>/dev/null || echo "$f")"
     [ -f "$real" ] && seed+=("$real")
+done
+# VLC's X11 video plugins too: they link libraries libvlccore doesn't
+# (libxcb-keysyms for the window that embeds the video, libxcb-xv...).
+for f in "$APPBIN/vlc-plugins/plugins/video_output/libxcb_window_plugin.so" \
+         "$APPBIN/vlc-plugins/plugins/video_output/libxcb_x11_plugin.so"; do
+    [ -f "$f" ] && seed+=("$f")
 done
 # Deduplicate seed.
 mapfile -t seed < <(printf '%s\n' "${seed[@]}" | sort -u)
@@ -711,23 +729,14 @@ find "$LIB_DEST" -maxdepth 1 -type f -name "*.so*" | while read -r lib; do
 done
 echo "RPATH patched on bundled libs."
 
-# --- Runtime/Linux/x86-64/vlc — pre-staged VLC tree for the standalone builder ---
-# revSBCopyVLCToStandalone looks for Runtime/Linux/x86-64/vlc/{lib,plugins} when
-# building a Linux standalone from an AppImage, so it doesn't rely on the host
-# having VLC installed.  We populate it from the libs already bundled above
-# (which now have $ORIGIN RPATH so they find each other in the standalone's lib/).
-VLC_RUNTIME_VLC="$APPBIN/Runtime/Linux/x86-64/vlc"
-mkdir -p "$VLC_RUNTIME_VLC/lib" "$VLC_RUNTIME_VLC/plugins"
-
-# Copy every lib from LIB_DEST — these are all the VLC, FFmpeg, and transitive
-# deps that the standalone needs alongside its binary.
-cp -a "$LIB_DEST/." "$VLC_RUNTIME_VLC/lib/" 2>/dev/null || true
-
-# Copy the VLC plugin tree (plugins.dat is already absent — deleted above).
-if [ -d "$APPBIN/vlc-plugins/plugins" ]; then
-    cp -a "$APPBIN/vlc-plugins/plugins/." "$VLC_RUNTIME_VLC/plugins/"
-fi
-echo "Staged VLC runtime for standalone builder -> Runtime/Linux/x86-64/vlc/"
+# --- Runtime/Linux/x86-64/vlc — a self-contained VLC for standalones ---
+# The same copy build-deb.sh stages (see stage-vlc.sh): libvlc and what it
+# needs in lib/, what the plugins need in plugin-lib/, and the plugins,
+# taken from this system, leaving out what a user's system provides. The
+# standalone builder copies it into each Linux standalone, so standalones
+# made from the AppImage start, and play video, without VLC installed. (The
+# AppImage's own player uses the libraries bundled above.)
+"$SCRIPT_DIR/stage-vlc.sh" "$OUT_DIR/standalone-community" "$RUNTIME_LNX/vlc"
 
 # --- Bundle patchelf for the standalone builder ---
 # The standalone builder calls patchelf on the deployed output binary to bake
@@ -825,17 +834,33 @@ APPRUN
 chmod +x "$APPDIR/AppRun"
 
 # --- Obtain appimagetool ---
+# A pinned release, checked against its SHA-256 (from the release's assets on
+# GitHub), rather than the moving "continuous" build. To update, change the
+# version and both hashes together.
 ARCH="$(uname -m)"
 APPIMAGETOOL=""
+APPIMAGETOOL_VERSION="1.9.1"
+case "$ARCH" in
+    x86_64)  APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" ;;
+    aarch64) APPIMAGETOOL_SHA256="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" ;;
+    *)       APPIMAGETOOL_SHA256="" ;;
+esac
 
 if command -v appimagetool >/dev/null 2>&1; then
     APPIMAGETOOL="appimagetool"
 else
-    TOOL_PATH="$BUILD_DIR/appimagetool"
+    TOOL_PATH="$BUILD_DIR/appimagetool-$APPIMAGETOOL_VERSION"
     if [ ! -x "$TOOL_PATH" ]; then
-        echo "Downloading appimagetool..."
-        curl -fsSL -o "$TOOL_PATH" \
-            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH}.AppImage"
+        [ -n "$APPIMAGETOOL_SHA256" ] || { echo "ERROR: no pinned appimagetool for $ARCH; put one on the PATH." >&2; exit 1; }
+        echo "Downloading appimagetool $APPIMAGETOOL_VERSION..."
+        curl -fsSL --retry 3 -o "$TOOL_PATH.part" \
+            "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-${ARCH}.AppImage"
+        if [ "$(sha256sum "$TOOL_PATH.part" | cut -d ' ' -f 1)" != "$APPIMAGETOOL_SHA256" ]; then
+            rm -f "$TOOL_PATH.part"
+            echo "ERROR: appimagetool $APPIMAGETOOL_VERSION doesn't match its pinned SHA-256." >&2
+            exit 1
+        fi
+        mv "$TOOL_PATH.part" "$TOOL_PATH"
         chmod +x "$TOOL_PATH"
     fi
     APPIMAGETOOL="$TOOL_PATH"

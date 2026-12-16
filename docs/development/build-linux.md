@@ -92,7 +92,14 @@ built on, so build it on the distribution you're packaging for (CI uses Ubuntu
 
        sudo apt install ./build-linux-x86_64/hyperxtalk/out/hyperxtalk_*_amd64.deb
 
-`packaging/linux/build-appimage.sh` still makes an AppImage, for local use.
+`packaging/linux/build-appimage.sh` makes an AppImage, which CI releases
+alongside the `.deb` for distributions the `.deb` doesn't install on. It needs
+the same packages as step 1, plus ImageMagick; it downloads a pinned
+`appimagetool` if there isn't one on the `PATH`:
+
+    ./packaging/linux/build-appimage.sh build-linux-x86_64/hyperxtalk Release
+
+It's written to `build-linux-x86_64/hyperxtalk/`.
 
 ## Standard build environments
 

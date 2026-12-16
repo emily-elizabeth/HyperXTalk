@@ -184,6 +184,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # The AppImage too, for distributions the .deb doesn't install on. It
+      # carries its own VLC, FFmpeg and WebKit. appimagetool (a pinned release)
+      # is itself an AppImage: APPIMAGE_EXTRACT_AND_RUN lets it run without FUSE.
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          ./packaging/linux/build-appimage.sh \
+            build-linux-x86_64/hyperxtalk \
+            "${{ inputs.build_type || 'Release' }}"
+
+      # Standalones built from the AppImage get its Runtime/Linux/x86-64/vlc.
+      # Both packages stage it with stage-vlc.sh from this same system, so it
+      # must match the .deb's file for file: then test-linux-deb's check of
+      # standalones without VLC covers the AppImage's too.
+      - name: Check the AppImage's VLC for standalones matches the .deb's
+        run: |
+          rm -rf check-vlc && mkdir check-vlc && cd check-vlc
+          dpkg-deb -x ../dist/hyperxtalk_*_amd64.deb deb
+          ../build-linux-x86_64/hyperxtalk/HyperXTalk-*.AppImage --appimage-extract >/dev/null
+          diff -rq deb/opt/hyperxtalk/Runtime/Linux/x86-64/vlc squashfs-root/usr/bin/Runtime/Linux/x86-64/vlc
+          echo "The same $(find deb/opt/hyperxtalk/Runtime/Linux/x86-64/vlc -type f | wc -l) files in both."
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-AppImage
+          path: build-linux-x86_64/hyperxtalk/HyperXTalk-*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload raw build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -830,10 +861,11 @@ jobs:
           if [ -d "HyperXTalk-macOS-ARM64-Release" ]; then
             (cd HyperXTalk-macOS-ARM64-Release && zip -r ../HyperXTalk-macOS-ARM64.zip .)
           fi
-          # The Linux .debs (x86_64 and arm64 / Raspberry Pi) are single files.
-          # Both are required: their build jobs are in needs.
+          # The Linux .debs (x86_64 and arm64 / Raspberry Pi) and the x86_64
+          # AppImage are single files. All required: their build jobs are in needs.
           cp HyperXTalk-Linux-x86_64-deb/*.deb .
           cp HyperXTalk-Linux-arm64-deb/*.deb .
+          cp HyperXTalk-Linux-x86_64-AppImage/*.AppImage .
           # The Windows build is already packaged as a portable ZIP.
           cp HyperXTalk-Windows-x86_64-Release/HyperXTalk-Windows-x86_64-Portable.zip .
 
@@ -848,6 +880,10 @@ jobs:
             `sudo apt install ./hyperxtalk_*_amd64.deb`. Includes speech
             recognition (Vosk, with its small English model).
 
+            **Linux x86_64 AppImage (`HyperXTalk-*-x86_64.AppImage`):** for other
+            distributions, with glibc 2.39 or newer (Ubuntu 24.04, Debian 13,
+            Fedora 40 and later). Make it executable and run it.
+
             **Raspberry Pi (`hyperxtalk_*_arm64.deb`):** for 64-bit Raspberry Pi OS
             based on Debian 13 "Trixie" (or Debian 13 arm64) on a Pi 4, Pi 5 or
             Pi 500. It will not install on the older Bookworm-based Raspberry Pi OS.
@@ -855,4 +891,5 @@ jobs:
           files: |
             artifacts/HyperXTalk-macOS-ARM64.zip
             artifacts/*.deb
+            artifacts/HyperXTalk-*.AppImage
             artifacts/HyperXTalk-Windows-x86_64-Portable.zip
