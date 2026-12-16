@@ -136,7 +136,6 @@ on preOpenStack
    hxtApplyAppearance
    
    put empty into sDisplayArray
-   loadImages
    setUpProjectView
    buildProjectView
    set the rect of group "content" of card 1 of me to the contentRect of me
@@ -2644,24 +2643,6 @@ end controlsOfGroup
    //end try
    //unlock messages
 //end propertyChanged
-
-on loadImages
-   local tImage, tFile
-   
-   lock screen
-   lock messages
-   repeat with x = 1 to the number of images of card "templates" of this stack
-      put the short name of image x of card "templates" of this stack into tImage
-      put revIDESpecialFolderPath("Toolset") & "/resources/supporting_files/images/" & tImage into tFile
-      if there is a file tFile then
-         set the filename of image  x of card "templates" of this stack to tFile
-      else if there is a file (tFile & ".png") then
-         set the filename of image  x of card "templates" of this stack to (tFile & ".png")
-      end if
-   end repeat
-   unlock messages
-   unlock screen
-end loadImages
 
 on revUpdatePalette
    ## Do nothing
