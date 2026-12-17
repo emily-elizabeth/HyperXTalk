@@ -149,7 +149,9 @@ private on setupTextMenu
    put  "-" & return after tText
    put "&Align" & return after tText
    put "!i:text.alignleft " before line -1 of tText
-   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" after tText
+   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" & return & "!u" & tab & "Full" & return after tText
+   put tab & "-" & return after tText
+   put "!u"  & tab & "Top" & return & "!u" & tab & "Middle" & return & "!u" & tab & "Bottom" after tText
    
    # Cache the text menu text in non-disabled state
    put tText into sTextMenuText

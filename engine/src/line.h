@@ -99,6 +99,8 @@ public:
     MCLine *Fit(int16_t linewidth);
     
     // Sets the correct drawing properties, etc for non-flowed lines
+    void ClearJustification(MCSegment *p_segment);
+    void JustifySegment(MCSegment *p_segment, coord_t p_available_width);
     void NoFlowLayout();
     
     // Utility methods for calculating tab positions and alignments

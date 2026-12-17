@@ -502,7 +502,50 @@ int32_t MCField::getcontentx(void) const
 //   field content.
 int32_t MCField::getcontenty(void) const
 {
-	return rect . y + borderwidth - TEXT_Y_OFFSET;
+	return rect . y + borderwidth - TEXT_Y_OFFSET + getvalignoffset();
+}
+
+// Compute how far the content is moved down by the verticalTextAlign. This is
+// only non-zero when all of the text fits in the field, so it never combines
+// with a vertical scroll.
+int32_t MCField::getvalignoffset(void) const
+{
+	if (vertical_align == kMCInterfaceFieldVerticalAlignTop)
+		return 0;
+	
+	// The entry field of a combo-box is centred when it is drawn, and grid
+	// lines are drawn from the top of the field.
+	if (parent && parent -> gettype() == CT_BUTTON)
+		return 0;
+	if (getflag(F_HGRID) || getflag(F_VGRID))
+		return 0;
+	
+	int32_t t_available, t_content;
+	t_available = getfheight();
+	t_content = (int32_t)textheight + topmargin + bottommargin - TEXT_Y_OFFSET * 2;
+	if (t_content >= t_available)
+		return 0;
+	
+	if (vertical_align == kMCInterfaceFieldVerticalAlignCenter)
+		return (t_available - t_content) / 2;
+	
+	return t_available - t_content;
+}
+
+bool MCField::isoutsidetext(int32_t p_y) const
+{
+	int32_t t_offset;
+	t_offset = getvalignoffset();
+	
+	if (p_y - rect . y > (int4)(textheight + topmargin - texty + t_offset))
+		return true;
+	
+	// Without an offset a click in the top margin goes to the first line, as
+	// it always has.
+	if (t_offset > 0 && p_y < getcontenty() + topmargin - texty)
+		return true;
+	
+	return false;
 }
 
 // MW-2012-01-25: [[ FieldMetrics ]] Compute the optimal layoutwidth for any
@@ -1092,7 +1135,11 @@ void MCField::drawrect(MCDC *dc, const MCRectangle &dirty)
 			
 			int2 x, y;
 			x = textrect . x - 2 - textx;
-			y = cury + frect.y + fixeda - TEXT_Y_OFFSET;
+			y = cury + frect.y + fixeda - TEXT_Y_OFFSET + getvalignoffset();
+			// Rule the space above vertically aligned text too.
+			if (fixedheight > 0)
+				while (y - fixedheight >= trect.y)
+					y -= fixedheight;
 			while(y <= trect.y + trect.height)
 			{
 				if (y >= trect.y)
