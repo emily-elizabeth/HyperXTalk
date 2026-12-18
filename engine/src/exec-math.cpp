@@ -607,6 +607,32 @@ static bool mc_mod_check_divide_by_zero(real64_t p_left, real64_t p_right)
     return (p_right == 0);
 }
 
+// fmod, with the usual case of two whole numbers done in integer arithmetic.
+// Every whole number up to 2^53 in magnitude converts to an integer exactly,
+// and the integer remainder is the value fmod gives: it takes the sign of the
+// dividend, including when it is zero.
+static real64_t mc_mod(real64_t p_left, real64_t p_right)
+{
+    if (p_left >= -9007199254740992.0 && p_left <= 9007199254740992.0 &&
+        p_right >= -9007199254740992.0 && p_right <= 9007199254740992.0)
+    {
+        int64_t t_left, t_right;
+        t_left = (int64_t)p_left;
+        t_right = (int64_t)p_right;
+        if (t_right != 0 &&
+            (real64_t)t_left == p_left && (real64_t)t_right == p_right)
+        {
+            int64_t t_remainder;
+            t_remainder = t_left % t_right;
+            if (t_remainder == 0)
+                return copysign(0.0, p_left);
+            return (real64_t)t_remainder;
+        }
+    }
+    
+    return fmod(p_left, p_right);
+}
+
 static bool mc_over_check_divide_by_zero(real64_t p_left, real64_t p_right)
 {
     return (p_right == 0);
@@ -619,7 +645,7 @@ void MCMathEvalDiv(MCExecContext& ctxt, real64_t p_left, real64_t p_right, real6
 
 void MCMathEvalMod(MCExecContext& ctxt, real64_t p_left, real64_t p_right, real64_t& r_result)
 {
-    MCMathEvalCheckedBinaryFunction<fmod,mc_mod_check_divide_by_zero>(ctxt, p_left, p_right, r_result);
+    MCMathEvalCheckedBinaryFunction<mc_mod,mc_mod_check_divide_by_zero>(ctxt, p_left, p_right, r_result);
 }
 
 void MCMathEvalWrap(MCExecContext& ctxt, real64_t p_left, real64_t p_right, real64_t& r_result)

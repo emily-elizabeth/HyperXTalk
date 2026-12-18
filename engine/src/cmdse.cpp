@@ -585,8 +585,8 @@ void MCDispatchCmd::exec_ctxt(MCExecContext &ctxt)
 		t_target_ptr = nil;
     
     /* Attempt to allocate the number of containers needed for the call. */
-    MCAutoPointer<MCContainer[]> t_containers = new MCContainer[container_count];
-    if (!t_containers)
+    MCContainer *t_containers = MCContainer::createarray(container_count);
+    if (t_containers == nullptr)
     {
         ctxt.LegacyThrow(EE_NO_MEMORY);
         return;
@@ -595,7 +595,7 @@ void MCDispatchCmd::exec_ctxt(MCExecContext &ctxt)
 	/* If the argument list is successfully evaluated, then do the dispatch. */
 	if (MCKeywordsExecSetupCommandOrFunction(ctxt,
                                              params,
-                                             *t_containers,
+                                             t_containers,
                                              line,
                                              pos,
                                              is_function))
@@ -613,6 +613,9 @@ void MCDispatchCmd::exec_ctxt(MCExecContext &ctxt)
     
     /* Clean up the evaluated argument list */
     MCKeywordsExecTeardownCommandOrFunction(params);
+    
+    /* The arguments no longer refer to the containers, so release them. */
+    MCContainer::destroyarray(t_containers, container_count);
 }
 
 MCLogCmd::~MCLogCmd(void)
@@ -656,8 +659,8 @@ void MCLogCmd::exec_ctxt(MCExecContext &ctxt)
     }
     
     /* Attempt to allocate the number of containers needed for the call. */
-    MCAutoPointer<MCContainer[]> t_containers = new MCContainer[container_count];
-    if (!t_containers)
+    MCContainer *t_containers = MCContainer::createarray(container_count);
+    if (t_containers == nullptr)
     {
         ctxt.LegacyThrow(EE_NO_MEMORY);
         return;
@@ -666,7 +669,7 @@ void MCLogCmd::exec_ctxt(MCExecContext &ctxt)
     /* If the argument list is successfully evaluated, then do the dispatch. */
     if (MCKeywordsExecSetupCommandOrFunction(ctxt,
                                              params,
-                                             *t_containers,
+                                             t_containers,
                                              line,
                                              pos,
                                              false))
@@ -682,6 +685,9 @@ void MCLogCmd::exec_ctxt(MCExecContext &ctxt)
     
     /* Clean up the evaluated argument list */
     MCKeywordsExecTeardownCommandOrFunction(params);
+    
+    /* The arguments no longer refer to the containers, so release them. */
+    MCContainer::destroyarray(t_containers, container_count);
     
     if (MCresultmode == kMCExecResultModeReturn)
     {

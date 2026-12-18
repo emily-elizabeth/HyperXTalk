@@ -111,6 +111,12 @@ public:
     void AddBlockRange(MCBlock *first, MCBlock *last);
     
     // Segment boundaries
+    // Forget the cached content width, after the widths of blocks change.
+    void ResetContentLength()
+    {
+        m_ContentWidth = 0;
+    }
+    
     void SetBoundaries(int16_t p_left, int16_t p_right, int16_t p_top, int16_t p_bottom)
     {
         m_LeftEdge = p_left;

@@ -14,6 +14,15 @@ setProp statusMessage pMessage
 end statusMessage
 
 
+-- Position the splash before it is first drawn, so it does not appear at
+-- its stored position and then jump.
+on preOpenStack
+   if not sPositioned then
+      put true into sPositioned
+      revSplashBehavior__CentreOnIDEScreen
+   end if
+end preOpenStack
+
 private command revSplashBehavior__CentreOnIDEScreen
    -- Try the saved menubar rect from the preferences stack first.
    local tPrefsPath, tSavedRect

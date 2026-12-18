@@ -1568,6 +1568,11 @@ void MCX11PutImage(GdkDisplay *p_dpy, GdkWindow* d, cairo_region_t* p_clip_regio
         // Set the source pixbuf at the destination position
         gdk_cairo_set_source_pixbuf(t_cr, source, dx-sx, dy-sy);
 
+        // At a display scale above 1 cairo enlarges the buffer.  Its default
+        // smooth filter blends the edge pixels of each blit with nothing,
+        // leaving a see-through outline around every partial redraw.
+        cairo_pattern_set_filter(cairo_get_source(t_cr), CAIRO_FILTER_NEAREST);
+
         // Paint the pixbuf
         cairo_paint(t_cr);
     }
@@ -1599,6 +1604,8 @@ static void MCX11PutSurface(GdkWindow *d, cairo_region_t *p_clip_region,
     {
         cairo_set_operator(t_cr, CAIRO_OPERATOR_SOURCE);
         cairo_set_source_surface(t_cr, p_surface, dx, dy);
+        // No smoothing when enlarging: see MCX11PutImage.
+        cairo_pattern_set_filter(cairo_get_source(t_cr), CAIRO_FILTER_NEAREST);
         cairo_paint(t_cr);
     }
 

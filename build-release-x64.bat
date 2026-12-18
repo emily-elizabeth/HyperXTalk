@@ -1112,6 +1112,16 @@ for %%F in (dbmysql.dll dbodbc.dll dbpostgresql.dll dbsqlite.dll) do (
     )
 )
 
+:: ICU DLLs (vendored prebuilt, needed by the standalone engine)
+for %%F in (icudt58.dll icuin58.dll icutu58.dll icuuc58.dll) do (
+    if exist "%ICU_REL_BIN%\%%F" (
+        copy /Y "%ICU_REL_BIN%\%%F" "%~dp0%RT%\%%F" > nul
+        echo   %%F staged to %RT%\
+    ) else (
+        echo   WARNING: %%F not found in %ICU_REL_BIN% -- skipping.
+    )
+)
+
 :: libmysql.dll and OpenSSL DLLs (MySQL runtime deps)
 for %%F in (libmysql.dll libssl-3-x64.dll libcrypto-3-x64.dll) do (
     if exist "%OUTDIR%\%%F" (
