@@ -1238,10 +1238,22 @@ private command __dockPlace pStack, pLeft, pTop, pRight, pBottom
       # locked and the layout runs while it does: a Project Browser that
       # was the height of the screen got its new, shorter window then and
       # kept its list at the old height, with the end of it out of sight.
-      if the lockMessages and (the width of stack pStack is not tOldWidth \
+      #
+      # Not the pane that is about to be shown, though: it lays itself
+      # out as it opens. A new inspector is placed before it has opened,
+      # when it has no behavior yet, and its resizeStack calls a handler
+      # of the behavior: that failed with "can't find handler". And a
+      # pane that fails to lay itself out must not stop the others being
+      # placed.
+      if the lockMessages and pStack is not sAboutToShow \
+            and (the width of stack pStack is not tOldWidth \
             or the height of stack pStack is not tOldHeight) then
-         dispatch "resizeStack" to stack pStack with the width of stack pStack, \
-               the height of stack pStack, tOldWidth, tOldHeight
+         local tError
+         try
+            dispatch "resizeStack" to stack pStack with the width of stack pStack, \
+                  the height of stack pStack, tOldWidth, tOldHeight
+         catch tError
+         end try
       end if
    end if
 end __dockPlace
