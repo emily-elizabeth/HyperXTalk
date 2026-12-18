@@ -148,7 +148,7 @@ on __IdePropertyChanged
       set the inspectorData of me to revIDEPropertiesInfo(sSelectedObjects)
       put tNewTypes into sObjectTypes
    else
-      inspectorFill
+      inspectorFill true
       inspectorTitleUpdate
    end if
    unlock screen

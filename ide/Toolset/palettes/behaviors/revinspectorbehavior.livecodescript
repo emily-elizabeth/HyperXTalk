@@ -680,7 +680,21 @@ on updateFocusedEditor
    end if
 end updateFocusedEditor
 
-on inspectorFill
+# The values the editors were last filled with
+local sFilledDataA
+
+# With pOnlyIfChanged the editors are left alone when none of the values on
+# show has changed. The inspector is told of every change to the object it
+# shows, including ones it does not display, such as the scroll of a field
+# while it is being scrolled: refilling for those stalls the IDE.
+on inspectorFill pOnlyIfChanged
+   local tProperties
+   put the displayData of me into tProperties
+   if pOnlyIfChanged is true and tProperties is sFilledDataA then
+      exit inspectorFill
+   end if
+   put tProperties into sFilledDataA
+   
    lock screen
    
    # Store the selected chunk if:
@@ -695,9 +709,6 @@ on inspectorFill
          end if
       end if
    end if
-   
-   local tProperties
-   put the displayData of me into tProperties
    
    inspectorFillGroups tProperties
    
