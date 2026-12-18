@@ -203,6 +203,7 @@ topPattern	Outset bevel pattern	Colors	com.livecode.pi.pattern	true	false	Top be
 tracks	Tracks	Tracks	com.livecode.pi.text	true	true			
 traversalOn	Focus with keyboard	Basic	com.livecode.pi.boolean	true	false			
 underlineLinks	Underline links	Colors	com.livecode.pi.boolean	true	false		true	
+verticalTextAlign	Vertical align	Text	com.livecode.pi.textalign	true	false							
 vGrid	Vertical grid	Table	com.livecode.pi.boolean	true	false			
 visible	Visible	Basic	com.livecode.pi.boolean	true	false		true	
 visitedIcon	Visited icon	Icons	com.livecode.pi.imageid	true	false		0	

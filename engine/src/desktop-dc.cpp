@@ -1061,6 +1061,10 @@ void MCScreenDC::getsystemappearance(MCSystemAppearance &r_appearance)
 		r_appearance = MCplatformIsDarkMode() ? kMCSystemAppearanceDark : kMCSystemAppearanceLight;
 	}
 #else
+	// The Mac answers with a 16-bit value, so the rest of the variable has
+	// to be clear first: otherwise whatever was on the stack makes it a
+	// value that is neither light nor dark (which a debug build asserts on).
+	r_appearance = kMCSystemAppearanceLight;
 	MCPlatformGetSystemProperty(kMCPlatformSystemPropertySystemAppearance, kMCPlatformPropertyTypeInt32, &r_appearance);
 #endif
 }

@@ -66,6 +66,13 @@ protected:
     coord_t origin;
 	uint2 opened;
     coord_t tabpos;         // Pixel offset to use when calculating tabstops
+    
+    // Full justification: the extra width given to each space of this block
+    // whose index is in [m_justify_start, m_justify_end). Zero when the line
+    // the block is on is not justified.
+    coord_t m_justify_extra;
+    findex_t m_justify_start;
+    findex_t m_justify_end;
     uint2 visual_index;     // Visual ordering index from left to right
     uint8_t direction_level;
 
@@ -170,6 +177,13 @@ public:
 	coord_t getsubwidth(MCDC *dc, coord_t x, findex_t i, findex_t l);
 	coord_t getwidth(MCDC *dc, coord_t x);
 	void reset();
+    
+    // Set, or with an extra of zero clear, the full justification of the block.
+    void SetJustify(coord_t p_extra, findex_t p_start, findex_t p_end);
+    // The number of spaces in the given range that justification can stretch.
+    uindex_t CountJustifySpaces(findex_t p_start, findex_t p_end);
+    // The extra width justification adds to the given range of the block.
+    coord_t GetJustifyExtra(findex_t p_index, findex_t p_length);
     coord_t GetAscent() const;
     coord_t GetDescent() const;
     coord_t GetLeading() const;
