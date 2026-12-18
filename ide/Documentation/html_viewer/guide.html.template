@@ -54,6 +54,19 @@
 
    		initializeGuides(tRepoGuidesFolder, tIDEGuidesFolder);
 
+		// A guide asked for by name (a Help button) is opened at once.
+		var tInitialGuide = "[[tEntryName]]";
+		if (tInitialGuide != "")
+		{
+			$.each(tUserGuideData.guides, function(index, value) {
+				if (value["display name"] == tInitialGuide)
+				{
+					loadGuide(index);
+					return false;
+				}
+			});
+		}
+
 		// Notify script that the page is ready.
 		// browserNavigateComplete callbacks are unavailable via libffi;
 		// use the JS bridge instead.

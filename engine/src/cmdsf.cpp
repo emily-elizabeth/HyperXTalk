@@ -793,6 +793,15 @@ void MCExport::exec_ctxt(MCExecContext &ctxt)
     if (ctxt . HasError())
         return;
     
+    // SVG is a record of what an object draws: there is none for the pixels
+    // of a screen, a window or an image.
+    if (format == EX_SVG && (sformat != EX_SNAPSHOT || exsstack != NULL || optr == NULL))
+    {
+        MCInterfaceImagePaletteSettingsFree(ctxt, t_settings);
+        ctxt . LegacyThrow(EE_EXPORT_SVGNOTOBJECT);
+        return;
+    }
+    
     bool t_success;
     t_success = true;
     if (sformat == EX_SNAPSHOT)

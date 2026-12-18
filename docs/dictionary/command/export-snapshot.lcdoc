@@ -33,6 +33,15 @@ export snapshot from rect "0,0,200,200" to pictVariable as PNG
 Example:
 export snapshot from Group 1 with metadata theMetadataArray to file "File2.jpg" as JPEG
 
+Example:
+-- a widget as a drawing that stays sharp at any size
+local tSVG
+export snapshot from widget "Clock" to tSVG as SVG
+put textDecode(tSVG, "UTF-8") into field "Source"
+
+Example:
+export snapshot from this card to file "Card.svg" as SVG
+
 Parameters:
 rectangle:
 Specifies the edges of the rectangle to be imported, separated by
@@ -67,6 +76,7 @@ The desired file format to save.
 -   JPEG: Joint Photographic Experts Group
 -   GIF: Graphics Interchange Format
 -   PNG: Portable Network Graphics
+-   SVG: Scalable Vector Graphics, for a snapshot of a card or control only
 
 maskFile:
 Specifies the name and location of a file to export as an image mask.
@@ -115,6 +125,27 @@ overlapping window.
 Use the at size extensions if you wish the engine to resize the snapshot
 taken to the dimensions specified.
 
+The <export snapshot> ... as SVG form records what a card or control
+draws as an SVG document: text encoded as UTF-8, starting with an svg
+element whose width and height are those of the object, or the size
+given with at size. Shapes, lines, solid colors, gradients and clipping
+are written as SVG elements, and text as the outlines of its letters, so
+the result can be scaled without becoming blurred and needs no fonts
+where it is shown. Whatever SVG cannot express in the same way, such as
+a graphic effect, a pattern or an image, is placed in the document as an
+embedded picture, so the SVG always looks like the object.
+
+SVG is a record of what an object draws, so it is only available with
+the form that names an object:
+
+    export snapshot from <object> to ... as SVG
+
+A snapshot of the screen, of a rectangle of the screen or of a window
+has only pixels, and asking for it as SVG is an execution error. The
+SVG form does not need a screen: it also works in an engine started
+with the -ui option, where nothing is drawn. The <redrawCount> property
+tells a script running there when a widget needs exporting again.
+
 To export a snapshot for a portion of a stack you use the form:
 <export snapshot> from rect[angle] of window <windowID> to ...
 Where windowId is the windowId property of the required stack.
@@ -135,11 +166,15 @@ To export a snapshot of the screen in iOS use the form:
 >*Important:*  The 'at size' variant of the export snapshot command is
 > currently only when creating snapshots of objects.
 
+Changes:
+The SVG format was added in version 0.9.16.
+
 References: export (command), import snapshot (command), select (command),
 screenRect (function), PPM (glossary), command (glossary),
 container (glossary), PBM (glossary), alpha channel (glossary),
 file (keyword), image (keyword), cursor (property), 
-defaultFolder (property), rectangle (property), windowID (property), 
+defaultFolder (property), rectangle (property), windowID (property),
+redrawCount (property), 
 object reference (glossary)
 
 Tags: file system, multimedia

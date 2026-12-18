@@ -74,6 +74,7 @@ MCWidgetRef MCcurrentwidget;
 MCPropertyInfo MCWidget::kProperties[] =
 {
 	DEFINE_RO_OBJ_PROPERTY(P_KIND, Name, MCWidget, Kind)
+	DEFINE_RO_OBJ_PROPERTY(P_REDRAW_COUNT, UInt32, MCWidget, RedrawCount)
 };
 
 MCObjectPropertyTable MCWidget::kPropertyTable =
@@ -507,6 +508,7 @@ bool MCWidget::getprop(MCExecContext& ctxt, uint32_t p_part_id, Properties p_whi
         case P_REV_AVAILABLE_VARIABLES:
     
         case P_KIND:
+        case P_REDRAW_COUNT:
         case P_THEME_CONTROL_TYPE:
 			return MCControl::getprop(ctxt, p_part_id, p_which, p_index, p_effective, r_value);
             
@@ -1155,6 +1157,11 @@ void MCWidget::CatchError(MCExecContext& ctxt)
 void MCWidget::GetKind(MCExecContext& ctxt, MCNameRef& r_kind)
 {
     r_kind = MCValueRetain(m_kind);
+}
+
+void MCWidget::GetRedrawCount(MCExecContext& ctxt, uinteger_t& r_count)
+{
+    r_count = m_redraw_count;
 }
 
 void MCWidget::GetState(MCExecContext& ctxt, MCArrayRef& r_state)

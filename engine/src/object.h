@@ -1091,6 +1091,10 @@ public:
 
 	// IM-2013-07-24: [[ ResIndependence ]] Add scale factor to allow taking high-res snapshots
 	MCImageBitmap *snapshot(const MCRectangle *rect, const MCPoint *size, MCGFloat p_scale_factor, bool with_effects);
+	bool snapshot_bounds(const MCRectangle *rect, bool with_effects, MCRectangle& r_rect, MCBitmapEffectsRef& r_effects);
+	void snapshot_render(MCGContextRef p_context, const MCRectangle& p_rect, MCBitmapEffectsRef p_effects);
+	// As snapshot, but what is drawn is kept as an SVG document.
+	bool snapshot_svg(const MCRectangle *rect, const MCPoint *size, bool with_effects, MCDataRef& r_svg);
 
 	// MW-2011-09-20: [[ Collision ]] Check to see if the two objects touch (exactly).
 	bool intersects(MCObject *other, uint32_t threshold);

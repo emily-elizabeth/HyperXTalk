@@ -18,8 +18,17 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "graphics-internal.h"
 
 #include <pango/pangoft2.h>
+#include <pango/pangofc-font.h>
+#include <fontconfig/fontconfig.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include FT_OUTLINE_H
 #include <glib.h>
 #include <pthread.h>
+
+#include <SkCanvas.h>
+#include <SkPaint.h>
+#include <SkPath.h>
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -133,6 +142,182 @@ void MCGPlatformFinalize(void)
 }
 ////////////////////////////////////////////////////////////////////////////////
 
+////////////////////////////////////////////////////////////////////////////////
+
+// The outlines of a line of text, for a context that keeps what is drawn as
+// SVG: there text drawn the usual way, as a bitmap, would no longer be text
+// that stays sharp at any size.
+
+struct lnx_outline_context_t
+{
+	SkPath *path;
+	double x, y;
+	bool open;
+};
+
+static inline SkScalar lnx_outline_x(lnx_outline_context_t *ctxt, const FT_Vector *p_point)
+{
+	return (SkScalar)(ctxt->x + p_point->x / 64.0);
+}
+
+static inline SkScalar lnx_outline_y(lnx_outline_context_t *ctxt, const FT_Vector *p_point)
+{
+	// FreeType's y goes up from the baseline
+	return (SkScalar)(ctxt->y - p_point->y / 64.0);
+}
+
+static int lnx_outline_move_to(const FT_Vector *p_to, void *p_context)
+{
+	lnx_outline_context_t *ctxt = (lnx_outline_context_t *)p_context;
+	if (ctxt->open)
+		ctxt->path->close();
+	ctxt->path->moveTo(lnx_outline_x(ctxt, p_to), lnx_outline_y(ctxt, p_to));
+	ctxt->open = true;
+	return 0;
+}
+
+static int lnx_outline_line_to(const FT_Vector *p_to, void *p_context)
+{
+	lnx_outline_context_t *ctxt = (lnx_outline_context_t *)p_context;
+	ctxt->path->lineTo(lnx_outline_x(ctxt, p_to), lnx_outline_y(ctxt, p_to));
+	return 0;
+}
+
+static int lnx_outline_conic_to(const FT_Vector *p_control, const FT_Vector *p_to, void *p_context)
+{
+	lnx_outline_context_t *ctxt = (lnx_outline_context_t *)p_context;
+	ctxt->path->quadTo(lnx_outline_x(ctxt, p_control), lnx_outline_y(ctxt, p_control),
+	                   lnx_outline_x(ctxt, p_to), lnx_outline_y(ctxt, p_to));
+	return 0;
+}
+
+static int lnx_outline_cubic_to(const FT_Vector *p_control1, const FT_Vector *p_control2, const FT_Vector *p_to, void *p_context)
+{
+	lnx_outline_context_t *ctxt = (lnx_outline_context_t *)p_context;
+	ctxt->path->cubicTo(lnx_outline_x(ctxt, p_control1), lnx_outline_y(ctxt, p_control1),
+	                    lnx_outline_x(ctxt, p_control2), lnx_outline_y(ctxt, p_control2),
+	                    lnx_outline_x(ctxt, p_to), lnx_outline_y(ctxt, p_to));
+	return 0;
+}
+
+// The path has the start of the baseline at its origin. False if any of the
+// text has no outline to give (a glyph that is a picture, a character no
+// font has): the text is then drawn the usual way.
+static bool lnx_text_to_path(const char *p_text, const MCGFont &p_font, SkPath &r_path)
+{
+	pango_context_set_matrix(s_pango, NULL);
+	pango_layout_set_font_description(s_layout, (PangoFontDescription *) p_font . fid);
+	pango_layout_set_text(s_layout, p_text, -1);
+	
+	PangoLayoutLine *t_line;
+	t_line = pango_layout_get_line(s_layout, 0);
+	if (t_line == nil)
+		return false;
+	
+	FT_Outline_Funcs t_funcs;
+	t_funcs . move_to = lnx_outline_move_to;
+	t_funcs . line_to = lnx_outline_line_to;
+	t_funcs . conic_to = lnx_outline_conic_to;
+	t_funcs . cubic_to = lnx_outline_cubic_to;
+	t_funcs . shift = 0;
+	t_funcs . delta = 0;
+	
+	lnx_outline_context_t t_context;
+	t_context . path = &r_path;
+	t_context . open = false;
+	
+	double t_pen_x;
+	t_pen_x = 0;
+	
+	bool t_success;
+	t_success = true;
+	
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	for (GSList *t_link = t_line -> runs; t_link != nil && t_success; t_link = t_link -> next)
+	{
+		PangoGlyphItem *t_run;
+		t_run = (PangoGlyphItem *)t_link -> data;
+		
+		PangoFont *t_font;
+		t_font = t_run -> item -> analysis . font;
+		if (t_font == nil || !PANGO_IS_FC_FONT(t_font))
+			return false;
+		
+		// What the font map adds to a font with no bold or italic of its
+		// own (a slant, a thickening) is not in the font's outlines: it is
+		// applied to them here, as it is when the glyphs are rendered.
+		FcPattern *t_pattern;
+		t_pattern = PANGO_FC_FONT(t_font) -> font_pattern;
+		
+		bool t_embolden, t_slant;
+		t_embolden = false;
+		t_slant = false;
+		
+		FT_Matrix t_ft_matrix;
+		if (t_pattern != nil)
+		{
+			FcBool t_fc_embolden;
+			if (FcPatternGetBool(t_pattern, FC_EMBOLDEN, 0, &t_fc_embolden) == FcResultMatch && t_fc_embolden)
+				t_embolden = true;
+			
+			FcMatrix *t_fc_matrix;
+			if (FcPatternGetMatrix(t_pattern, FC_MATRIX, 0, &t_fc_matrix) == FcResultMatch &&
+			    (t_fc_matrix -> xx != 1.0 || t_fc_matrix -> xy != 0.0 ||
+			     t_fc_matrix -> yx != 0.0 || t_fc_matrix -> yy != 1.0))
+			{
+				t_slant = true;
+				t_ft_matrix . xx = (FT_Fixed)(t_fc_matrix -> xx * 65536.0);
+				t_ft_matrix . xy = (FT_Fixed)(t_fc_matrix -> xy * 65536.0);
+				t_ft_matrix . yx = (FT_Fixed)(t_fc_matrix -> yx * 65536.0);
+				t_ft_matrix . yy = (FT_Fixed)(t_fc_matrix -> yy * 65536.0);
+			}
+		}
+		
+		FT_Face t_face;
+		t_face = pango_fc_font_lock_face(PANGO_FC_FONT(t_font));
+		if (t_face == nil)
+			return false;
+		
+		for (int i = 0; i < t_run -> glyphs -> num_glyphs && t_success; i++)
+		{
+			PangoGlyphInfo *t_glyph;
+			t_glyph = &t_run -> glyphs -> glyphs[i];
+			
+			if (t_glyph -> glyph != PANGO_GLYPH_EMPTY)
+			{
+				if ((t_glyph -> glyph & PANGO_GLYPH_UNKNOWN_FLAG) != 0 ||
+				    FT_Load_Glyph(t_face, t_glyph -> glyph, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING) != 0 ||
+				    t_face -> glyph -> format != FT_GLYPH_FORMAT_OUTLINE)
+					t_success = false;
+				else
+				{
+					t_context . x = t_pen_x + t_glyph -> geometry . x_offset / (double)PANGO_SCALE;
+					t_context . y = t_glyph -> geometry . y_offset / (double)PANGO_SCALE;
+					
+					FT_Outline *t_outline;
+					t_outline = &t_face -> glyph -> outline;
+					if (t_embolden)
+						FT_Outline_Embolden(t_outline, FT_MulFix(t_face -> units_per_EM, t_face -> size -> metrics . y_scale) / 24);
+					if (t_slant)
+						FT_Outline_Transform(t_outline, &t_ft_matrix);
+					
+					t_success = FT_Outline_Decompose(t_outline, &t_funcs, &t_context) == 0;
+				}
+			}
+			
+			t_pen_x += t_glyph -> geometry . width / (double)PANGO_SCALE;
+		}
+		
+		pango_fc_font_unlock_face(PANGO_FC_FONT(t_font));
+	}
+G_GNUC_END_IGNORE_DEPRECATIONS
+	
+	if (t_context . open)
+		r_path . close();
+	
+	return t_success;
+}
+
 void MCGContextDrawPlatformText(MCGContextRef self, const unichar_t *p_text, uindex_t p_length, MCGPoint p_location, const MCGFont &p_font, bool p_rtl)
 {
 	// TODO: RTL
@@ -151,6 +336,26 @@ void MCGContextDrawPlatformText(MCGContextRef self, const unichar_t *p_text, uin
 	t_text = nil;
 	if (t_success)
 		t_success = MCCStringFromUnicodeSubstring(p_text, p_length / 2, t_text);
+	
+	// Where what is drawn is kept as SVG, text goes in as its outlines.
+	if (t_success && self -> is_svg && self -> layer -> parent == nil)
+	{
+		SkPath t_path;
+		if (lnx_text_to_path(t_text, p_font, t_path))
+		{
+			MCCStringFree(t_text);
+			
+			SkPaint t_paint;
+			if (MCGContextSetupFill(self, t_paint))
+			{
+				t_path . offset(p_location . x, p_location . y);
+				self -> layer -> canvas -> drawPath(t_path, t_paint);
+			}
+			else
+				self -> is_valid = false;
+			return;
+		}
+	}
 	
 	MCGAffineTransform t_transform;
 	t_transform = MCGContextGetDeviceTransform(self);

@@ -1,0 +1,5 @@
+# The server is Linux: these must keep plain line endings on every platform.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.hyperxtalkscript text eol=lf
+*.js text eol=lf
