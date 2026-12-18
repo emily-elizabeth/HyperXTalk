@@ -23,6 +23,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "mccontrol.h"
 #include "exec.h"
 #include "exec-interface.h"
+#include <mutex>
 
 #define SCROLL_RATE 100
 #define MAX_PASTE_MESSAGES 32
@@ -219,6 +220,7 @@ private:
 	MCCdata *scrolls;
 	MCParagraph *paragraphs;
 	MCParagraph *oldparagraphs;
+	mutable std::recursive_mutex m_paragraphs_mutex; // guards paragraphs, curparagraph, firstparagraph, lastparagraph
 	int4 textx;
 	int4 texty;
 	uint4 textheight;

@@ -412,7 +412,10 @@ bool MCDataMutableCopyAndRelease(MCDataRef p_data, MCDataRef& r_mutable_data)
     if (!MCDataMutableCopy(p_data, r_mutable_data))
         return false;
     
-    p_data -> references -= 1;
+    // Release our reference.  Use MCValueRelease (atomic fetch_sub) rather
+    // than a plain decrement: a concurrent release could bring the count to
+    // 0 requiring a destroy, which MCValueRelease handles correctly.
+    MCValueRelease(p_data);
     return true;
 }
 

@@ -35,6 +35,19 @@ Workers are lightweight, named script objects backed by invisible
 script-only stacks. They allow script logic to be cleanly separated from
 UI code and addressed by name across a stack's lifetime.
 
+Global variables are visible to workers as well as to the main script.
+The engine keeps each individual read or write of a global safe (it will
+not crash or corrupt the value), but it does not make a sequence of them
+atomic. A statement such as <add> 1 to gCounter reads the global and then
+writes it back as two separate steps, so if the main script and a worker
+(or two workers) do this at the same time, updates can be lost. If a
+global is shared with a worker, arrange your own coordination: let only
+one script write to it, or pass values between scripts in messages with
+<dispatch to worker> and <dispatch to caller> instead of updating a
+shared global from both sides. Variable locking is only switched on once
+the first worker has been created, so scripts that never create a worker
+are not slowed down by it.
+
 References: create worker (command), destroy worker (command),
 delete worker (command), dispatch to worker (command),
 dispatch to caller (command), caller (keyword)

@@ -29,6 +29,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "native-layer.h"
 
+#include <atomic>
+
 #include <utility>
 
 enum {
@@ -209,7 +211,7 @@ public:
     
 protected:
     
-    uint32_t    m_refcount;
+    std::atomic<uint32_t> m_refcount;
     MCObject*   m_object;
     
     // The proxy can only be deleted by itself

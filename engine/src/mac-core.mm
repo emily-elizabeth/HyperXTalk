@@ -897,6 +897,13 @@ bool MCMacPlatformIsEventCheckingEnabled(void)
 
 bool MCPlatformWaitForEvent(double p_duration, bool p_blocking)
 {
+	// Worker threads run on background OS threads.  Calling AppKit event-loop
+	// methods (nextEventMatchingMask:) from a non-main thread raises
+	// NSInternalInconsistencyException and terminates the process.  Worker
+	// scripts have no interactive event loop, so return false immediately.
+	if (![NSThread isMainThread])
+		return false;
+
 	if (!MCMacPlatformIsEventCheckingEnabled())
 		return false;
 	

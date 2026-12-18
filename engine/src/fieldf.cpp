@@ -43,6 +43,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "context.h"
 
+#include "variable.h"
+
 #ifndef _MACOSX
 //normal, control, alt, alt-control
 const Keytranslations MCField::emacs_keys[] =
@@ -1055,6 +1057,12 @@ void MCField::drawSpellingErrors(MCDC *dc, const MCRectangle &dirty)
 
 void MCField::drawrect(MCDC *dc, const MCRectangle &dirty)
 {
+	// Guard against being called on a closed field (e.g. during window teardown
+	// when AppKit may still issue redraws after close()).  curparagraph is NULL
+	// on a closed field; the paragraph draw loop would dereference it immediately.
+	if (!opened)
+		return;
+
 	MCRectangle frect = getfrect();
 	MCRectangle trect = frect;
 	MCRectangle grect = frect;
@@ -1167,6 +1175,12 @@ void MCField::drawrect(MCDC *dc, const MCRectangle &dirty)
 		}
 		else
 			setforeground(dc, DI_FORE, False);
+
+		// Lock m_paragraphs_mutex so we don't read a paragraph list that
+		// a worker thread is simultaneously freeing in setparagraphs().
+		// The lock is held for the entire paragraph-traversal section of
+		// this function (through the end of the draw loop below).
+		MCVariableOptionalLock t_para_lock(&m_paragraphs_mutex);
 
 		// Compute the find range.
 		MCParagraph *foundpgptr = NULL;

@@ -548,7 +548,10 @@ bool __MCStringImmutableCopy(__MCString *string, bool release, __MCString*& r_im
 
 bool __MCNameInitialize(void);
 void __MCNameFinalize(void);
-void __MCNameDestroy(__MCName *name);
+// Returns false if the name was NOT destroyed because another thread revived
+// it (took a new reference) after its last release; the caller must then
+// leave the name completely alone.
+bool __MCNameDestroy(__MCName *name);
 hash_t __MCNameHash(__MCName *name);
 bool __MCNameCopyDescription(__MCName *name, MCStringRef& r_string);
 

@@ -9,11 +9,14 @@ Software Foundation.  */
 #ifndef __MC_WORKER_H__
 #define __MC_WORKER_H__
 
+#include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <thread>
 
-class MCStack;
+// MCStackHandle requires the full MCStack definition
+#include "stack.h"
+
 class MCExecContext;
 class MCParameter;
 
@@ -48,14 +51,14 @@ struct MCWorkerMessage
     MCNameRef        message;
     MCWorkerParam   *params;       // owned; param_count entries
     uint32_t         param_count;
-    MCStack         *caller_stack; // raw pointer — valid at dispatch time
+    MCStackHandle    caller_stack; // safe handle — invalidated if the stack is deleted
     MCWorkerMessage *next;
 };
 
 MCWorkerMessage *MCWorkerMessageNew(MCNameRef       p_message,
                                     MCWorkerParam  *p_params,
                                     uint32_t        p_count,
-                                    MCStack        *p_caller);
+                                    MCStackHandle   p_caller);
 void             MCWorkerMessageFree(MCWorkerMessage *p_msg);
 
 // ---------------------------------------------------------------------------
@@ -64,8 +67,11 @@ void             MCWorkerMessageFree(MCWorkerMessage *p_msg);
 
 struct MCWorkerCallback
 {
-    MCNameRef       target_name;   // retained name of the calling stack; looked
-                                   // up via MCdispatcher->findstackname() on delivery
+    MCNameRef       target_name;      // retained name of the calling stack;
+                                      // used for the fast-path findstackname() lookup
+    MCStackHandle   target_stack_ptr; // safe handle — IsValid() replaces the old
+                                      // foreachstack() liveness scan; invalidated if
+                                      // the calling stack is deleted before delivery.
     MCNameRef       message;
     MCWorkerParam  *params;
     uint32_t        param_count;
@@ -112,8 +118,8 @@ public:
 
     // The caller stack for the message currently being handled.  Set by the
     // worker thread itself before each dispatch; nil between messages.
-    MCStack    *GetCurrentCaller() const          { return m_current_caller; }
-    void        SetCurrentCaller(MCStack *p_stack){ m_current_caller = p_stack; }
+    MCStackHandle GetCurrentCaller() const              { return m_current_caller; }
+    void          SetCurrentCaller(MCStackHandle p_stack) { m_current_caller = p_stack; }
 
     // Post a pre-marshalled message.  Takes ownership of p_msg.
     // Safe to call from the main thread only.
@@ -132,7 +138,7 @@ public:
 private:
     MCStringRef  m_name;
     MCStack     *m_stack;           // not owned — managed by MCdispatcher
-    MCStack     *m_current_caller;  // set transiently during handler execution
+    MCStackHandle m_current_caller; // safe handle, set transiently during handler execution
 
     // Background thread
     std::thread              m_thread;
@@ -161,7 +167,20 @@ void      MCWorkerRemove(MCStringRef p_name);
 
 // Returns the worker currently executing on THIS thread, or nullptr.
 // Used by MCWorkerExecDispatchToCaller to identify the caller.
-MCWorker *MCWorkerGetCurrent();
+// Set (and never cleared) just before the first worker thread is started;
+// defined in variable.cpp.  Until then every thread is the main thread.
+extern std::atomic<bool> g_MCVariableThreadingActive;
+
+// The out-of-line version reads a thread_local, which is not free on every
+// platform, so MCWorkerGetCurrent() only calls it once a worker has ever been
+// started.  Before that there is no worker thread, so the answer is nullptr.
+MCWorker *MCWorkerGetCurrentSlow();
+
+inline MCWorker *MCWorkerGetCurrent()
+{
+    return g_MCVariableThreadingActive.load(std::memory_order_relaxed)
+            ? MCWorkerGetCurrentSlow() : nullptr;
+}
 
 // ---------------------------------------------------------------------------
 // Engine exec helpers — called from cmdsc.cpp and cmdse.cpp
