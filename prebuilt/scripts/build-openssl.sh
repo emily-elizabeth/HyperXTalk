@@ -39,26 +39,23 @@ if [ ! -d "${INSTALL_DIR}/../$OPENSSL_SRC" ] ; then
 
         # use this for version 1.1.1
         if [ ${OpenSSL_VERSION} == "1.1.1v" ] ; then
-            OLDV="https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1v/openssl-1.1.1v.tar.gz"
-		    echo "Fetching OpenSSL source from ${OLDV}"
-	        fetchUrl "${OLDV}" "${OPENSSL_TGZ}"
+            OPENSSL_URL="https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1v/openssl-1.1.1v.tar.gz"
         else
         # and this one for newer versions
             OPENSSL_ROOT="https://github.com/openssl/openssl/releases/download/openssl"
-		    echo "Fetching OpenSSL source from ${OPENSSL_ROOT}-${OpenSSL_VERSION}/openssl-${OpenSSL_VERSION}.tar.gz"
-    		fetchUrl "${OPENSSL_ROOT}-${OpenSSL_VERSION}/openssl-${OpenSSL_VERSION}.tar.gz" "${OPENSSL_TGZ}"
-        #		fetchUrl "${OPENSSL_ROOT}-${OpenSSL_VERSION}/openssl-${OpenSSL_VERSION}.tar.gz" "${OPENSSL_TGZ}"
-        #		fetchUrl "${OPENSSL_ROOT}${OpenSSL_VERSION}.tar.gz" "${OPENSSL_TGZ}"
+            OPENSSL_URL="${OPENSSL_ROOT}-${OpenSSL_VERSION}/openssl-${OpenSSL_VERSION}.tar.gz"
         fi
 
-		if [ $? != 0 ] ; then
-			echo "    failed"
-			if [ -e "${OPENSSL_TGZ}" ] ; then
-				rm ${OPENSSL_TGZ}
-			fi
-			exit
+		echo "Fetching OpenSSL source from ${OPENSSL_URL}"
+		if ! fetchUrl "${OPENSSL_URL}" "${OPENSSL_TGZ}" ; then
+			echo "    failed" >&2
+			exit 1
 		fi
 	fi
+
+	# versions/openssl_sha256 holds the hash of the version in versions/openssl;
+	# change both together.
+	verifySha256 "${OPENSSL_TGZ}" "${OpenSSL_SHA256}" || exit 1
 
 	echo "Unpacking OpenSSL source"
 	tar -xf "${OPENSSL_TGZ}"

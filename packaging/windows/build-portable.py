@@ -37,7 +37,7 @@ def build_archive(engine: Path, output: Path) -> None:
     # git-tracked templates, and the Windows runtime is added from the engine
     # build below either way.)
     add_tree(ide / "Runtime", "Runtime", skip=frozenset({
-        ".stfolder", ".stignore", ".DS_Store", "Thumbs.db", "desktop.ini"}))
+        ".stfolder", ".stignore", ".stversions", ".DS_Store", "Thumbs.db", "desktop.ini"}))
     for rt in ("Mac OS X/arm64", "Linux/x86-64", "Linux/arm64"):
         found = any(d.startswith(f"Runtime/{rt}/Standalone") for d in files)
         print(f"  {'bundled runtime' if found else 'WARNING: no runtime for'}: {rt}")

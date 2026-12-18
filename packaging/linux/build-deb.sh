@@ -13,9 +13,12 @@
 #   amd64 -> hyperxtalk_<version>_amd64.deb, standalone engine in Runtime/Linux/x86-64
 # Run it on the distribution you are packaging for: dependency package names
 # (from dpkg-shlibdeps) differ between Ubuntu, Debian and Raspberry Pi OS.
-# Requires: dpkg-deb, dpkg-shlibdeps (package dpkg-dev), python3-pil or ImageMagick.
+# Requires: dpkg-deb, dpkg-shlibdeps (package dpkg-dev), python3-pil or ImageMagick,
+# patchelf and readelf (binutils), and VLC with its plugins (libvlc-dev,
+# vlc-plugin-base, vlc-plugin-video-output) for stage-vlc.sh.
 #
-# Unlike the AppImage (build-appimage.sh, used for x86_64 releases), the .deb
+# This is what CI releases for x86_64 and arm64; build-appimage.sh still
+# makes an AppImage for local use. Unlike the AppImage, the .deb
 # does NOT bundle WebKit, VLC or their dependencies.  It declares them as
 # package dependencies and uses the system copies, which is the normal way
 # for a Debian package and avoids the AppImage's WebKit binary patching.
@@ -171,6 +174,23 @@ write_externals_lists() {
 }
 write_externals_lists "$RUNTIME_LNX/Externals"
 
+# --- Runtime/Linux/<arch>/vlc — a self-contained VLC for standalones ---
+# The engine links libvlc, so a standalone needs it to start, and a player
+# needs VLC's plugins and FFmpeg. stage-vlc.sh copies them from this system
+# (with what they need that the user's system doesn't provide), so the
+# standalone builder can put them in each standalone; see stage-vlc.sh.
+# Being in the runtime, it is also published to ide/Runtime below, so IDEs
+# on other machines include it in the Linux standalones they build.
+"$SCRIPT_DIR/stage-vlc.sh" "$OUT_DIR/standalone-community" "$RUNTIME_LNX/vlc"
+
+# patchelf, which the standalone builder runs on each deployed Linux
+# standalone to set its RPATH to $ORIGIN/lib (revSaveAsLinuxStandalone looks
+# for it in the install folder before the PATH). Bundled, like the AppImage,
+# so every install builds standalones the same way.
+command -v patchelf >/dev/null 2>&1 || { echo "ERROR: patchelf not found (apt install patchelf)." >&2; exit 1; }
+cp "$(command -v patchelf)" "$APPBIN/patchelf"
+chmod 755 "$APPBIN/patchelf"
+
 # --- Runtimes shared between build machines ---
 # ide/Runtime is synced between the Mac, Windows, ThinkPad and Pi with
 # Syncthing (it is not tracked in git).  Publish this machine's Linux runtime
@@ -178,7 +198,7 @@ write_externals_lists "$RUNTIME_LNX/Externals"
 # platform's runtime so this IDE can cross-build Mac/Windows/other-Linux
 # standalones.
 SHARED_RT="$IDE_DIR/Runtime"
-RT_EXCLUDES=(--exclude '.stfolder' --exclude '.stignore' --exclude '.DS_Store'
+RT_EXCLUDES=(--exclude '.stfolder' --exclude '.stignore' --exclude '.stversions' --exclude '.DS_Store'
              --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '*.sync-conflict-*')
 mkdir -p "$SHARED_RT/Linux/$RUNTIME_ARCH"
 rsync -a --delete "${RT_EXCLUDES[@]}" "$RUNTIME_LNX/" "$SHARED_RT/Linux/$RUNTIME_ARCH/"
@@ -221,6 +241,8 @@ fi
 # lnx-speech.cpp dlopen()s libvosk.so by name.  Debian has no libvosk package,
 # so bundle it (and a model) when one is available on the build machine;
 # otherwise the package is built without speech recognition.
+# packaging/linux/fetch-vosk.sh puts both where this looks. With
+# REQUIRE_VOSK=1 (as CI sets it) a missing library or model is an error.
 VOSK_LIB=""
 for candidate in \
     "$REPO_ROOT/prebuilt/lib/linux/$BUILD_ARCH/libvosk.so" \
@@ -255,13 +277,19 @@ if [ -n "$VOSK_LIB" ] && [ -f "$VOSK_LIB" ]; then
         echo "Bundling Vosk model from: $VOSK_MODEL_SRC"
         mkdir -p "$APPBIN/vosk-model"
         cp -a "$VOSK_MODEL_SRC/." "$APPBIN/vosk-model/"
+    elif [ "${REQUIRE_VOSK:-0}" = "1" ]; then
+        echo "ERROR: REQUIRE_VOSK=1 but no Vosk model found — run packaging/linux/fetch-vosk.sh" >&2
+        exit 1
     else
         echo "WARNING: no Vosk model found (prebuilt/vosk-model or ~/.local/share/vosk/model)."
-        echo "  Users will need to set VOSK_MODEL_PATH.  Running build-appimage.sh once caches one in prebuilt/."
+        echo "  Users will need to set VOSK_MODEL_PATH.  Run packaging/linux/fetch-vosk.sh to fetch one into prebuilt/."
     fi
+elif [ "${REQUIRE_VOSK:-0}" = "1" ]; then
+    echo "ERROR: REQUIRE_VOSK=1 but libvosk.so not found — run packaging/linux/fetch-vosk.sh" >&2
+    exit 1
 else
     echo "WARNING: libvosk.so not found — package will be built without speech recognition."
-    echo "  To include it: pip install vosk, or place libvosk.so in prebuilt/lib/linux/$BUILD_ARCH/"
+    echo "  To include it: run packaging/linux/fetch-vosk.sh, or place libvosk.so in prebuilt/lib/linux/$BUILD_ARCH/"
 fi
 
 # --- Launcher ---
@@ -346,7 +374,8 @@ mapfile -d '' ELF_FILES < <(find "$APPBIN" -type f \( -perm -u+x -o -name '*.so'
     while IFS= read -r -d '' f; do
         # Other platforms' runtimes are payload for cross-building, not
         # something this package runs -- keep them out of dependency scanning.
-        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
+        # The standalones' private VLC isn't something this package runs either.
+        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/vlc/"*) continue ;; "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
         if head -c 4 "$f" | grep -q $'\x7fELF'; then printf '%s\0' "$f"; fi
     done)
 

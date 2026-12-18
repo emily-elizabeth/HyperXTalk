@@ -15,7 +15,7 @@ CURL_CONFIG="--disable-debug \
 			--with-pic --without-libpsl --without-brotli --without-zstd"
 
 # Grab the source for the library
-CURL_ROOT="https://curl.haxx.se/download/curl-"
+CURL_ROOT="https://curl.se/download/curl-"
 CURL_TGZ="curl-${Curl_VERSION}.tar.gz"
 CURL_SRC="curl-${Curl_VERSION}"
 cd "${BUILDDIR}"
@@ -23,16 +23,16 @@ cd "${BUILDDIR}"
 if [ ! -d "$CURL_SRC" ] ; then
 	if [ ! -e "$CURL_TGZ" ] ; then
 		echo "Fetching Curl source"
-		fetchUrl "${CURL_ROOT}${Curl_VERSION}.tar.gz" "${CURL_TGZ}"
-		if [ $? != 0 ] ; then
-			echo "    failed"
-			if [ -e "${CURL_TGZ}" ] ; then 
-				rm ${CURL_TGZ} 
-			fi
-			exit
+		if ! fetchUrl "${CURL_ROOT}${Curl_VERSION}.tar.gz" "${CURL_TGZ}" ; then
+			echo "    failed" >&2
+			exit 1
 		fi
 	fi
-	
+
+	# versions/curl_sha256 holds the hash of the version in versions/curl;
+	# change both together.
+	verifySha256 "${CURL_TGZ}" "${Curl_SHA256}" || exit 1
+
 	echo "Unpacking Curl source"
 	tar -xf "${CURL_TGZ}"
 fi
