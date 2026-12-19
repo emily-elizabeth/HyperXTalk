@@ -17,8 +17,8 @@
 # patchelf and readelf (binutils), and VLC with its plugins (libvlc-dev,
 # vlc-plugin-base, vlc-plugin-video-output) for stage-vlc.sh.
 #
-# This is what CI releases for x86_64 and arm64; build-appimage.sh still
-# makes an AppImage for local use. Unlike the AppImage, the .deb
+# This is what CI releases for x86_64 and arm64; CI also releases an x86_64
+# AppImage (build-appimage.sh). Unlike the AppImage, the .deb
 # does NOT bundle WebKit, VLC or their dependencies.  It declares them as
 # package dependencies and uses the system copies, which is the normal way
 # for a Debian package and avoids the AppImage's WebKit binary patching.

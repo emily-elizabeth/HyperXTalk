@@ -189,8 +189,10 @@ jobs:
           retention-days: 30
 
       # The AppImage too, for distributions the .deb doesn't install on. It
-      # carries its own VLC, FFmpeg and WebKit. appimagetool (a pinned release)
-      # is itself an AppImage: APPIMAGE_EXTRACT_AND_RUN lets it run without FUSE.
+      # carries its own VLC and FFmpeg. (WebKit isn't installed on this runner,
+      # so it isn't bundled: the browser widget uses the system's.)
+      # appimagetool (a pinned release) is itself an AppImage:
+      # APPIMAGE_EXTRACT_AND_RUN lets it run without FUSE.
       - name: Build AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -592,11 +594,12 @@ jobs:
 
       # The .deb (with its Recommends) has already brought in the runtime
       # libraries the engine links against; the tests also need Python, a
-      # JDK for the Java tests, and gdb for a stack trace if one crashes.
+      # JDK for the Java tests, gdb for a stack trace if one crashes, and
+      # lsof, which one of the socket tests runs.
       - name: Install test dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
-        run: apt-get install -y --no-install-recommends python3 default-jdk-headless gdb
+        run: apt-get install -y --no-install-recommends python3 default-jdk-headless gdb lsof
 
       # Artifacts don't keep the executable bit.
       - name: Make the build's programs executable
@@ -608,6 +611,11 @@ jobs:
       - name: Engine tests
         timeout-minutes: 60
         continue-on-error: true
+        # GitHub sets HOME to /github/home in a container, but the job runs
+        # as root, whose home is /root: the tests that compare "~" with
+        # $HOME need the two to agree.
+        env:
+          HOME: /root
         run: python3 tools/ci/run_engine_tests.py --bin linux-arm64-bin --arch arm64 --jobs 4 --log engine-tests.log
 
       - name: Upload the test log
