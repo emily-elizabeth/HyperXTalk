@@ -218,6 +218,8 @@ static const PropList groupprops[] =
         // MERG-2013-06-24: [[ RevisedPropsProp ]] Include 'selectGroupedControls' in the group prop-list.
         {"selectGroupedControls", P_SELECT_GROUPED_CONTROLS},
         {"scrollbarWidth", P_SCROLLBAR_WIDTH},
+        {"scrollbarForeColor", P_SCROLLBAR_FORE_COLOR},
+        {"scrollbarBackColor", P_SCROLLBAR_BACK_COLOR},
         {"shadowColor", P_SHADOW_COLOR},
         {"shadowPattern", P_SHADOW_PATTERN},
         {"shadowOffset", P_SHADOW_OFFSET},
@@ -386,6 +388,8 @@ static const PropList fieldprops[] =
         {"passwordToggle", P_PASSWORD_TOGGLE},
         {"rect", P_RECTANGLE},
         {"scrollbarWidth", P_SCROLLBAR_WIDTH},
+        {"scrollbarForeColor", P_SCROLLBAR_FORE_COLOR},
+        {"scrollbarBackColor", P_SCROLLBAR_BACK_COLOR},
         {"shadow", P_SHADOW},
         {"shadowColor", P_SHADOW_COLOR},
         {"shadowOffset", P_SHADOW_OFFSET},
@@ -595,6 +599,8 @@ static const PropList scrollbarprops[] =
         {"rect", P_RECTANGLE},
         {"shadowColor", P_SHADOW_COLOR},
         {"shadowPattern", P_SHADOW_PATTERN},
+        {"scrollbarForeColor", P_SCROLLBAR_FORE_COLOR},
+        {"scrollbarBackColor", P_SCROLLBAR_BACK_COLOR},
         {"shadowOffset", P_SHADOW_OFFSET},
         {"showBorder", P_SHOW_BORDER},
         {"showFocusBorder", P_SHOW_FOCUS_BORDER},
@@ -2177,6 +2183,19 @@ bool MCObject::GetColor(MCExecContext& ctxt, Properties which, bool effective, M
         
         if (!t_found && !recursive)
         {
+            // HXT themes: the app's light or dark theme comes before the
+            // system colours, as it does when drawing (MCObject::getforecolor).
+            {
+                extern bool MCInterfaceThemeLookupColor(MCObject *p_object, uint2 p_di, MCColor& r_color);
+                MCColor t_theme_color;
+                if (MCInterfaceThemeLookupColor(this, which - P_FORE_COLOR, t_theme_color))
+                {
+                    r_color.color = t_theme_color;
+                    r_color.name = nil;
+                    return true;
+                }
+            }
+
             // Look up the colour using the theming API
             MCPlatformControlType t_control_type;
             MCPlatformControlPart t_control_part;

@@ -6,7 +6,17 @@ on preOpenCard
    -- Only show a Linux target button if we actually have an engine for it.
    -- In dev mode revEngineCheck() always returns true; in installed/AppImage
    -- mode it checks for the engine binary in Runtime/Linux/<arch>/Standalone.
-   set the visible of button "Linux" to revEngineCheck("Linux")
+   --
+   -- HyperXTalk: repurpose the obsolete 32-bit "Linux" checkbox as "Linux arm64".
+   -- There is no x86-32 engine, so that slot is never shown; reusing it (as the
+   -- Mac card does for x86-32 -> arm64) avoids editing the binary stack file.
+   -- The button's short name is the settings key, so renaming it is enough for
+   -- the Flavors group's mouseUp to store "Linux arm64".
+   if there is a button "Linux" of group "Flavors" of me then
+      set the name of button "Linux" of group "Flavors" of me to "Linux arm64"
+      set the label of button "Linux arm64" of group "Flavors" of me to "Linux arm64"
+   end if
+   set the visible of button "Linux arm64" to revEngineCheck("Linux arm64")
    set the visible of button "Linux x64" to revEngineCheck("Linux x64")
 
    -- FG-2014-08-19: [[ RPi ]] Don't show the ARMv6 checkbox if the engine isn't present

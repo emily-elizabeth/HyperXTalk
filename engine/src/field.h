@@ -256,6 +256,7 @@ private:
     MCInterfaceFieldCursorMovement cursor_movement;
     MCInterfaceKeyboardType keyboard_type : 4;
     MCInterfaceReturnKeyType return_key_type : 4;
+    MCInterfaceFieldVerticalAlign vertical_align : 2;
 
     bool m_password_field : 1;
     // When true, renders a show/hide eye icon in the field's right margin.
@@ -269,6 +270,27 @@ private:
 
     // MM-2014-08-11: [[ Bug 13149 ]] Used to flag if a recompute is required during the next draw.
     bool m_recompute : 1;
+
+    // Scrollbar custom colours — stored on the field so they survive scrollbar
+    // recreation and work even before a scrollbar object is created.
+    MCColor m_scrollbar_fore_color;
+    bool    m_scrollbar_fore_set;
+    MCColor m_scrollbar_back_color;
+    bool    m_scrollbar_back_set;
+
+    // Accessors for scrollbardraw.cpp (inline so no extra compile unit needed).
+public:
+    bool getScrollbarForeColor(MCColor& r_color) const
+    {
+        if (m_scrollbar_fore_set) { r_color = m_scrollbar_fore_color; return true; }
+        return false;
+    }
+    bool getScrollbarBackColor(MCColor& r_color) const
+    {
+        if (m_scrollbar_back_set) { r_color = m_scrollbar_back_color; return true; }
+        return false;
+    }
+private:
 
     // Spell checking: array of misspelled word ranges in field character coords.
     // Rebuilt by updateSpellingErrors() whenever text changes and m_spell_check is true.
@@ -400,6 +422,11 @@ public:
 	int32_t getlayoutwidth(void) const;
 	int32_t getcontentx(void) const;
 	int32_t getcontenty(void) const;
+	// The distance the content is moved down by the verticalTextAlign.
+	int32_t getvalignoffset(void) const;
+	// Whether the given card y-coordinate is below the text or, when the text
+	// has been moved down by the verticalTextAlign, above it.
+	bool isoutsidetext(int32_t y) const;
 	int32_t gettexty(void) const;
 	int32_t getfirstindent(void) const;
 	int32_t getfixedheight(void) const { return fixedheight; }
@@ -711,6 +738,10 @@ public:
 	void SetVScrollbar(MCExecContext& ctxt, bool setting);
 	void GetScrollbarWidth(MCExecContext& ctxt, uinteger_t& r_width);
 	void SetScrollbarWidth(MCExecContext& ctxt, uinteger_t p_width);
+	void GetScrollbarForeColor(MCExecContext& ctxt, MCInterfaceNamedColor& r_color);
+	void SetScrollbarForeColor(MCExecContext& ctxt, const MCInterfaceNamedColor& p_color);
+	void GetScrollbarBackColor(MCExecContext& ctxt, MCInterfaceNamedColor& r_color);
+	void SetScrollbarBackColor(MCExecContext& ctxt, const MCInterfaceNamedColor& p_color);
 	void GetFormattedWidth(MCExecContext& ctxt, integer_t& r_width);
 	void GetFormattedHeight(MCExecContext& ctxt, integer_t& r_height);
 	void GetListBehavior(MCExecContext& ctxt, bool& r_setting);
@@ -800,6 +831,8 @@ public:
     void GetPageHeights(MCExecContext& ctxt, uindex_t& r_count, uinteger_t*& r_heights);
     void GetPageRanges(MCExecContext& ctxt, MCInterfaceFieldRanges& r_ranges);
     
+    void GetVerticalTextAlign(MCExecContext& ctxt, intenum_t& r_align);
+    void SetVerticalTextAlign(MCExecContext& ctxt, intenum_t p_align);
     void GetKeyboardType(MCExecContext& ctxt, intenum_t& r_type);
     void SetKeyboardType(MCExecContext& ctxt, intenum_t p_type);
     void GetReturnKeyType(MCExecContext& ctxt, intenum_t& r_type);

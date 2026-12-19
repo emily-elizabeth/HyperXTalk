@@ -101,6 +101,8 @@ MCPropertyInfo MCField::kProperties[] =
 	DEFINE_RW_OBJ_PROPERTY(P_HSCROLLBAR, Bool, MCField, HScrollbar)
 	DEFINE_RW_OBJ_PROPERTY(P_VSCROLLBAR, Bool, MCField, VScrollbar)
 	DEFINE_RW_OBJ_PROPERTY(P_SCROLLBAR_WIDTH, UInt16, MCField, ScrollbarWidth)
+	DEFINE_RW_OBJ_NON_EFFECTIVE_CUSTOM_PROPERTY(P_SCROLLBAR_FORE_COLOR, InterfaceNamedColor, MCField, ScrollbarForeColor)
+	DEFINE_RW_OBJ_NON_EFFECTIVE_CUSTOM_PROPERTY(P_SCROLLBAR_BACK_COLOR, InterfaceNamedColor, MCField, ScrollbarBackColor)
 	DEFINE_RO_OBJ_PROPERTY(P_FORMATTED_WIDTH, Int16, MCField, FormattedWidth)
 	DEFINE_RO_OBJ_PROPERTY(P_FORMATTED_HEIGHT, Int16, MCField, FormattedHeight)
 	DEFINE_RW_OBJ_PROPERTY(P_LIST_BEHAVIOR, Bool, MCField, ListBehavior)
@@ -145,6 +147,7 @@ MCPropertyInfo MCField::kProperties[] =
     DEFINE_RO_OBJ_CUSTOM_PROPERTY(P_PAGE_RANGES, InterfaceFieldRanges, MCField, PageRanges)
     
     DEFINE_RW_OBJ_ENUM_PROPERTY(P_KEYBOARD_TYPE, InterfaceKeyboardType, MCField, KeyboardType)
+    DEFINE_RW_OBJ_ENUM_PROPERTY(P_VERTICAL_TEXT_ALIGN, InterfaceFieldVerticalAlign, MCField, VerticalTextAlign)
     DEFINE_RW_OBJ_ENUM_PROPERTY(P_RETURN_KEY_TYPE, InterfaceReturnKeyType, MCField, ReturnKeyType)
 
     DEFINE_RW_OBJ_NON_EFFECTIVE_OPTIONAL_ENUM_PROPERTY(P_TEXT_ALIGN, InterfaceTextAlign, MCField, TextAlign)
@@ -286,12 +289,19 @@ MCField::MCField()
     // MM-2014-08-11: [[ Bug 13149 ]] Used to flag if a recompute is required during the next draw.
     m_recompute = false;
 
+    // Scrollbar custom colour state.
+    m_scrollbar_fore_set = false;
+    m_scrollbar_back_set = false;
+    MCMemoryClear(&m_scrollbar_fore_color, sizeof(m_scrollbar_fore_color));
+    MCMemoryClear(&m_scrollbar_back_color, sizeof(m_scrollbar_back_color));
+
     // Spell checking.
     m_spell_errors = nil;
     m_spell_error_count = 0;
 
     keyboard_type = kMCInterfaceKeyboardTypeNone;
     return_key_type = kMCInterfaceReturnKeyTypeNone;
+    vertical_align = kMCInterfaceFieldVerticalAlignTop;
 }
 
 MCField::MCField(const MCField &fref) : MCControl(fref)
@@ -310,6 +320,7 @@ MCField::MCField(const MCField &fref) : MCControl(fref)
     text_direction= fref.text_direction;
     keyboard_type = fref.keyboard_type;
     return_key_type = fref.return_key_type;
+    vertical_align = fref.vertical_align;
     
 	if (fref.vscrollbar != NULL)
 	{
@@ -386,6 +397,12 @@ MCField::MCField(const MCField &fref) : MCControl(fref)
 
     // MM-2014-08-11: [[ Bug 13149 ]] Used to flag if a recompute is required during the next draw.
     m_recompute = false;
+
+    // Copy scrollbar custom colours from source.
+    m_scrollbar_fore_color = fref.m_scrollbar_fore_color;
+    m_scrollbar_fore_set   = fref.m_scrollbar_fore_set;
+    m_scrollbar_back_color = fref.m_scrollbar_back_color;
+    m_scrollbar_back_set   = fref.m_scrollbar_back_set;
 
     // Spell checking — copy constructor does not inherit error state.
     m_spell_errors = nil;
@@ -1185,7 +1202,7 @@ Boolean MCField::mdown(uint2 which)
 				}
 				if ((paragraphs != paragraphs->next() || !paragraphs->IsEmpty())
 				        && !(flags & F_LIST_BEHAVIOR
-				             && (my - rect.y > (int4)(textheight + topmargin - texty))))
+				             && (isoutsidetext(my))))
 				{
 					// MW-2012-01-25: [[ FieldMetrics ]] Co-ordinates are now card-based.
 					startselection(mx, my, False);
@@ -1294,7 +1311,7 @@ Boolean MCField::mup(uint2 which, bool p_release)
 					if (!p_release && MCU_point_in_rect(rect, mx, my))
                     {
                         if (flags & F_LIST_BEHAVIOR
-                                && (my - rect.y > (int4)(textheight + topmargin - texty)
+                                && (isoutsidetext(my)
                                     || (paragraphs == paragraphs->next()
                                         && paragraphs->IsEmpty())))
                             message_with_valueref_args(MCM_mouse_release, MCSTR("1"));
@@ -2756,6 +2773,9 @@ MCRectangle MCField::_cancelButtonIconRect() const
 #define FIELD_EXTRA_HINTTEXT        (1 << 5)
 #define FIELD_EXTRA_PASSWORDTOGGLE  (1 << 6)
 #define FIELD_EXTRA_CANCELBUTTON    (1 << 7)
+#define FIELD_EXTRA_SCROLLBAR_FORE_COLOR (1 << 8)
+#define FIELD_EXTRA_SCROLLBAR_BACK_COLOR (1 << 9)
+#define FIELD_EXTRA_VERTICALALIGN    (1 << 10)
 
 IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint32_t p_version)
 {
@@ -2815,6 +2835,24 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
         t_size += sizeof(uint8_t);
     }
 
+    if (m_scrollbar_fore_set)
+    {
+        t_flags |= FIELD_EXTRA_SCROLLBAR_FORE_COLOR;
+        t_size += 3 * sizeof(uint16_t);
+    }
+
+    if (m_scrollbar_back_set)
+    {
+        t_flags |= FIELD_EXTRA_SCROLLBAR_BACK_COLOR;
+        t_size += 3 * sizeof(uint16_t);
+    }
+
+    if (vertical_align != kMCInterfaceFieldVerticalAlignTop)
+    {
+        t_flags |= FIELD_EXTRA_VERTICALALIGN;
+        t_size += sizeof(uint8_t);
+    }
+
 	IO_stat t_stat;
 	t_stat = p_stream . WriteTag(t_flags, t_size);
 
@@ -2858,6 +2896,15 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
     {
         t_stat = p_stream . WriteU8(m_cancel_button ? 1 : 0);
     }
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_SCROLLBAR_FORE_COLOR))
+        t_stat = p_stream . WriteColor(m_scrollbar_fore_color);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_SCROLLBAR_BACK_COLOR))
+        t_stat = p_stream . WriteColor(m_scrollbar_back_color);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_VERTICALALIGN))
+        t_stat = p_stream . WriteU8((uint8_t)vertical_align);
 
     if (t_stat == IO_NORMAL)
 		t_stat = MCObject::extendedsave(p_stream, p_part, p_version);
@@ -2973,6 +3020,28 @@ IO_stat MCField::extendedload(MCObjectInputStream& p_stream, uint32_t p_version,
                 m_cancel_button = (t_value != 0);
         }
 
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_SCROLLBAR_FORE_COLOR) != 0)
+        {
+            t_stat = checkloadstat(p_stream . ReadColor(m_scrollbar_fore_color));
+            if (t_stat == IO_NORMAL)
+                m_scrollbar_fore_set = true;
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_SCROLLBAR_BACK_COLOR) != 0)
+        {
+            t_stat = checkloadstat(p_stream . ReadColor(m_scrollbar_back_color));
+            if (t_stat == IO_NORMAL)
+                m_scrollbar_back_set = true;
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_VERTICALALIGN) != 0)
+        {
+            uint8_t t_value;
+            t_stat = checkloadstat(p_stream . ReadU8(t_value));
+            if (t_stat == IO_NORMAL && t_value <= kMCInterfaceFieldVerticalAlignBottom)
+                vertical_align = static_cast<MCInterfaceFieldVerticalAlign>(t_value);
+        }
+
         if (t_stat == IO_NORMAL)
             t_stat = checkloadstat(p_stream . Skip(t_length));
         
@@ -3001,9 +3070,12 @@ IO_stat MCField::save(IO_handle stream, uint4 p_part, bool p_force_ext, uint32_t
     t_has_extension = text_direction != kMCTextDirectionAuto ||
                       nalignments != 0 ||
                       keyboard_type != kMCInterfaceKeyboardTypeNone ||
+                      vertical_align != kMCInterfaceFieldVerticalAlignTop ||
                       return_key_type != kMCInterfaceReturnKeyTypeNone ||
                       m_password_field ||
-                      !MCStringIsEmpty(m_hint_text);
+                      !MCStringIsEmpty(m_hint_text) ||
+                      m_scrollbar_fore_set ||
+                      m_scrollbar_back_set;
     
     if ((stat = MCObject::save(stream, p_part, t_has_extension || p_force_ext, p_version)) != IO_NORMAL)
 		return stat;

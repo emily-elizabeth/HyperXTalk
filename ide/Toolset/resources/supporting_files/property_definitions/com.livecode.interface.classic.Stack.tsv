@@ -7,7 +7,7 @@ name
 title												
 mainStack												
 decorations												
-style							Toplevel,Modeless,Modal,Palette
+style								toplevel,modeless,modal,palette
 windowShape												
 scaleFactor							1					
 shadow		Basic					true					
@@ -23,6 +23,8 @@ cantAbort							false
 stackFiles												
 externals												
 behavior												
+lightTheme												
+darkTheme												
 foregroundColor												
 foregroundPattern												
 backgroundColor												

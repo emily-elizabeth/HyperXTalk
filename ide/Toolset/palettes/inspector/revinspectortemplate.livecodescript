@@ -131,6 +131,15 @@ on idePropertyChanged
 end idePropertyChanged
 
 on __IdePropertyChanged
+   # While a standalone is being built the stack is saved under another
+   # path, so the objects held here would resolve to the original file and
+   # load it a second time. Wait until the build is over.
+   if there is a stack "revStandaloneProgress" and \
+         the mode of stack "revStandaloneProgress" is not 0 then
+      idePropertyChanged
+      exit __IdePropertyChanged
+   end if
+   
    lock screen
    # Check if the object 'types' have been changed via PI
    local tNewTypes
@@ -139,7 +148,7 @@ on __IdePropertyChanged
       set the inspectorData of me to revIDEPropertiesInfo(sSelectedObjects)
       put tNewTypes into sObjectTypes
    else
-      inspectorFill
+      inspectorFill true
       inspectorTitleUpdate
    end if
    unlock screen
@@ -170,7 +179,7 @@ on inspectorTreeMenuDisplay
    
    if the num of lines in tObjects = 1 then
       put the cREVGeneral["handlerList"] of tObjects into tHandlers
-      if the cSort of stack "revPreferences" then sort lines of tHandlers
+      if revIDEGetPreference ("cSort") then sort lines of tHandlers
       if the num of words in line 1 of tHandlers is 0 then
          put "(Send Message" into tSendMessageList
       else
@@ -260,7 +269,8 @@ command inspectorSetLabelsPreference
    put revIDEGetPreference("idePropertyInspector_labels") into tValue
    global gRevLanguageNames
    put tValue into gRevLanguageNames
-   set the cLanguageNames of cd 1 of stack "revPreferences" to tValue
+   revIDESetPreference "cLanguageNames", tValue
+   
 end inspectorSetLabelsPreference
 
 # Sent by the IDE when a property has changed

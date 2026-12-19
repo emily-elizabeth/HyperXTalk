@@ -32,6 +32,7 @@ currentFrame	Frame	Basic	com.livecode.pi.integer	true	false		1			1		1
 currentNode	Current node	Quicktime	com.livecode.pi.string	true	false			
 currentTime	Time	Basic	com.livecode.pi.integer	true	false		0			0		1
 customProperties:revIDECustomPropertiesGet:revIDECustomPropertiesSet	Custom Properties	Custom	com.livecode.pi.customprops	true	false		no_default					
+darkTheme:revIDEGetStackThemeProperty:revIDESetStackThemeProperty	Color theme (dark mode)	Colors	com.livecode.pi.enum	true	false		no_default	execute:get revIDEStackThemeOptions("dark")				
 dashes	Dashed lines	Basic	com.livecode.pi.string	true	false							
 decorations	Controls	Basic	com.livecode.pi.decorations	true	false							
 default	Default button	Basic	com.livecode.pi.boolean	true	false							
@@ -97,6 +98,7 @@ label	Label	Basic	com.livecode.pi.text	true	false
 layer	Layer	Position	com.livecode.pi.integer	true	false		no_default			1		1
 layerMode	Layer mode	Advanced	com.livecode.pi.enum	true	false		Static	Static,Dynamic				
 left::revIDESetRectProperty	Left	Position	com.livecode.pi.integer	true	false		no_default					1
+lightTheme:revIDEGetStackThemeProperty:revIDESetStackThemeProperty	Color theme (light mode)	Colors	com.livecode.pi.enum	true	false		no_default	execute:get revIDEStackThemeOptions("light")				
 lineInc	Scroll distance on arrow click	Basic	com.livecode.pi.number	true	false		512	
 lineSize	Line thickness	Basic	com.livecode.pi.number	true	false		1	
 linkColor	Link color	Colors	com.livecode.pi.color	true	false			
@@ -154,6 +156,8 @@ shadow	Shadow	Icons	com.livecode.pi.boolean	true	false
 shadowColor	Shadow color	Colors	com.livecode.pi.color	true	false	Shadow fill						
 shadowOffset	Shadow offset	Icons	com.livecode.pi.integer	true	false		4			-128	127	1
 shadowPattern	Shadow pattern	Colors	com.livecode.pi.pattern	true	false	Shadow fill		
+scrollbarForeColor	Scrollbar thumb color	Colors	com.livecode.pi.color	true	false	Scrollbar fill		
+scrollbarBackColor	Scrollbar track color	Colors	com.livecode.pi.color	true	false	Scrollbar fill		
 sharedBehavior	Shared group	Basic	com.livecode.pi.boolean	true	false		false	
 sharedHilite	Shared hilite	Basic	com.livecode.pi.boolean	true	false			
 sharedText	Share text	Basic	com.livecode.pi.boolean	true	false			
@@ -199,6 +203,7 @@ topPattern	Outset bevel pattern	Colors	com.livecode.pi.pattern	true	false	Top be
 tracks	Tracks	Tracks	com.livecode.pi.text	true	true			
 traversalOn	Focus with keyboard	Basic	com.livecode.pi.boolean	true	false			
 underlineLinks	Underline links	Colors	com.livecode.pi.boolean	true	false		true	
+verticalTextAlign	Vertical align	Text	com.livecode.pi.textalign	true	false							
 vGrid	Vertical grid	Table	com.livecode.pi.boolean	true	false			
 visible	Visible	Basic	com.livecode.pi.boolean	true	false		true	
 visitedIcon	Visited icon	Icons	com.livecode.pi.imageid	true	false		0	

@@ -28,6 +28,66 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// Two numbers are equal if they are the same, or differ by less than
+// MC_EPSILON relative to the smaller of them.
+static inline bool MCLogicNumbersAreEqual(real64_t p_left, real64_t p_right)
+{
+    if (p_left == p_right)
+        return true;
+    
+    real64_t t_dleft, t_dright;
+    t_dleft = fabs(p_left);
+    t_dright = fabs(p_right);
+    
+    real64_t t_min;
+    t_min = MCMin(t_dleft, t_dright);
+    
+    if (t_min < MC_EPSILON)
+        return fabs(p_left - p_right) < MC_EPSILON;
+    
+    return fabs(p_left - p_right) / t_min < MC_EPSILON;
+}
+
+// Order two numbers, treating them as the same if they are equal in the
+// sense above.
+static inline compare_t MCLogicCompareNumbers(real64_t p_left, real64_t p_right)
+{
+    if (MCLogicNumbersAreEqual(p_left, p_right))
+        return 0;
+    
+    return p_left < p_right ? -1 : 1;
+}
+
+bool MCLogicIsNumberEqualTo(real64_t p_left, real64_t p_right)
+{
+    return MCLogicNumbersAreEqual(p_left, p_right);
+}
+
+bool MCLogicIsNumberNotEqualTo(real64_t p_left, real64_t p_right)
+{
+    return !MCLogicNumbersAreEqual(p_left, p_right);
+}
+
+bool MCLogicIsNumberGreaterThan(real64_t p_left, real64_t p_right)
+{
+    return MCLogicCompareNumbers(p_left, p_right) > 0;
+}
+
+bool MCLogicIsNumberGreaterThanOrEqualTo(real64_t p_left, real64_t p_right)
+{
+    return MCLogicCompareNumbers(p_left, p_right) >= 0;
+}
+
+bool MCLogicIsNumberLessThan(real64_t p_left, real64_t p_right)
+{
+    return MCLogicCompareNumbers(p_left, p_right) < 0;
+}
+
+bool MCLogicIsNumberLessThanOrEqualTo(real64_t p_left, real64_t p_right)
+{
+    return MCLogicCompareNumbers(p_left, p_right) <= 0;
+}
+
 static bool MCLogicIsEqualTo(MCExecContext& ctxt, MCValueRef p_left, MCValueRef p_right, bool& r_result)
 {    
 	// If the two value ptrs are the same, we are done.
@@ -112,24 +172,7 @@ static bool MCLogicIsEqualTo(MCExecContext& ctxt, MCValueRef p_left, MCValueRef 
     
     if (t_left_converted && t_right_converted)
     {
-        if (t_left_num == t_right_num)
-        {
-            r_result = true;
-            return true;
-        }
-        
-        real64_t t_dleft, t_dright;
-        t_dleft = fabs(t_left_num);
-        t_dright = fabs(t_right_num);
-        
-        real64_t t_min;
-        t_min = MCMin(t_dleft, t_dright);
-        
-        if (t_min < MC_EPSILON)
-            r_result = fabs(t_left_num - t_right_num) < MC_EPSILON;
-        else
-            r_result = fabs(t_left_num - t_right_num) / t_min < MC_EPSILON;
-        
+        r_result = MCLogicNumbersAreEqual(t_left_num, t_right_num);
         return true;
     }
     
@@ -172,33 +215,7 @@ static bool MCLogicCompareTo(MCExecContext& ctxt, MCValueRef p_left, MCValueRef 
 		
 	if (t_left_converted && t_right_converted)
 	{
-        if (t_left_num == t_right_num)
-        {
-            r_result = 0;
-            return true;
-        }
-        
-		real64_t t_dleft, t_dright;
-		t_dleft = fabs(t_left_num);
-		t_dright = fabs(t_right_num);
-
-		real64_t t_min;
-		t_min = MCMin(t_dleft, t_dright);
-
-		r_result = 1;
-		if (t_min < MC_EPSILON)
-		{
-			if (fabs(t_left_num - t_right_num) < MC_EPSILON)
-				r_result = 0;
-		}
-		else
-			if (fabs(t_left_num - t_right_num) / t_min < MC_EPSILON)
-				r_result = 0;
-
-		if (r_result)
-			if (t_left_num < t_right_num)
-				r_result = -1;
-
+		r_result = MCLogicCompareNumbers(t_left_num, t_right_num);
 		return true;
 	}
 

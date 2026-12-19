@@ -150,7 +150,9 @@ private on setupTextMenu
    put  "-" & return after tText
    put "&Align" & return after tText
    put "!i:text.alignleft " before line -1 of tText
-   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" after tText
+   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" & return & "!u" & tab & "Full" & return after tText
+   put tab & "-" & return after tText
+   put "!u"  & tab & "Top" & return & "!u" & tab & "Middle" & return & "!u" & tab & "Bottom" after tText
    
    # Cache the text menu text in non-disabled state
    put tText into sTextMenuText
@@ -253,6 +255,10 @@ on moveStack
    end if
    revIDESetPaletteRectPreference the short name of me
    ideSetWindowBoundingRect
+   # Docked layout: where the toolbar can be dragged, the panes follow it.
+   if the platform is not "MacOS" and revIDEDockIsOn() then
+      revIDEDockToolbarMoved
+   end if
    
    pass moveStack
 end moveStack
@@ -319,10 +325,27 @@ on idePreferenceChanged pPreference
       case "cToolbarIcons"
          lock screen
          show me
+         # Docked layout, where the toolbar has a title bar: it stays where
+         # it is. Sent back to the corner of the screen, the window manager
+         # moves it down again to keep the title bar on screen, but only
+         # after the panes have been laid out against the wrong place.
+         local tKeepTopLeft
+         if the platform is not "MacOS" and revIDEDockIsOn() then
+            put the topLeft of me into tKeepTopLeft
+         end if
          updateMenubarPreference
          layoutMenu
          ideSetWindowBoundingRect
-         dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         if tKeepTopLeft is empty then
+            dispatch "revIDEPositionPaletteDefault" to stack "revIDElibrary" with "revMenubar"
+         else if the topLeft of me is not tKeepTopLeft then
+            set the topLeft of me to tKeepTopLeft
+         end if
+         # Docked layout: the panes start below the toolbar, so they
+         # move with a change in its height.
+         if revIDEDockIsOn() then
+            revIDEDockLayout
+         end if
          unlock screen
          break
    end switch
@@ -671,7 +694,27 @@ on layoutMenu
    local tLastDivide, tLastDivideLight
    local tLastWasDivide
    put false into tLastWasDivide
-   repeat for each item tItem in revMenubarItems()
+   # Docked layout: the dock library's Inspectors button (which shows and
+   # hides the Project Browser and the inspector) comes first, then the
+   # Message Box button, so that the two that show and hide things are
+   # together, then Code.
+   local tItems, tPanelsLeft
+   put revMenubarItems() into tItems
+   if revIDEDockIsOn() then
+      put "Inspector,Message Box,Code," & item 4 to -1 of tItems into tItems
+      put tLeft into tPanelsLeft
+      add revIDEDockPanelsButtonWidth(the long id of me) to tLeft
+   end if
+   
+   repeat for each item tItem in tItems
+      if tItem is "Inspector" and revIDEDockIsOn() and not revIDEDockIsDetached("revPropertyInspector") then
+         # Docked layout: the inspector is always there with the Project
+         # Browser, so this button has nothing to do. The Inspectors
+         # button takes its place and its icon.
+         hide button "Inspector" of group "toolbar" of me
+         hide button "Inspector-DM" of group "toolbar" of me
+         next repeat
+      end if
       if tItem is "Divide" then
          local tName
          put tItem & tDividerCount into tName
@@ -715,7 +758,10 @@ on layoutMenu
    hide group "tutorial" of me
    hide group "upgrade" of me
    
-   set the width of me to tLeft
+   # Docked layout: the tool buttons go after the toolbar\'s own, and the
+   # toolbar then runs the width of the screen.
+   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft
+   set the width of me to the result
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me
    set the topleft of group "revMenuBar" of me to 0,0
@@ -1661,8 +1707,17 @@ private function revMenubarToolsMenu pContext
    put "-" & return after tTools
    put toggleMenuItem("&Tools Palette/T", revIDEPaletteIsVisible("tools")) & return after tTools
    put "!i:wrench.and.screwdriver " before line -1 of tTools  -- added RK 7.4.26
+   if revIDEDockIsOn() then
+      # Docked layout: the toolbar stands in for the Tools palette, which
+      # is kept closed, so the item is disabled.
+      put "(" before line -1 of tTools
+   end if
    put toggleMenuItem("&Paint and Draw Tools", "paint" is among the items of revIDEGetPreference("revTools_show")) & return after tTools
    put "!i:paintpalette " before line -1 of tTools  -- added RK 7.4.26
+   if revIDEDockIsOn() then
+      # Docked layout: this item only changes the Tools palette.
+      put "(" before line -1 of tTools
+   end if
    put "-" & return after tTools
    
    put toggleMenuItem("Project Browser/Cmd Shift P", revIDEPaletteIsVisible("project browser")) & return after tTools
@@ -2095,36 +2150,40 @@ private function revMenubarViewMenu pContext
    global gREVPalettes, gREVShowStacks
    
    local tView
-   put enableMenuItem("Go &First/1", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go &First/1", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.backward.to.line " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Pre&v/2", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Pre&v/2", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.backward " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Ne&xt/3", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Ne&xt/3", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.forward " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go &Last/4", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go &Last/4", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.right.to.line " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Recent/5", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Recent/5", the mode of the topStack is 1) & cr after tView
    put "!i:clock " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Toolbar Text", the cToolbarText of stack "revPreferences") & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Toolbar Text", revIDEGetPreference ("cToolbarText")) & cr after tView
    put "!i:textformat " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Toolbar Icons", the cToolbarIcons of stack "revPreferences") & return after tView
+   put toggleMenuItem("Toolbar Icons", revIDEGetPreference ("cToolbarIcons")) & cr after tView
    put "!i:square.grid.2x2 " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Palettes", gREVPalettes is empty) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Palettes", gREVPalettes is empty) & cr after tView
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
+   put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & cr after tView
+   put "!i:rectangle.split.3x1 " before line -1 of tView
    put "-" & return after tView
-   put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & return after tView
+   put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & cr after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Grid", the grid) & return after tView
+   put toggleMenuItem("Grid", the grid) & cr after tView
    put "!i:grid " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Backdrop", the backdrop is not "none") & return after tView
+   put toggleMenuItem("Guides", revIDEGetPreference("cGuides") is not false) & cr after tView
+   put "!i:align.horizontal.left " before line -1 of tView
+   put toggleMenuItem("Backdrop", the backdrop is not "none") & cr after tView
    put "!i:photo " before line -1 of tView  -- added RK 7.4.26
-   --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & return after tView
-   put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & return after tView
+   --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & cr after tView
+   put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & cr after tView
    put "!i:list.bullet.rectangle " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Show &Invisible Objects" , the showInvisibles) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Show &Invisible Objects" , the showInvisibles) & cr after tView
    put "!i:eye.slash " before line -1 of tView  -- added RK 7.4.26
    
    return modifyMenu("View", tView)
@@ -2250,10 +2309,10 @@ function revMenubarSendContextMenu pObject, pIndent
    end repeat
    
    local tHandlerList, tText
-   put revListMenuHandlers(pObject, the cSort of stack "revPreferences", pIndent + 1) into tHandlerList
+   put revListMenuHandlers(pObject, revIDEGetPreference ("cSort"), pIndent + 1) into tHandlerList
    put tIndent & enableMenuItem("Send Message", tHandlerList is not tIndent & tab) after tText
    if tHandlerList is not tIndent & tab then
-      put return & tHandlerList after tText
+      put cr & tHandlerList after tText
    end if
    return tText
 end revMenubarSendContextMenu
@@ -3323,6 +3382,7 @@ on revMenubarViewMenuPick pWhich
       case "Rulers"
       case "Backdrop"
       case "Grid"
+      case "Guides"
          revIDEToggle pWhich
          break
       case "Go First"
@@ -3346,6 +3406,9 @@ on revMenubarViewMenuPick pWhich
          break
       case "Palettes"
          revIDETogglePaletteView
+         break
+      case "Docked Layout"
+         revIDEDockToggle
          break
    end switch
 end revMenubarViewMenuPick

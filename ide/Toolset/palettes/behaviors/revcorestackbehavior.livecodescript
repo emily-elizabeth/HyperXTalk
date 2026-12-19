@@ -530,9 +530,9 @@ end ideCoreCompareArrays
 // Preferences
 on ideTextSizeSet pSize
    if pSize is empty then
-      set the cIDETextSize of stack "revPreferences" to empty
+      revIDESetPreference "cIDETextSize", empty
    else
-      set the cIDETextSize of stack "revPreferences" to pSize
+      revIDESetPreference "cIDETextSize", pSize
    end if
    ideCoreUpdateTextFontSize
 end ideTextSizeSet
@@ -540,19 +540,19 @@ end ideTextSizeSet
 function ideTextSizeGet
    local tTextSize
    
-   put  the cIDETextSize of stack "revPreferences" into tTextSize
+   put revIDEGetPreference ("cIDETextSize") into tTextSize
    if tTextSize is empty then
       return empty
    else
-      return  the cIDETextSize of stack "revPreferences"
+      return tTextSize
    end if   
 end ideTextSizeGet
 
 on ideProjectBrowserThumbnailsHeightSet pSize
    if pSize is empty then
-      set the cIDEThumbnailHeight of stack "revPreferences" to 50
+      revIDESetPreference "cIDEThumbnailHeight", 50
    else
-      set the cIDEThumbnailHeight of stack "revPreferences" to pSize
+      revIDESetPreference "cIDEThumbnailHeight", pSize
    end if
    send "ideRefresh" to stack "revIDEProjectBrowser"
 end ideProjectBrowserThumbnailsHeightSet
@@ -560,7 +560,7 @@ end ideProjectBrowserThumbnailsHeightSet
 function ideProjectBrowserThumbnailsHeightGet
    local tSize
    
-   put  the cIDEThumbnailHeight of stack "revPreferences" into tSize
+   put revIDEGetPreference ("cIDEThumbnailHeight") into tSize
    if tSize is empty then
       return 50
    else
@@ -570,9 +570,9 @@ end ideProjectBrowserThumbnailsHeightGet
 
 on ideProjectBrowserThumbnailsWidthSet pSize
    if pSize is empty then
-      set the cIDEThumbnailWidth of stack "revPreferences" to 50
+      revIDESetPreference "cIDEThumbnailWidth", 50
    else
-      set the cIDEThumbnailWidth of stack "revPreferences" to pSize
+      revIDESetPreference "cIDEThumbnailWidth", pSize
    end if
    send "ideRefresh" to stack "revIDEProjectBrowser"
 end ideProjectBrowserThumbnailsWidthSet
@@ -580,7 +580,7 @@ end ideProjectBrowserThumbnailsWidthSet
 function ideProjectBrowserThumbnailsWidthGet
    local tSize
    
-   put  the cIDEThumbnailWidth of stack "revPreferences" into tSize
+   put revIDEGetPreference ("cIDEThumbnailWidth") into tSize
    if tSize is empty then
       return 50
    else
@@ -590,9 +590,9 @@ end ideProjectBrowserThumbnailsWidthGet
 
 on ideTextFontSet pFont
    if pFont is empty then
-      set the cIDETextFont of stack "revPreferences" to empty
+      revIDESetPreference "cIDETextFont", empty
    else
-      set the cIDETextFont of stack "revPreferences" to pFont
+      revIDESetPreference "cIDETextFont", pFont
    end if
    ideCoreUpdateTextFontSize
 end ideTextFontSet pFont
@@ -600,11 +600,11 @@ end ideTextFontSet pFont
 function ideTextFontGet
    local tTextFont
    
-   put  the cIDETextFont of stack "revPreferences" into tTextFont
+   put revIDEGetPreference ("cIDETextFont") into tTextFont
    if tTextFont is empty then
       return empty
    else
-      return  the cIDETextFont of stack "revPreferences"
+      return tTextFont
    end if
 end ideTextFontGet
 

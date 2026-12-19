@@ -52,6 +52,8 @@ bottomColor
 bottomPattern												
 shadowColor												
 shadowPattern												
+scrollbarForeColor																		
+scrollbarBackColor																		
 focusColor												
 focusPattern												
 customProperties												
@@ -61,6 +63,7 @@ textFont
 textSize												
 textStyle												
 textAlign												
+verticalTextAlign												
 fixedLineHeight												
 textHeight												
 margins							8					

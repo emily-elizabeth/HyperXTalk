@@ -86,7 +86,10 @@
 				'script-libraries/qr/qr.livecodescript',
 				'script-libraries/shakecontrol/shakecontrol.livecodescript',
 				'script-libraries/hxtpm/hxtpm.livecodescript',
-				'script-libraries/jsonexport/jsonexport.livecodescript',
+				'script-libraries/photonjson/photonjson.livecodescript',
+				'script-libraries/splitter/splitter.livecodescript',
+				'script-libraries/datepicker/datepicker.livecodescript',
+				'script-libraries/hxtguides/hxtguides.livecodescript',
 			],
 			'conditions':
 			[
@@ -164,10 +167,10 @@
 
 				'libraries/canvas/canvas.lcb',
 				'libraries/iconsvg/iconsvg.lcb',
-				'libraries/json/json.lcb',
 				'libraries/objectrepository/objectrepository.lcb',
 				'libraries/ini/ini.lcb',
 				'libraries/timezone/timezone.lcb',
+				'libraries/pdf/pdf.lcb',
 
 #				'libraries/macstatusmenu/macstatusmenu.lcb',
 #				'libraries/macoswindowresizeanimation/macoswindowresizeanimation.lcb',
@@ -202,6 +205,7 @@
 				'widgets/gradientrampeditor/gradientrampeditor.lcb',
 				'widgets/tile/tile.lcb',
 				'widgets/spinner/spinner.lcb',
+				'widgets/pdfviewer/pdfviewer.lcb',
 			],
 
 			'conditions':
@@ -294,7 +298,6 @@
 			[
 				'libraries/ini/inih/inih.gyp:inih',
 				'libraries/timezone/tz/tz.gyp:tz',
-				'libraries/json/yyjson/yyjson.gyp:yyjson',
 			],
 		},
 	],

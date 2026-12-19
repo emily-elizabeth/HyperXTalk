@@ -1,0 +1,54 @@
+Name: verticalTextAlign
+
+Type: property
+
+Syntax: set the verticalTextAlign of <field> to {top | center | bottom}
+
+Summary:
+Specifies where the text of a <field> is placed vertically when the text
+is shorter than the field.
+
+Associations: field
+
+Introduced: 0.9.18
+
+OS: mac, windows, linux
+
+Platforms: desktop, server
+
+Example:
+set the verticalTextAlign of field "Title" to "center"
+
+Example:
+set the verticalTextAlign of field "Status" to "bottom"
+
+Value (enum):
+- "top": The text starts at the top of the field. This is the default.
+- "center": The text is centered between the top and bottom of the field.
+- "bottom": The last line of the text sits at the bottom of the field.
+
+Description:
+Use the <verticalTextAlign> <property> to place the text of a <field> at
+the top, middle or bottom of the field.
+
+The <verticalTextAlign> only has an effect while all of the text fits in
+the height of the field. As soon as the text is taller than the field,
+the text starts at the top and the field scrolls as usual.
+
+Setting the <verticalTextAlign> to empty resets it to "top".
+
+The top and bottom <margins> of the field are kept: the text is placed
+within the space the margins leave.
+
+The <verticalTextAlign> has no effect on a field whose <hGrid> or
+<vGrid> is true.
+
+The setting is saved with the field. A stack saved with a
+<verticalTextAlign> other than "top" still opens in earlier versions,
+which show the text at the top.
+
+References: property (glossary), field (keyword), field (object),
+textAlign (property), margins (property), hGrid (property),
+vGrid (property), formattedHeight (property), vScroll (property)
+
+Tags: ui
