@@ -77,6 +77,10 @@ static const int kFlexSpaceMin    = 4;    // minimum width of a flex-space item
 static const int kLabelFontSize   = 10;   // points
 static const int kIconLabelGap    = 2;    // pixels between icon bottom and label top
 
+// Key under which a toolbar's GdkWindow carries a pointer to its backend, so
+// that MCLinuxToolbarHandleEvent can tell which toolbar an event is for.
+static const char kToolbarBackendKey[] = "hxt-toolbar-backend";
+
 // ─────────────────────────────────────────────────────────────────────────────
 // UTF-8 RAII helper
 // ─────────────────────────────────────────────────────────────────────────────
@@ -223,6 +227,10 @@ public:
         g_object_ref(m_window);
         g_object_ref(m_parent);
 
+        // Let the engine's event loop find us from the window of a GdkEvent
+        // (see HandleEvent below).
+        g_object_set_data(G_OBJECT(m_window), kToolbarBackendKey, this);
+
         // Request the events we need for drawing and interaction.
         gdk_window_set_events(m_window,
             GdkEventMask(GDK_EXPOSURE_MASK      |
@@ -262,6 +270,9 @@ public:
         if (m_window)
         {
             gdk_window_remove_filter(m_window, _filterFunc, this);
+            // Events for this window that are still queued must not reach
+            // a backend that no longer exists.
+            g_object_set_data(G_OBJECT(m_window), kToolbarBackendKey, NULL);
             // gdk_window_destroy is a no-op if GDK has already marked this
             // window as destroyed (e.g. because the parent was destroyed first
             // and GDK recursively destroyed all children).
@@ -447,6 +458,76 @@ public:
             return (int32_t)t_nat;
 
         return kToolbarHeight;   // last resort: compile-time default
+    }
+
+    // ── events ───────────────────────────────────────────────────────────────
+
+    // Pointer events for the toolbar window, as GDK reports them.  Under
+    // GTK 3 the X event filter below does not see them: the toolbar is a
+    // client-side child window with no X window of its own, and GDK takes
+    // pointer input through XInput 2, not as core ButtonPress / MotionNotify
+    // events.  GDK does deliver them as GdkEvents on the toolbar's GdkWindow,
+    // and the engine's event loop passes those here.
+    //
+    // Returns true if the event was the toolbar's and has been dealt with.
+    // The toolbar may be deleted by the script that a click runs, so nothing
+    // touches this object after itemClicked().
+    bool HandleEvent(GdkEvent *p_event)
+    {
+#if GTK_MAJOR_VERSION < 4
+        switch (p_event->type)
+        {
+            case GDK_BUTTON_PRESS:
+                if (p_event->button.button == 1)
+                {
+                    int t_idx = _hitTest((int)p_event->button.x,
+                                         (int)p_event->button.y);
+                    if (t_idx >= 0 &&
+                        m_items[t_idx].enabled &&
+                        m_items[t_idx].style == kMCToolbarItemStyleButton)
+                    {
+                        // Keep the name alive across the call.
+                        MCNewAutoNameRef t_name;
+                        t_name.Reset(*m_items[t_idx].name);
+                        m_owner->itemClicked(*t_name);
+                    }
+                }
+                return true;
+
+            // The second and third press of a double / triple click also
+            // arrive as GDK_BUTTON_PRESS, so these are only swallowed.
+            case GDK_2BUTTON_PRESS:
+            case GDK_3BUTTON_PRESS:
+            case GDK_BUTTON_RELEASE:
+            case GDK_SCROLL:
+            case GDK_ENTER_NOTIFY:
+                return true;
+
+            case GDK_MOTION_NOTIFY:
+            {
+                int t_old = m_hover_idx;
+                m_hover_idx = _hitTest((int)p_event->motion.x,
+                                       (int)p_event->motion.y);
+                if (m_hover_idx != t_old)
+                    _redraw();
+                if (p_event->motion.is_hint)
+                    gdk_event_request_motions(&p_event->motion);
+                return true;
+            }
+
+            case GDK_LEAVE_NOTIFY:
+                if (m_hover_idx != -1)
+                {
+                    m_hover_idx = -1;
+                    _redraw();
+                }
+                return true;
+
+            default:
+                break;
+        }
+#endif
+        return false;
     }
 
 private:
@@ -806,6 +887,27 @@ private:
         return GDK_FILTER_CONTINUE;
     }
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Event entry point for the engine's event loop (lnxdclnx.cpp)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// If p_event is for a toolbar's window, hand it to that toolbar and return
+// true; the caller must then not treat it as a stack event.
+bool MCLinuxToolbarHandleEvent(GdkEvent *p_event)
+{
+    if (p_event == NULL || p_event->any.window == NULL)
+        return false;
+
+    MCToolbarLinuxBackend *t_backend =
+        static_cast<MCToolbarLinuxBackend *>(
+            g_object_get_data(G_OBJECT(p_event->any.window),
+                              kToolbarBackendKey));
+    if (t_backend == NULL)
+        return false;
+
+    return t_backend->HandleEvent(p_event);
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Factory

@@ -48,6 +48,9 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 // widget so the dismiss check can walk the GdkWindow parent chain.
 extern GdkWindow *MCLinuxPopoverGetGdkWindow(void);
 
+// lnx-toolbar.cpp: handles an event whose window is a toolbar's.
+extern bool MCLinuxToolbarHandleEvent(GdkEvent *p_event);
+
 // Declared in native-layer-x11.cpp — forward raw GDK key events to any
 // offscreen WebKitWebView that currently owns browser keyboard focus.
 // Called immediately after the normal HXT wkdown/wkup dispatch so the browser
@@ -480,6 +483,18 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
         if (t_event == NULL)
         {
             break;
+        }
+
+        // A toolbar draws into a child window of its stack's window, and
+        // pointer events over it carry that child window, which is no
+        // stack's. Give them to the toolbar: this is what sends
+        // toolbarItemClicked.
+        if (MCLinuxToolbarHandleEvent(t_event))
+        {
+            safe_gdk_event_free(t_event);
+            t_event = NULL;
+            t_handled = true;
+            continue;
         }
 
         // What type of event are we dealing with?
