@@ -1,0 +1,2217 @@
+/**
+Shows a PDF file as one long scrolling
+document or one page at a time, with text selection, zoom and search
+highlighting.  Rendering is done by PDFium, bound directly through LCB's
+foreign function interface (see pdf.lcb for the same bindings as a library).
+
+Set the source to the path of a PDF file.  The mouse wheel scrolls, dragging
+selects text, a double click selects a word, and Cmd-C / Ctrl-C or a right
+click copies the selection.
+*/
+
+widget com.hyperxtalk.widget.pdfviewer
+
+use com.livecode.canvas
+use com.livecode.widget
+use com.livecode.engine
+use com.livecode.foreign
+
+metadata title is "PDF Viewer"
+metadata author is "Stam Kapetanakis"
+metadata version is "0.4.0"
+metadata preferredSize is "420,540"
+metadata svgicon is "M6,2 L20,2 L26,8 L26,30 L6,30 Z M20,2 L20,8 L26,8 M10,14 L22,14 M10,18 L22,18 M10,22 L22,22 M10,26 L18,26"
+
+--------------------------------------------------------------------------------
+-- PDFium
+
+private foreign handler FPDF_InitLibrary() returns nothing \
+   binds to "c:pdfium>FPDF_InitLibrary"
+private foreign handler FPDF_GetLastError() returns CULong \
+   binds to "c:pdfium>FPDF_GetLastError"
+private foreign handler FPDF_LoadDocument(in pPath as ZStringUTF8, in pPassword as ZStringUTF8) returns optional Pointer \
+   binds to "c:pdfium>FPDF_LoadDocument"
+private foreign handler FPDF_CloseDocument(in pDocument as Pointer) returns nothing \
+   binds to "c:pdfium>FPDF_CloseDocument"
+private foreign handler FPDF_GetPageCount(in pDocument as Pointer) returns CInt \
+   binds to "c:pdfium>FPDF_GetPageCount"
+private foreign handler FPDF_GetPageSizeByIndex(in pDocument as Pointer, in pIndex as CInt, out rWidth as CDouble, out rHeight as CDouble) returns CInt \
+   binds to "c:pdfium>FPDF_GetPageSizeByIndex"
+private foreign handler FPDF_LoadPage(in pDocument as Pointer, in pIndex as CInt) returns optional Pointer \
+   binds to "c:pdfium>FPDF_LoadPage"
+private foreign handler FPDF_ClosePage(in pPage as Pointer) returns nothing \
+   binds to "c:pdfium>FPDF_ClosePage"
+private foreign handler FPDFBitmap_Create(in pWidth as CInt, in pHeight as CInt, in pAlpha as CInt) returns optional Pointer \
+   binds to "c:pdfium>FPDFBitmap_Create"
+private foreign handler FPDFBitmap_FillRect(in pBitmap as Pointer, in pLeft as CInt, in pTop as CInt, in pWidth as CInt, in pHeight as CInt, in pColor as CULong) returns CInt \
+   binds to "c:pdfium>FPDFBitmap_FillRect"
+private foreign handler FPDFBitmap_GetBuffer(in pBitmap as Pointer) returns Pointer \
+   binds to "c:pdfium>FPDFBitmap_GetBuffer"
+private foreign handler FPDFBitmap_GetStride(in pBitmap as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFBitmap_GetStride"
+private foreign handler FPDFBitmap_Destroy(in pBitmap as Pointer) returns nothing \
+   binds to "c:pdfium>FPDFBitmap_Destroy"
+private foreign handler FPDF_RenderPageBitmap(in pBitmap as Pointer, in pPage as Pointer, in pStartX as CInt, in pStartY as CInt, in pSizeX as CInt, in pSizeY as CInt, in pRotate as CInt, in pFlags as CInt) returns nothing \
+   binds to "c:pdfium>FPDF_RenderPageBitmap"
+private foreign handler FPDF_PageToDevice(in pPage as Pointer, in pStartX as CInt, in pStartY as CInt, in pSizeX as CInt, in pSizeY as CInt, in pRotate as CInt, in pPageX as CDouble, in pPageY as CDouble, out rDeviceX as CInt, out rDeviceY as CInt) returns CInt \
+   binds to "c:pdfium>FPDF_PageToDevice"
+private foreign handler FPDF_DeviceToPage(in pPage as Pointer, in pStartX as CInt, in pStartY as CInt, in pSizeX as CInt, in pSizeY as CInt, in pRotate as CInt, in pDeviceX as CInt, in pDeviceY as CInt, out rPageX as CDouble, out rPageY as CDouble) returns CInt \
+   binds to "c:pdfium>FPDF_DeviceToPage"
+
+private foreign handler FPDFText_LoadPage(in pPage as Pointer) returns optional Pointer \
+   binds to "c:pdfium>FPDFText_LoadPage"
+private foreign handler FPDFText_ClosePage(in pTextPage as Pointer) returns nothing \
+   binds to "c:pdfium>FPDFText_ClosePage"
+private foreign handler FPDFText_CountChars(in pTextPage as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_CountChars"
+private foreign handler FPDFText_GetUnicode(in pTextPage as Pointer, in pIndex as CInt) returns CUInt \
+   binds to "c:pdfium>FPDFText_GetUnicode"
+private foreign handler FPDFText_GetText(in pTextPage as Pointer, in pStart as CInt, in pCount as CInt, in pBuffer as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_GetText"
+private foreign handler FPDFText_GetCharIndexAtPos(in pTextPage as Pointer, in pX as CDouble, in pY as CDouble, in pXTolerance as CDouble, in pYTolerance as CDouble) returns CInt \
+   binds to "c:pdfium>FPDFText_GetCharIndexAtPos"
+private foreign handler FPDFText_CountRects(in pTextPage as Pointer, in pStart as CInt, in pCount as CInt) returns CInt \
+   binds to "c:pdfium>FPDFText_CountRects"
+private foreign handler FPDFText_GetRect(in pTextPage as Pointer, in pIndex as CInt, out rLeft as CDouble, out rTop as CDouble, out rRight as CDouble, out rBottom as CDouble) returns CInt \
+   binds to "c:pdfium>FPDFText_GetRect"
+private foreign handler FPDFText_FindStart(in pTextPage as Pointer, in pFindWhat as ZStringUTF16, in pFlags as CULong, in pStartIndex as CInt) returns optional Pointer \
+   binds to "c:pdfium>FPDFText_FindStart"
+private foreign handler FPDFText_FindNext(in pSearch as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_FindNext"
+private foreign handler FPDFText_GetSchResultIndex(in pSearch as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_GetSchResultIndex"
+private foreign handler FPDFText_GetSchCount(in pSearch as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFText_GetSchCount"
+private foreign handler FPDFText_FindClose(in pSearch as Pointer) returns nothing \
+   binds to "c:pdfium>FPDFText_FindClose"
+
+private foreign handler FPDFLink_GetLinkAtPoint(in pPage as Pointer, in pX as CDouble, in pY as CDouble) returns optional Pointer \
+   binds to "c:pdfium>FPDFLink_GetLinkAtPoint"
+private foreign handler FPDFLink_Enumerate(in pPage as Pointer, inout xStart as CInt, out rLink as optional Pointer) returns CInt \
+   binds to "c:pdfium>FPDFLink_Enumerate"
+private foreign handler FPDFLink_GetDest(in pDocument as Pointer, in pLink as Pointer) returns optional Pointer \
+   binds to "c:pdfium>FPDFLink_GetDest"
+private foreign handler FPDFLink_GetAction(in pLink as Pointer) returns optional Pointer \
+   binds to "c:pdfium>FPDFLink_GetAction"
+private foreign handler FPDFAction_GetType(in pAction as Pointer) returns CULong \
+   binds to "c:pdfium>FPDFAction_GetType"
+private foreign handler FPDFAction_GetDest(in pDocument as Pointer, in pAction as Pointer) returns optional Pointer \
+   binds to "c:pdfium>FPDFAction_GetDest"
+private foreign handler FPDFAction_GetURIPath(in pDocument as Pointer, in pAction as Pointer, in pBuffer as Pointer, in pLength as CULong) returns CULong \
+   binds to "c:pdfium>FPDFAction_GetURIPath"
+private foreign handler FPDFDest_GetDestPageIndex(in pDocument as Pointer, in pDest as Pointer) returns CInt \
+   binds to "c:pdfium>FPDFDest_GetDestPageIndex"
+
+-- engine functions; an empty library name binds to the engine itself
+private foreign handler MCMemoryAllocate(in pSize as UIntSize, out rBlock as Pointer) returns CBool \
+   binds to "MCMemoryAllocate"
+private foreign handler MCMemoryDeallocate(in pBlock as Pointer) returns nothing \
+   binds to "MCMemoryDeallocate"
+private foreign handler MCStringCreateWithChars(in pChars as Pointer, in pCount as LCUIndex, out rString as String) returns CBool \
+   binds to "MCStringCreateWithChars"
+private foreign handler MCDataCreateWithBytes(in pBytes as Pointer, in pCount as LCUIndex, out rData as Data) returns CBool \
+   binds to "MCDataCreateWithBytes"
+private foreign handler MCStringCreateWithCString(in pCString as Pointer, out rString as String) returns CBool \
+   binds to "MCStringCreateWithCString"
+
+--------------------------------------------------------------------------------
+
+constant kMargin is 10
+constant kGap is 10
+constant kBarWidth is 10
+constant kCacheSize is 8
+constant kMaxPixels is 16000000
+
+/**
+Syntax: set the source of <widget> to <path>
+Syntax: get the source of <widget>
+Summary: The PDF file the widget shows.
+
+Description:
+The path of a PDF file. A relative path is taken from the folder of the
+stack the widget is on. Set it to empty to show nothing. If the file cannot
+be opened the widget shows why, and <lastError> holds the reason.
+*/
+property "source" get mSource set setSource
+metadata source.editor is "com.livecode.pi.file"
+metadata source.label is "PDF file"
+metadata source.default is ""
+
+/**
+Syntax: set the displayMode of <widget> to {"continuous" | "single"}
+Summary: Whether the pages form one long scrolling document or are shown one at a time.
+*/
+property displayMode get mDisplayMode set setDisplayMode
+metadata displayMode.editor is "com.livecode.pi.enum"
+metadata displayMode.options is "continuous,single"
+metadata displayMode.label is "Display"
+metadata displayMode.default is "continuous"
+
+/**
+Syntax: set the zoom of <widget> to {"fitWidth" | "fitPage" | "custom"}
+Summary: How the page size is chosen.
+
+Description:
+"fitWidth" makes the pages as wide as the widget, "fitPage" makes a whole
+page fit in it, and "custom" uses <scale>.
+*/
+property zoom get mZoom set setZoom
+metadata zoom.editor is "com.livecode.pi.enum"
+metadata zoom.options is "fitWidth,fitPage,custom"
+metadata zoom.label is "Zoom"
+metadata zoom.default is "fitWidth"
+
+/**
+Syntax: set the scale of <widget> to <number>
+Summary: The size of the pages: 1 is actual size (72 points to the inch), 2 is twice that.
+
+Description:
+Setting the scale also sets the <zoom> to "custom". Reading it gives the
+scale in use, whatever the zoom.
+*/
+property "scale" get getScale set setScale
+metadata scale.editor is "com.livecode.pi.number"
+metadata scale.label is "Scale"
+metadata scale.step is "0.1"
+metadata scale.min is "0.1"
+metadata scale.max is "8"
+
+/**
+Syntax: set the currentPage of <widget> to <number>
+Summary: The page being shown, from 1.
+
+Description:
+In continuous display this is the page at the middle of the widget; setting
+it scrolls that page to the top. The widget sends pageChanged with the new
+number whenever it changes.
+*/
+property currentPage get mPage set setCurrentPage
+metadata currentPage.editor is "com.livecode.pi.number"
+metadata currentPage.label is "Current page"
+metadata currentPage.min is "1"
+metadata currentPage.step is "1"
+metadata currentPage.default is "1"
+
+/**
+Syntax: get the pageCount of <widget>
+Summary: The number of pages in the document; 0 when there is none.
+*/
+property pageCount get getPageCount
+metadata pageCount.editor is "com.livecode.pi.number"
+metadata pageCount.label is "Pages"
+
+/**
+Syntax: set the searchText of <widget> to <text>
+Summary: Text to highlight wherever it occurs (upper and lower case are not told apart).
+*/
+property searchText get mSearchText set setSearchText
+metadata searchText.editor is "com.livecode.pi.string"
+metadata searchText.label is "Highlight text"
+metadata searchText.default is ""
+
+/**
+Syntax: set the backdropColor of <widget> to <color>
+Summary: The colour around and between the pages.
+*/
+property backdropColor get mBackdropColor set setBackdropColor
+metadata backdropColor.editor is "com.livecode.pi.color"
+metadata backdropColor.label is "Backdrop color"
+metadata backdropColor.default is "96,98,104"
+
+/**
+Syntax: get the pageText of <widget>
+Summary: The text of the current page.
+*/
+property pageText get getPageText
+metadata pageText.user_visible is "false"
+
+/**
+Syntax: get the visibleText of <widget>
+Summary: The text of every page that is at least partly in view.
+*/
+property visibleText get getVisibleText
+metadata visibleText.user_visible is "false"
+
+/**
+Syntax: get the documentText of <widget>
+Summary: The text of the whole document, pages separated by a form feed (numToChar(12)).
+*/
+property documentText get getDocumentText
+metadata documentText.user_visible is "false"
+
+/**
+Syntax: get the selectionText of <widget>
+Summary: The text the user has selected; empty if none.
+*/
+property selectionText get getSelectedText
+metadata selectionText.user_visible is "false"
+
+/**
+Syntax: get the searchResults of <widget>
+Summary: Where <searchText> occurs: a line "page,count" for each page that has it.
+*/
+property searchResults get getSearchResults
+metadata searchResults.user_visible is "false"
+
+/**
+Syntax: get the matchCount of <widget>
+Summary: How many times <searchText> occurs in the document.
+*/
+property matchCount get getMatchCount
+metadata matchCount.user_visible is "false"
+
+/**
+Syntax: set the currentMatch of <widget> to <number>
+Syntax: get the currentMatch of <widget>
+Summary: The occurrence of <searchText> that is picked out, counted from the start of the document.
+
+Description:
+Setting it scrolls that occurrence into view and draws it in a stronger
+colour. It is 0 until one is chosen and goes back to 0 when <searchText>
+changes. A number past the last occurrence means the first and a number
+below 1 means the last, so adding or subtracting 1 steps through them all:
+
+    set the currentMatch of widget "PDF Viewer" to the currentMatch of widget "PDF Viewer" + 1
+*/
+property currentMatch get mCurrentMatch set setCurrentMatch
+metadata currentMatch.user_visible is "false"
+
+/**
+Syntax: get the pageLinks of <widget>
+Summary: Where the links on the current page go: a line for each, a page number or a URL.
+*/
+property pageLinks get getPageLinks
+metadata pageLinks.user_visible is "false"
+
+/**
+Syntax: set the openLinks of <widget> to {true | false}
+Summary: Whether a click on a web or mail link opens it.
+
+Description:
+A click on a link to another page always goes to that page. A click on a
+link to a web address (http or https) or a mail address (mailto) opens it
+in the browser or mail application when openLinks is true. Either way the
+widget sends linkClicked with the page number or the URL.
+*/
+property openLinks get mOpenLinks set setOpenLinks
+metadata openLinks.editor is "com.livecode.pi.boolean"
+metadata openLinks.label is "Open web links"
+metadata openLinks.default is "true"
+
+/**
+Syntax: set the fileMenu of <widget> to {true | false}
+Summary: Whether the right-click menu offers Save a Copy and Open in PDF App.
+*/
+property fileMenu get mFileMenu set setFileMenu
+metadata fileMenu.editor is "com.livecode.pi.boolean"
+metadata fileMenu.label is "Save and Open in menu"
+metadata fileMenu.default is "true"
+
+/**
+Syntax: get the sourcePath of <widget>
+Summary: The full path of the PDF file; <source> may be relative to the stack.
+*/
+property sourcePath get getSourcePath
+metadata sourcePath.user_visible is "false"
+
+/**
+Syntax: get the visiblePages of <widget>
+Summary: The first and last page in view, separated by a comma.
+*/
+property visiblePages get getVisiblePages
+metadata visiblePages.user_visible is "false"
+
+/**
+Syntax: set the scrollTop of <widget> to <pixels>
+Summary: How far the document is scrolled down.
+*/
+property scrollTop get mScrollY set setVScroll
+metadata scrollTop.user_visible is "false"
+
+/**
+Syntax: set the scrollLeft of <widget> to <pixels>
+Summary: How far the document is scrolled across.
+*/
+property scrollLeft get mScrollX set setHScroll
+metadata scrollLeft.user_visible is "false"
+
+/**
+Syntax: set the password of <widget> to <text>
+Summary: The password used to open the file. It is not saved with the stack.
+*/
+property password get mPassword set setPassword
+metadata password.user_visible is "false"
+
+/**
+Syntax: get the lastError of <widget>
+Summary: Why the source could not be opened; empty if it was.
+*/
+property lastError get mError
+metadata lastError.user_visible is "false"
+
+--------------------------------------------------------------------------------
+
+private variable mSource as String
+private variable mPassword as String
+private variable mDisplayMode as String
+private variable mZoom as String
+private variable mCustomScale as Number
+private variable mSearchText as String
+private variable mBackdropColor as String
+private variable mError as String
+
+private variable mDocument as optional Pointer
+private variable mTriedOpen as Boolean
+private variable mPageCount as Integer
+private variable mWidths as List
+private variable mHeights as List
+private variable mMaxWidth as Number
+
+private variable mPage as Integer
+private variable mScrollX as Number
+private variable mScrollY as Number
+
+-- layout, in widget pixels at the scale in use
+private variable mLayoutValid as Boolean
+private variable mScaleInUse as Number
+private variable mTops as List
+private variable mDocWidth as Number
+private variable mDocHeight as Number
+
+-- rendered pages, keyed by page number
+private variable mImages as Array
+private variable mImageOrder as List
+private variable mImageScale as Number
+
+-- selection: page and character of each end; page 0 when there is none
+private variable mAnchorPage as Integer
+private variable mAnchorChar as Integer
+private variable mFocusPage as Integer
+private variable mFocusChar as Integer
+private variable mSelected as Boolean
+private variable mSelectionRects as Array
+private variable mSearchRects as Array
+
+private variable mDragging as String
+private variable mDragOffset as Number
+private variable mSelectionMoved as Boolean
+private variable mLastFlip as Number
+
+-- the occurrences of the search text: how many on each page, and the one picked out
+private variable mMatchCounts as List
+private variable mMatchTotal as Integer
+private variable mCountsValid as Boolean
+private variable mCurrentMatch as Integer
+private variable mMatchPage as Integer
+private variable mMatchIndex as Integer
+
+private variable mOpenLinks as Boolean
+private variable mFileMenu as Boolean
+-- a press that may turn out to be a click on a link
+private variable mClickPending as Boolean
+private variable mDownX as Number
+private variable mDownY as Number
+
+public handler OnCreate()
+   put "" into mSource
+   put "" into mPassword
+   put "continuous" into mDisplayMode
+   put "fitWidth" into mZoom
+   put 1 into mCustomScale
+   put "" into mSearchText
+   put "96,98,104" into mBackdropColor
+   put "" into mError
+   put nothing into mDocument
+   put false into mTriedOpen
+   put 1 into mPage
+   put 0 into mScrollX
+   put 0 into mScrollY
+   put "" into mDragging
+   put 0 into mLastFlip
+   put true into mOpenLinks
+   put true into mFileMenu
+   put false into mClickPending
+   put 0 into mDownX
+   put 0 into mDownY
+   resetDocumentState()
+end handler
+
+private handler resetDocumentState()
+   put 0 into mPageCount
+   put [] into mWidths
+   put [] into mHeights
+   put 0 into mMaxWidth
+   put false into mLayoutValid
+   put 1 into mScaleInUse
+   put [] into mTops
+   put 0 into mDocWidth
+   put 0 into mDocHeight
+   clearImages()
+   put 0 into mAnchorPage
+   put 0 into mAnchorChar
+   put 0 into mFocusPage
+   put 0 into mFocusChar
+   put false into mSelected
+   put the empty array into mSelectionRects
+   put the empty array into mSearchRects
+   clearMatches()
+end handler
+
+private handler clearMatches()
+   put [] into mMatchCounts
+   put 0 into mMatchTotal
+   put false into mCountsValid
+   put 0 into mCurrentMatch
+   put 0 into mMatchPage
+   put 0 into mMatchIndex
+end handler
+
+private handler clearImages()
+   put the empty array into mImages
+   put [] into mImageOrder
+   put 0 into mImageScale
+end handler
+
+public handler OnSave(out rProperties as Array)
+   put the empty array into rProperties
+   put mSource into rProperties["source"]
+   put mDisplayMode into rProperties["displayMode"]
+   put mZoom into rProperties["zoom"]
+   put mCustomScale into rProperties["scale"]
+   put mPage into rProperties["currentPage"]
+   put mSearchText into rProperties["searchText"]
+   put mBackdropColor into rProperties["backdropColor"]
+   put mOpenLinks into rProperties["openLinks"]
+   put mFileMenu into rProperties["fileMenu"]
+end handler
+
+public handler OnLoad(in pProperties as Array)
+   if "source" is among the keys of pProperties then
+      put pProperties["source"] into mSource
+   end if
+   if "displayMode" is among the keys of pProperties then
+      put pProperties["displayMode"] into mDisplayMode
+   end if
+   if "zoom" is among the keys of pProperties then
+      put pProperties["zoom"] into mZoom
+   end if
+   if "scale" is among the keys of pProperties then
+      put pProperties["scale"] into mCustomScale
+   end if
+   if "currentPage" is among the keys of pProperties then
+      put pProperties["currentPage"] into mPage
+   end if
+   if "searchText" is among the keys of pProperties then
+      put pProperties["searchText"] into mSearchText
+   end if
+   if "backdropColor" is among the keys of pProperties then
+      put pProperties["backdropColor"] into mBackdropColor
+   end if
+   if "openLinks" is among the keys of pProperties then
+      put pProperties["openLinks"] into mOpenLinks
+   end if
+   if "fileMenu" is among the keys of pProperties then
+      put pProperties["fileMenu"] into mFileMenu
+   end if
+   put false into mTriedOpen
+end handler
+
+public handler OnClose()
+   closeDocument()
+   put false into mTriedOpen
+end handler
+
+public handler OnDestroy()
+   closeDocument()
+end handler
+
+public handler OnGeometryChanged()
+   put false into mLayoutValid
+   redraw all
+end handler
+
+--------------------------------------------------------------------------------
+-- The document
+
+private handler closeDocument()
+   if mDocument is not nothing then
+      unsafe
+         FPDF_CloseDocument(mDocument)
+      end unsafe
+   end if
+   put nothing into mDocument
+   resetDocumentState()
+end handler
+
+-- The source as a full path: a relative one is taken from the stack's folder.
+private handler resolvedSource() returns String
+   if mSource begins with "/" or (the number of chars in mSource > 1 and char 2 of mSource is ":") then
+      return mSource
+   end if
+   variable tFolder as optional any
+   execute script "set the itemDelimiter to slash; return item 1 to -2 of the effective filename of this stack" in my script object
+   put the result into tFolder
+   if tFolder is a string and tFolder is not "" then
+      return tFolder & "/" & mSource
+   end if
+   return mSource
+end handler
+
+-- Opens the source if it is not open yet.  Returns whether there is a document.
+private handler ensureDocument() returns Boolean
+   if mDocument is not nothing then
+      return true
+   end if
+   if mTriedOpen or mSource is "" then
+      return false
+   end if
+   put true into mTriedOpen
+   put "" into mError
+
+   variable tPath as String
+   put resolvedSource() into tPath
+   variable tDocument as optional Pointer
+   variable tCode as Integer
+   put 0 into tCode
+   unsafe
+      FPDF_InitLibrary()
+      put FPDF_LoadDocument(tPath, mPassword) into tDocument
+      if tDocument is nothing then
+         put FPDF_GetLastError() into tCode
+      end if
+   end unsafe
+   if tDocument is nothing then
+      if tCode is 2 then
+         put "The file was not found or could not be opened." into mError
+      else if tCode is 3 then
+         put "This is not a PDF file, or it is damaged." into mError
+      else if tCode is 4 then
+         put "This PDF needs a password." into mError
+      else
+         put "The PDF could not be opened (error " & (tCode formatted as string) & ")." into mError
+      end if
+      return false
+   end if
+
+   put tDocument into mDocument
+   resetDocumentState()
+   unsafe
+      put FPDF_GetPageCount(tDocument) into mPageCount
+      variable tIndex as Integer
+      repeat with tIndex from 0 up to mPageCount - 1
+         variable tWidth as Number
+         variable tHeight as Number
+         put 612 into tWidth
+         put 792 into tHeight
+         FPDF_GetPageSizeByIndex(tDocument, tIndex, tWidth, tHeight)
+         if tWidth < 1 then
+            put 1 into tWidth
+         end if
+         if tHeight < 1 then
+            put 1 into tHeight
+         end if
+         push tWidth onto mWidths
+         push tHeight onto mHeights
+         if tWidth > mMaxWidth then
+            put tWidth into mMaxWidth
+         end if
+      end repeat
+   end unsafe
+   if mPageCount < 1 then
+      put "This PDF has no pages." into mError
+      closeDocument()
+      return false
+   end if
+   if mPage > mPageCount then
+      put mPageCount into mPage
+   end if
+   if mPage < 1 then
+      put 1 into mPage
+   end if
+   -- start at the saved page
+   ensureLayout()
+   if mDisplayMode is "continuous" then
+      put clampScrollY(mTops[mPage] - kMargin) into mScrollY
+   end if
+   return true
+end handler
+
+--------------------------------------------------------------------------------
+-- Layout
+
+private handler viewWidth() returns Number
+   return the maximum of 20 and (my width - kBarWidth)
+end handler
+
+private handler ensureLayout()
+   if mLayoutValid or mDocument is nothing then
+      return
+   end if
+   variable tFitWidthOf as Number
+   if mDisplayMode is "single" then
+      put mWidths[mPage] into tFitWidthOf
+   else
+      put mMaxWidth into tFitWidthOf
+   end if
+
+   variable tScale as Number
+   put (viewWidth() - 2 * kMargin) / tFitWidthOf into tScale
+   if mZoom is "custom" then
+      put mCustomScale into tScale
+   else if mZoom is "fitPage" then
+      variable tByHeight as Number
+      put (my height - 2 * kMargin) / mHeights[mPage] into tByHeight
+      put (viewWidth() - 2 * kMargin) / mWidths[mPage] into tScale
+      if tByHeight < tScale then
+         put tByHeight into tScale
+      end if
+   end if
+   if tScale < 0.02 then
+      put 0.02 into tScale
+   end if
+   put tScale into mScaleInUse
+
+   put [] into mTops
+   variable tY as Number
+   put kMargin into tY
+   variable tPage as Integer
+   repeat with tPage from 1 up to mPageCount
+      if mDisplayMode is "single" then
+         push kMargin onto mTops
+      else
+         push tY onto mTops
+         add mHeights[tPage] * tScale + kGap to tY
+      end if
+   end repeat
+   if mDisplayMode is "single" then
+      put mHeights[mPage] * tScale + 2 * kMargin into mDocHeight
+      put mWidths[mPage] * tScale + 2 * kMargin into mDocWidth
+   else
+      put tY - kGap + kMargin into mDocHeight
+      put mMaxWidth * tScale + 2 * kMargin into mDocWidth
+   end if
+   put true into mLayoutValid
+   put clampScrollY(mScrollY) into mScrollY
+   put clampScrollX(mScrollX) into mScrollX
+   -- positions on the pages depend on the scale
+   put the empty array into mSelectionRects
+   put the empty array into mSearchRects
+end handler
+
+private handler maxScrollY() returns Number
+   return the maximum of 0 and (mDocHeight - my height)
+end handler
+
+private handler maxScrollX() returns Number
+   return the maximum of 0 and (mDocWidth - viewWidth())
+end handler
+
+private handler clampScrollY(in pValue as Number) returns Number
+   return the maximum of 0 and (the minimum of pValue and maxScrollY())
+end handler
+
+private handler clampScrollX(in pValue as Number) returns Number
+   return the maximum of 0 and (the minimum of pValue and maxScrollX())
+end handler
+
+-- Where a page is drawn, in widget coordinates: [left, top, right, bottom].
+private handler pageRect(in pPage as Integer) returns List
+   variable tWidth as Number
+   variable tHeight as Number
+   put mWidths[pPage] * mScaleInUse into tWidth
+   put mHeights[pPage] * mScaleInUse into tHeight
+   variable tLeft as Number
+   if mDocWidth <= viewWidth() then
+      put (viewWidth() - tWidth) / 2 into tLeft
+   else
+      put (mDocWidth - tWidth) / 2 - mScrollX into tLeft
+   end if
+   variable tTop as Number
+   put mTops[pPage] - mScrollY into tTop
+   return [tLeft, tTop, tLeft + tWidth, tTop + tHeight]
+end handler
+
+-- The first and last page with any part in view.
+private handler visibleRange() returns List
+   if mDisplayMode is "single" then
+      return [mPage, mPage]
+   end if
+   variable tFirst as Integer
+   variable tLast as Integer
+   put 0 into tFirst
+   put 0 into tLast
+   variable tPage as Integer
+   repeat with tPage from 1 up to mPageCount
+      variable tTop as Number
+      put mTops[tPage] - mScrollY into tTop
+      if tTop > my height then
+         exit repeat
+      end if
+      if tTop + mHeights[tPage] * mScaleInUse >= 0 then
+         if tFirst is 0 then
+            put tPage into tFirst
+         end if
+         put tPage into tLast
+      end if
+   end repeat
+   if tFirst is 0 then
+      put mPage into tFirst
+      put mPage into tLast
+   end if
+   return [tFirst, tLast]
+end handler
+
+-- In continuous display the current page is the one at the middle of the view.
+private handler updateCurrentPage()
+   if mDisplayMode is not "continuous" or mDocument is nothing then
+      return
+   end if
+   variable tMiddle as Number
+   put mScrollY + my height / 2 into tMiddle
+   variable tFound as Integer
+   put mPageCount into tFound
+   variable tPage as Integer
+   repeat with tPage from 1 up to mPageCount
+      if mTops[tPage] + mHeights[tPage] * mScaleInUse + kGap > tMiddle then
+         put tPage into tFound
+         exit repeat
+      end if
+   end repeat
+   if tFound is not mPage then
+      put tFound into mPage
+      post "pageChanged" with [mPage]
+   end if
+end handler
+
+private handler scrollTo(in pX as Number, in pY as Number)
+   ensureLayout()
+   put clampScrollX(pX) into mScrollX
+   put clampScrollY(pY) into mScrollY
+   updateCurrentPage()
+   redraw all
+end handler
+
+private handler goToPage(in pPage as Integer)
+   if mDocument is nothing then
+      put the maximum of 1 and pPage into mPage
+      return
+   end if
+   variable tPage as Integer
+   put the maximum of 1 and (the minimum of pPage and mPageCount) into tPage
+   if mDisplayMode is "single" then
+      if tPage is not mPage then
+         put tPage into mPage
+         put false into mLayoutValid
+         put 0 into mScrollY
+         post "pageChanged" with [mPage]
+      end if
+      ensureLayout()
+   else
+      ensureLayout()
+      put clampScrollY(mTops[tPage] - kMargin) into mScrollY
+      if tPage is not mPage then
+         put tPage into mPage
+         post "pageChanged" with [mPage]
+      end if
+   end if
+   redraw all
+end handler
+
+--------------------------------------------------------------------------------
+-- Property setters and getters
+
+private handler setSource(in pSource as String)
+   closeDocument()
+   put pSource into mSource
+   -- a new document starts fitted to the control; a scale chosen for the
+   -- last one would clip or shrink this one
+   if mZoom is "custom" then
+      put "fitWidth" into mZoom
+   end if
+   put "" into mError
+   put false into mTriedOpen
+   put 1 into mPage
+   put 0 into mScrollX
+   put 0 into mScrollY
+   ensureDocument()
+   redraw all
+end handler
+
+private handler setPassword(in pPassword as String)
+   put pPassword into mPassword
+   if mDocument is nothing then
+      put false into mTriedOpen
+      redraw all
+   end if
+end handler
+
+private handler setDisplayMode(in pMode as String)
+   if pMode is not "continuous" and pMode is not "single" then
+      throw "displayMode must be continuous or single"
+   end if
+   if pMode is mDisplayMode then
+      return
+   end if
+   put pMode into mDisplayMode
+   put false into mLayoutValid
+   put 0 into mScrollY
+   if ensureDocument() then
+      ensureLayout()
+      if mDisplayMode is "continuous" then
+         put clampScrollY(mTops[mPage] - kMargin) into mScrollY
+      end if
+   end if
+   redraw all
+end handler
+
+private handler setZoom(in pZoom as String)
+   if pZoom is not "fitWidth" and pZoom is not "fitPage" and pZoom is not "custom" then
+      throw "zoom must be fitWidth, fitPage or custom"
+   end if
+   if pZoom is "custom" and mZoom is not "custom" then
+      -- keep the size the pages have now
+      put mScaleInUse into mCustomScale
+   end if
+   put pZoom into mZoom
+   applyZoom()
+end handler
+
+private handler getScale() returns Number
+   if mDocument is nothing then
+      return mCustomScale
+   end if
+   ensureLayout()
+   return mScaleInUse
+end handler
+
+private handler setScale(in pScale as Number)
+   -- Setting the scale it already has changes nothing: the inspector writes
+   -- back the value it shows, and that must not end fit width or fit page.
+   if mDocument is not nothing and mZoom is not "custom" then
+      ensureLayout()
+      if pScale - mScaleInUse < 0.005 and mScaleInUse - pScale < 0.005 then
+         return
+      end if
+   end if
+   put the maximum of 0.05 and (the minimum of pScale and 16) into mCustomScale
+   put "custom" into mZoom
+   applyZoom()
+end handler
+
+-- Lay out again at a new scale, keeping the same part of the document in view.
+private handler applyZoom()
+   if mDocument is nothing then
+      return
+   end if
+   variable tPage as Integer
+   put mPage into tPage
+   variable tWithin as Number
+   put 0 into tWithin
+   if mLayoutValid and mDisplayMode is "continuous" then
+      put (mScrollY - mTops[tPage]) / mScaleInUse into tWithin
+   end if
+   put false into mLayoutValid
+   ensureLayout()
+   if mDisplayMode is "continuous" then
+      put clampScrollY(mTops[tPage] + tWithin * mScaleInUse) into mScrollY
+   end if
+   redraw all
+end handler
+
+private handler setCurrentPage(in pPage as Number)
+   ensureDocument()
+   goToPage(the rounded of pPage)
+end handler
+
+private handler getPageCount() returns Integer
+   ensureDocument()
+   return mPageCount
+end handler
+
+private handler setSearchText(in pText as String)
+   put pText into mSearchText
+   put the empty array into mSearchRects
+   clearMatches()
+   redraw all
+end handler
+
+private handler setOpenLinks(in pValue as Boolean)
+   put pValue into mOpenLinks
+end handler
+
+private handler setFileMenu(in pValue as Boolean)
+   put pValue into mFileMenu
+end handler
+
+private handler getSourcePath() returns String
+   if mSource is "" then
+      return ""
+   end if
+   return resolvedSource()
+end handler
+
+-- Counts the occurrences of the search text on every page, once.
+private handler ensureMatchCounts()
+   if mCountsValid then
+      return
+   end if
+   put [] into mMatchCounts
+   put 0 into mMatchTotal
+   if mSearchText is not "" and mDocument is not nothing then
+      variable tPage as Integer
+      repeat with tPage from 1 up to mPageCount
+         variable tCount as Integer
+         put searchPage(tPage, false) into tCount
+         push tCount onto mMatchCounts
+         add tCount to mMatchTotal
+      end repeat
+   end if
+   put true into mCountsValid
+end handler
+
+private handler getMatchCount() returns Integer
+   if not ensureDocument() then
+      return 0
+   end if
+   ensureMatchCounts()
+   return mMatchTotal
+end handler
+
+private handler setCurrentMatch(in pMatch as Number)
+   if not ensureDocument() then
+      return
+   end if
+   ensureMatchCounts()
+   if mMatchTotal is 0 then
+      put 0 into mCurrentMatch
+      return
+   end if
+   variable tMatch as Integer
+   put the rounded of pMatch into tMatch
+   if tMatch < 1 then
+      put mMatchTotal into tMatch
+   else if tMatch > mMatchTotal then
+      put 1 into tMatch
+   end if
+   put tMatch into mCurrentMatch
+   -- which page it is on, and which occurrence on that page
+   variable tBefore as Integer
+   put 0 into tBefore
+   variable tPage as Integer
+   repeat with tPage from 1 up to mPageCount
+      variable tOnPage as Integer
+      put mMatchCounts[tPage] into tOnPage
+      if tMatch <= tBefore + tOnPage then
+         put tPage into mMatchPage
+         put tMatch - tBefore into mMatchIndex
+         exit repeat
+      end if
+      add tOnPage to tBefore
+   end repeat
+   showMatch()
+end handler
+
+-- Brings the occurrence picked out into view.
+private handler showMatch()
+   if mDisplayMode is "single" then
+      goToPage(mMatchPage)
+   end if
+   ensureLayout()
+   variable tMatches as List
+   put searchRectsOnPage(mMatchPage) into tMatches
+   variable tHasRect as Boolean
+   put false into tHasRect
+   variable tRect as List
+   if mMatchIndex <= the number of elements in tMatches then
+      variable tRects as List
+      put tMatches[mMatchIndex] into tRects
+      if the number of elements in tRects > 0 then
+         put tRects[1] into tRect
+         put true into tHasRect
+      end if
+   end if
+   if not tHasRect then
+      goToPage(mMatchPage)
+      return
+   end if
+
+   variable tY as Number
+   put mScrollY into tY
+   variable tTop as Number
+   variable tBottom as Number
+   put mTops[mMatchPage] + tRect[2] * mScaleInUse into tTop
+   put mTops[mMatchPage] + tRect[4] * mScaleInUse into tBottom
+   if tTop < mScrollY + 10 or tBottom > mScrollY + my height - 10 then
+      put tTop - my height / 3 into tY
+   end if
+   variable tX as Number
+   put mScrollX into tX
+   if mDocWidth > viewWidth() then
+      variable tPageLeft as Number
+      put (mDocWidth - mWidths[mMatchPage] * mScaleInUse) / 2 into tPageLeft
+      variable tLeft as Number
+      variable tRight as Number
+      put tPageLeft + tRect[1] * mScaleInUse into tLeft
+      put tPageLeft + tRect[3] * mScaleInUse into tRight
+      if tLeft < mScrollX + 10 or tRight > mScrollX + viewWidth() - 10 then
+         put tLeft - viewWidth() / 3 into tX
+      end if
+   end if
+   scrollTo(tX, tY)
+end handler
+
+private handler setBackdropColor(in pColor as String)
+   put pColor into mBackdropColor
+   redraw all
+end handler
+
+private handler setVScroll(in pValue as Number)
+   if ensureDocument() then
+      scrollTo(mScrollX, pValue)
+   end if
+end handler
+
+private handler setHScroll(in pValue as Number)
+   if ensureDocument() then
+      scrollTo(pValue, mScrollY)
+   end if
+end handler
+
+private handler getVisiblePages() returns String
+   if not ensureDocument() then
+      return ""
+   end if
+   ensureLayout()
+   variable tRange as List
+   put visibleRange() into tRange
+   return (tRange[1] formatted as string) & "," & (tRange[2] formatted as string)
+end handler
+
+private handler getPageText() returns String
+   if not ensureDocument() then
+      return ""
+   end if
+   return textOfPage(mPage, 0, -1)
+end handler
+
+private handler getVisibleText() returns String
+   if not ensureDocument() then
+      return ""
+   end if
+   ensureLayout()
+   variable tRange as List
+   put visibleRange() into tRange
+   variable tText as String
+   put "" into tText
+   variable tPage as Integer
+   repeat with tPage from tRange[1] up to tRange[2]
+      if tText is not "" then
+         put "\n" after tText
+      end if
+      put textOfPage(tPage, 0, -1) after tText
+   end repeat
+   return tText
+end handler
+
+private handler getDocumentText() returns String
+   if not ensureDocument() then
+      return ""
+   end if
+   variable tText as String
+   put "" into tText
+   variable tPage as Integer
+   repeat with tPage from 1 up to mPageCount
+      if tPage > 1 then
+         put "\u{0C}" after tText
+      end if
+      put textOfPage(tPage, 0, -1) after tText
+   end repeat
+   return tText
+end handler
+
+private handler getSearchResults() returns String
+   variable tResult as String
+   put "" into tResult
+   if mSearchText is "" or not ensureDocument() then
+      return tResult
+   end if
+   ensureLayout()
+   variable tPage as Integer
+   repeat with tPage from 1 up to mPageCount
+      variable tCount as Integer
+      put searchPage(tPage, false) into tCount
+      if tCount > 0 then
+         if tResult is not "" then
+            put "\n" after tResult
+         end if
+         put (tPage formatted as string) & "," & (tCount formatted as string) after tResult
+      end if
+   end repeat
+   return tResult
+end handler
+
+--------------------------------------------------------------------------------
+-- Text
+
+-- Text of a page from a character (from 0) for a count; a count of -1 means to the end.
+private handler textOfPage(in pPage as Integer, in pStart as Integer, in pCount as Integer) returns String
+   variable tText as String
+   put "" into tText
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, pPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tTextPtr as optional Pointer
+         put FPDFText_LoadPage(tPagePtr) into tTextPtr
+         if tTextPtr is not nothing then
+            variable tCount as Integer
+            put pCount into tCount
+            if tCount < 0 then
+               put FPDFText_CountChars(tTextPtr) - pStart into tCount
+            end if
+            if tCount > 0 then
+               variable tBuffer as Pointer
+               if MCMemoryAllocate((tCount + 1) * 2, tBuffer) then
+                  variable tWritten as Integer
+                  put FPDFText_GetText(tTextPtr, pStart, tCount, tBuffer) into tWritten
+                  if tWritten > 1 then
+                     MCStringCreateWithChars(tBuffer, tWritten - 1, tText)
+                  end if
+                  MCMemoryDeallocate(tBuffer)
+               end if
+            end if
+            FPDFText_ClosePage(tTextPtr)
+         end if
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   return tText
+end handler
+
+private handler hasSelection() returns Boolean
+   return mSelected and mAnchorPage > 0 and mFocusPage > 0
+end handler
+
+-- The selection in reading order: [first page, first char, last page, last char].
+private handler orderedSelection() returns List
+   if mAnchorPage < mFocusPage or (mAnchorPage is mFocusPage and mAnchorChar <= mFocusChar) then
+      return [mAnchorPage, mAnchorChar, mFocusPage, mFocusChar]
+   end if
+   return [mFocusPage, mFocusChar, mAnchorPage, mAnchorChar]
+end handler
+
+private handler getSelectedText() returns String
+   variable tText as String
+   put "" into tText
+   if mDocument is nothing or not hasSelection() then
+      return tText
+   end if
+   variable tSel as List
+   put orderedSelection() into tSel
+   variable tPage as Integer
+   repeat with tPage from tSel[1] up to tSel[3]
+      variable tStart as Integer
+      variable tCount as Integer
+      put 0 into tStart
+      put -1 into tCount
+      if tPage is tSel[1] then
+         put tSel[2] into tStart
+      end if
+      if tPage is tSel[3] then
+         put tSel[4] - tStart + 1 into tCount
+      end if
+      if tPage > tSel[1] then
+         put "\n" after tText
+      end if
+      put textOfPage(tPage, tStart, tCount) after tText
+   end repeat
+   return tText
+end handler
+
+-- The rectangles, in points from the top left of the page, that a run of
+-- characters covers.  pTextPtr and pPagePtr are an open text page and page.
+private unsafe handler rectsOfChars(in pPagePtr as Pointer, in pTextPtr as Pointer, in pPage as Integer, in pStart as Integer, in pCount as Integer) returns List
+   variable tRects as List
+   put [] into tRects
+   variable tWidth as Integer
+   variable tHeight as Integer
+   put the rounded of (mWidths[pPage] * 100) into tWidth
+   put the rounded of (mHeights[pPage] * 100) into tHeight
+   variable tRectCount as Integer
+   put FPDFText_CountRects(pTextPtr, pStart, pCount) into tRectCount
+   variable tIndex as Integer
+   repeat with tIndex from 0 up to tRectCount - 1
+      variable tL as Number
+      variable tT as Number
+      variable tR as Number
+      variable tB as Number
+      variable tX1 as Integer
+      variable tY1 as Integer
+      variable tX2 as Integer
+      variable tY2 as Integer
+      FPDFText_GetRect(pTextPtr, tIndex, tL, tT, tR, tB)
+      FPDF_PageToDevice(pPagePtr, 0, 0, tWidth, tHeight, 0, tL, tT, tX1, tY1)
+      FPDF_PageToDevice(pPagePtr, 0, 0, tWidth, tHeight, 0, tR, tB, tX2, tY2)
+      push [(the minimum of tX1 and tX2) / 100, (the minimum of tY1 and tY2) / 100, \
+            (the maximum of tX1 and tX2) / 100, (the maximum of tY1 and tY2) / 100] onto tRects
+   end repeat
+   return tRects
+end handler
+
+-- The selection's rectangles on a page, worked out once and kept.
+private handler selectionRectsOnPage(in pPage as Integer) returns List
+   variable tKey as String
+   put pPage formatted as string into tKey
+   if tKey is among the keys of mSelectionRects then
+      return mSelectionRects[tKey]
+   end if
+   variable tRects as List
+   put [] into tRects
+   variable tSel as List
+   put orderedSelection() into tSel
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, pPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tTextPtr as optional Pointer
+         put FPDFText_LoadPage(tPagePtr) into tTextPtr
+         if tTextPtr is not nothing then
+            variable tStart as Integer
+            variable tEnd as Integer
+            put 0 into tStart
+            put FPDFText_CountChars(tTextPtr) - 1 into tEnd
+            if pPage is tSel[1] then
+               put tSel[2] into tStart
+            end if
+            if pPage is tSel[3] then
+               put tSel[4] into tEnd
+            end if
+            if tEnd >= tStart then
+               put rectsOfChars(tPagePtr, tTextPtr, pPage, tStart, tEnd - tStart + 1) into tRects
+            end if
+            FPDFText_ClosePage(tTextPtr)
+         end if
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   put tRects into mSelectionRects[tKey]
+   return tRects
+end handler
+
+-- Finds the search text on a page.  Returns the number of matches; with
+-- pKeepRects the rectangles are kept for drawing.
+private handler searchPage(in pPage as Integer, in pKeepRects as Boolean) returns Integer
+   variable tRects as List
+   put [] into tRects
+   variable tMatches as Integer
+   put 0 into tMatches
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, pPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tTextPtr as optional Pointer
+         put FPDFText_LoadPage(tPagePtr) into tTextPtr
+         if tTextPtr is not nothing then
+            variable tSearch as optional Pointer
+            put FPDFText_FindStart(tTextPtr, mSearchText, 0, 0) into tSearch
+            if tSearch is not nothing then
+               repeat while FPDFText_FindNext(tSearch) is not 0
+                  add 1 to tMatches
+                  if pKeepRects then
+                     -- one list of rectangles for each occurrence
+                     variable tFound as List
+                     put rectsOfChars(tPagePtr, tTextPtr, pPage, FPDFText_GetSchResultIndex(tSearch), FPDFText_GetSchCount(tSearch)) into tFound
+                     push tFound onto tRects
+                  end if
+               end repeat
+               FPDFText_FindClose(tSearch)
+            end if
+            FPDFText_ClosePage(tTextPtr)
+         end if
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   if pKeepRects then
+      put tRects into mSearchRects[pPage formatted as string]
+   end if
+   return tMatches
+end handler
+
+private handler searchRectsOnPage(in pPage as Integer) returns List
+   variable tKey as String
+   put pPage formatted as string into tKey
+   if tKey is not among the keys of mSearchRects then
+      searchPage(pPage, true)
+   end if
+   return mSearchRects[tKey]
+end handler
+
+-- The page under a point of the widget; 0 if none.
+private handler pageAtPoint(in pX as Number, in pY as Number) returns Integer
+   variable tRange as List
+   put visibleRange() into tRange
+   variable tPage as Integer
+   repeat with tPage from tRange[1] up to tRange[2]
+      variable tRect as List
+      put pageRect(tPage) into tRect
+      if pY >= tRect[2] and pY <= tRect[4] then
+         return tPage
+      end if
+   end repeat
+   return 0
+end handler
+
+-- The character (from 0) nearest a point of the widget on a page; -1 if
+-- there is no text near it.  With pWord, rWordStart and rWordEnd get the
+-- ends of the word there.
+private handler charAtPoint(in pPage as Integer, in pX as Number, in pY as Number, in pWord as Boolean, out rWordStart as Integer, out rWordEnd as Integer) returns Integer
+   variable tRect as List
+   put pageRect(pPage) into tRect
+   variable tChar as Integer
+   put -1 into tChar
+   put -1 into rWordStart
+   put -1 into rWordEnd
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, pPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tTextPtr as optional Pointer
+         put FPDFText_LoadPage(tPagePtr) into tTextPtr
+         if tTextPtr is not nothing then
+            variable tPageX as Number
+            variable tPageY as Number
+            FPDF_DeviceToPage(tPagePtr, 0, 0, the rounded of (mWidths[pPage] * 100), the rounded of (mHeights[pPage] * 100), 0, \
+                  the rounded of ((pX - tRect[1]) / mScaleInUse * 100), the rounded of ((pY - tRect[2]) / mScaleInUse * 100), tPageX, tPageY)
+            put FPDFText_GetCharIndexAtPos(tTextPtr, tPageX, tPageY, 12, 12) into tChar
+            if tChar < 0 and not pWord then
+               -- beside a line rather than on it: take the nearest character of that line
+               put FPDFText_GetCharIndexAtPos(tTextPtr, tPageX, tPageY, 2000, 10) into tChar
+            end if
+            if tChar >= 0 and pWord then
+               variable tCount as Integer
+               put FPDFText_CountChars(tTextPtr) into tCount
+               put tChar into rWordStart
+               put tChar into rWordEnd
+               repeat while rWordStart > 0 and isWordChar(FPDFText_GetUnicode(tTextPtr, rWordStart - 1))
+                  subtract 1 from rWordStart
+               end repeat
+               repeat while rWordEnd < tCount - 1 and isWordChar(FPDFText_GetUnicode(tTextPtr, rWordEnd + 1))
+                  add 1 to rWordEnd
+               end repeat
+            end if
+            FPDFText_ClosePage(tTextPtr)
+         end if
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   if tChar < 0 then
+      return -1
+   end if
+   return tChar
+end handler
+
+--------------------------------------------------------------------------------
+-- Links
+
+-- Where a link goes: a page number, a URL, or empty if it goes nowhere
+-- the viewer can follow.
+private unsafe handler targetOfLink(in pLink as Pointer) returns String
+   variable tURL as String
+   put "" into tURL
+   variable tDest as optional Pointer
+   put FPDFLink_GetDest(mDocument, pLink) into tDest
+   if tDest is nothing then
+      variable tAction as optional Pointer
+      put FPDFLink_GetAction(pLink) into tAction
+      if tAction is nothing then
+         return ""
+      end if
+      variable tType as Integer
+      put FPDFAction_GetType(tAction) into tType
+      if tType is 1 then
+         -- go to a place in this document
+         put FPDFAction_GetDest(mDocument, tAction) into tDest
+      else if tType is 3 then
+         -- a URI, given as 7-bit text with a zero at the end
+         variable tBuffer as Pointer
+         if MCMemoryAllocate(4096, tBuffer) then
+            variable tLength as Integer
+            put FPDFAction_GetURIPath(mDocument, tAction, tBuffer, 4096) into tLength
+            if tLength > 1 and tLength <= 4096 then
+               MCStringCreateWithCString(tBuffer, tURL)
+            end if
+            MCMemoryDeallocate(tBuffer)
+         end if
+         return tURL
+      end if
+   end if
+   if tDest is nothing then
+      return ""
+   end if
+   variable tPage as Integer
+   put FPDFDest_GetDestPageIndex(mDocument, tDest) + 1 into tPage
+   if tPage < 1 or tPage > mPageCount then
+      return ""
+   end if
+   return tPage formatted as string
+end handler
+
+-- Where the link under a point of the widget goes; empty if there is none.
+private handler linkAtPoint(in pPage as Integer, in pX as Number, in pY as Number) returns String
+   variable tRect as List
+   put pageRect(pPage) into tRect
+   variable tTarget as String
+   put "" into tTarget
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, pPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tPageX as Number
+         variable tPageY as Number
+         FPDF_DeviceToPage(tPagePtr, 0, 0, the rounded of (mWidths[pPage] * 100), the rounded of (mHeights[pPage] * 100), 0, \
+               the rounded of ((pX - tRect[1]) / mScaleInUse * 100), the rounded of ((pY - tRect[2]) / mScaleInUse * 100), tPageX, tPageY)
+         variable tLink as optional Pointer
+         put FPDFLink_GetLinkAtPoint(tPagePtr, tPageX, tPageY) into tLink
+         if tLink is not nothing then
+            put targetOfLink(tLink) into tTarget
+         end if
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   return tTarget
+end handler
+
+private handler getPageLinks() returns String
+   variable tResult as String
+   put "" into tResult
+   if not ensureDocument() then
+      return tResult
+   end if
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, mPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tStart as Integer
+         put 0 into tStart
+         variable tLink as optional Pointer
+         repeat while FPDFLink_Enumerate(tPagePtr, tStart, tLink) is not 0
+            if tLink is not nothing then
+               variable tTarget as String
+               put targetOfLink(tLink) into tTarget
+               if tTarget is not "" then
+                  if tResult is not "" then
+                     put "\n" after tResult
+                  end if
+                  put tTarget after tResult
+               end if
+            end if
+         end repeat
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   return tResult
+end handler
+
+-- Goes where a link leads and tells the script.
+private handler followLink(in pTarget as String)
+   variable tPage as optional Number
+   put pTarget parsed as number into tPage
+   if tPage is not nothing then
+      goToPage(the rounded of tPage)
+   else if mOpenLinks then
+      if pTarget begins with "http://" or pTarget begins with "https://" or pTarget begins with "mailto:" then
+         execute script "launch url param(1)" with [pTarget]
+      end if
+   end if
+   post "linkClicked" with [pTarget]
+end handler
+
+-- Letters, digits and anything outside ASCII count as part of a word.
+private handler isWordChar(in pCode as Integer) returns Boolean
+   if pCode >= 128 then
+      return true
+   end if
+   if pCode >= 48 and pCode <= 57 then
+      return true
+   end if
+   if pCode >= 65 and pCode <= 90 then
+      return true
+   end if
+   if pCode >= 97 and pCode <= 122 then
+      return true
+   end if
+   return pCode is 39 or pCode is 95
+end handler
+
+private handler clearSelection()
+   put 0 into mAnchorPage
+   put 0 into mFocusPage
+   put 0 into mAnchorChar
+   put 0 into mFocusChar
+   put false into mSelected
+   put the empty array into mSelectionRects
+end handler
+
+--------------------------------------------------------------------------------
+-- Drawing
+
+private handler colorFromString(in pColor as String) returns Color
+   variable tParts as List
+   split pColor by "," into tParts
+   if the number of elements in tParts < 3 then
+      return color [0.38, 0.38, 0.41]
+   end if
+   variable tValues as List
+   put [] into tValues
+   variable tPart as String
+   repeat for each element tPart in tParts
+      variable tNumber as optional Number
+      put tPart parsed as number into tNumber
+      if tNumber is nothing then
+         return color [0.38, 0.38, 0.41]
+      end if
+      push tNumber / 255 onto tValues
+   end repeat
+   return color [tValues[1], tValues[2], tValues[3]]
+end handler
+
+-- The picture of a page at the scale in use, rendered once and kept for a
+-- few pages around the ones in view.
+private handler imageOfPage(in pPage as Integer) returns optional Image
+   variable tScale as Number
+   put mScaleInUse * my pixel scale into tScale
+   if tScale is not mImageScale then
+      clearImages()
+      put tScale into mImageScale
+   end if
+   variable tKey as String
+   put pPage formatted as string into tKey
+   if tKey is among the keys of mImages then
+      return mImages[tKey]
+   end if
+
+   variable tWidth as Integer
+   variable tHeight as Integer
+   put the maximum of 1 and the rounded of (mWidths[pPage] * tScale) into tWidth
+   put the maximum of 1 and the rounded of (mHeights[pPage] * tScale) into tHeight
+   -- a very large zoom is rendered smaller and stretched
+   if tWidth * tHeight > kMaxPixels then
+      variable tShrink as Number
+      put (kMaxPixels / (tWidth * tHeight)) ^ 0.5 into tShrink
+      put the maximum of 1 and the rounded of (tWidth * tShrink) into tWidth
+      put the maximum of 1 and the rounded of (tHeight * tShrink) into tHeight
+   end if
+
+   variable tPixels as Data
+   variable tRendered as Boolean
+   put false into tRendered
+   unsafe
+      variable tPagePtr as optional Pointer
+      put FPDF_LoadPage(mDocument, pPage - 1) into tPagePtr
+      if tPagePtr is not nothing then
+         variable tBitmap as optional Pointer
+         put FPDFBitmap_Create(tWidth, tHeight, 1) into tBitmap
+         if tBitmap is not nothing then
+            FPDFBitmap_FillRect(tBitmap, 0, 0, tWidth, tHeight, 4294967295)
+            -- 17: draw annotations, and give the bytes as R,G,B,A
+            FPDF_RenderPageBitmap(tBitmap, tPagePtr, 0, 0, tWidth, tHeight, 0, 17)
+            put MCDataCreateWithBytes(FPDFBitmap_GetBuffer(tBitmap), FPDFBitmap_GetStride(tBitmap) * tHeight, tPixels) into tRendered
+            FPDFBitmap_Destroy(tBitmap)
+         end if
+         FPDF_ClosePage(tPagePtr)
+      end if
+   end unsafe
+   if not tRendered then
+      return nothing
+   end if
+
+   -- The canvas wants A,R,G,B.  The page is opaque, so moving every byte
+   -- along by one turns R,G,B,A into exactly that.
+   variable tShifted as Data
+   put the byte with code 255 into tShifted
+   put byte 1 to -2 of tPixels after tShifted
+   variable tImage as Image
+   put image of size [tWidth, tHeight] with pixels tShifted into tImage
+
+   put tImage into mImages[tKey]
+   push tKey onto mImageOrder
+   if the number of elements in mImageOrder > kCacheSize then
+      delete mImages[mImageOrder[1]]
+      delete element 1 of mImageOrder
+   end if
+   return tImage
+end handler
+
+private handler fillRects(in pRects as List, in pPageRect as List)
+   variable tRect as List
+   repeat for each element tRect in pRects
+      fill rectangle path of rectangle [pPageRect[1] + tRect[1] * mScaleInUse - 1, pPageRect[2] + tRect[2] * mScaleInUse - 1, \
+            pPageRect[1] + tRect[3] * mScaleInUse + 1, pPageRect[2] + tRect[4] * mScaleInUse + 1] on this canvas
+   end repeat
+end handler
+
+private handler paintMessage(in pText as String)
+   set the paint of this canvas to solid paint with color [0.92, 0.92, 0.93]
+   set the font of this canvas to my font
+   fill text pText at center of my bounds on this canvas
+end handler
+
+-- The scroll thumb: [left, top, right, bottom], or the empty list if the
+-- document fits.
+private handler thumbRect() returns List
+   if mDocHeight <= my height then
+      return []
+   end if
+   variable tLength as Number
+   put the maximum of 24 and (my height * my height / mDocHeight) into tLength
+   variable tTop as Number
+   put (my height - tLength) * mScrollY / maxScrollY() into tTop
+   return [my width - kBarWidth + 2, tTop + 2, my width - 2, tTop + tLength - 2]
+end handler
+
+public handler OnPaint()
+   set the paint of this canvas to solid paint with colorFromString(mBackdropColor)
+   fill rectangle path of my bounds on this canvas
+
+   if not ensureDocument() then
+      if mError is not "" then
+         paintMessage(mError)
+      else if mSource is "" then
+         paintMessage("PDF Viewer")
+      end if
+      return
+   end if
+   ensureLayout()
+
+   variable tRange as List
+   put visibleRange() into tRange
+   variable tHasSelection as Boolean
+   put hasSelection() into tHasSelection
+   variable tSel as List
+   put orderedSelection() into tSel
+
+   variable tPage as Integer
+   repeat with tPage from tRange[1] up to tRange[2]
+      variable tRect as List
+      put pageRect(tPage) into tRect
+      variable tPageRect as Rectangle
+      put rectangle [tRect[1], tRect[2], tRect[3], tRect[4]] into tPageRect
+
+      set the paint of this canvas to solid paint with color [1, 1, 1]
+      fill rectangle path of tPageRect on this canvas
+      variable tImage as optional Image
+      put imageOfPage(tPage) into tImage
+      if tImage is not nothing then
+         draw tImage into tPageRect of this canvas
+      end if
+
+      if mSearchText is not "" then
+         variable tMatches as List
+         put searchRectsOnPage(tPage) into tMatches
+         variable tMatch as Integer
+         repeat with tMatch from 1 up to the number of elements in tMatches
+            if mCurrentMatch > 0 and tPage is mMatchPage and tMatch is mMatchIndex then
+               set the paint of this canvas to solid paint with color [1, 0.4, 0, 0.55]
+            else
+               set the paint of this canvas to solid paint with color [1, 0.82, 0, 0.4]
+            end if
+            variable tMatchRects as List
+            put tMatches[tMatch] into tMatchRects
+            fillRects(tMatchRects, tRect)
+         end repeat
+      end if
+      if tHasSelection and tPage >= tSel[1] and tPage <= tSel[3] then
+         set the paint of this canvas to solid paint with color [0.2, 0.45, 1, 0.3]
+         fillRects(selectionRectsOnPage(tPage), tRect)
+      end if
+   end repeat
+
+   variable tThumb as List
+   put thumbRect() into tThumb
+   if the number of elements in tThumb > 0 then
+      set the paint of this canvas to solid paint with color [0, 0, 0, 0.45]
+      fill rounded rectangle path of rectangle [tThumb[1], tThumb[2], tThumb[3], tThumb[4]] with radius 3 on this canvas
+   end if
+end handler
+
+--------------------------------------------------------------------------------
+-- Mouse
+
+constant kWheelStep is 60
+
+public handler OnMouseScroll(in pDeltaX as Number, in pDeltaY as Number)
+   if not ensureDocument() then
+      return
+   end if
+   ensureLayout()
+   -- The engine gives only a direction, -1 or 1, for each wheel event,
+   -- however far the wheel or trackpad moved.
+   variable tWanted as Number
+   put mScrollY + pDeltaY * kWheelStep into tWanted
+
+   -- one page at a time: scrolling past an end turns the page
+   if mDisplayMode is "single" then
+      variable tNow as Number
+      put the universal time into tNow
+      if tNow - mLastFlip > 0.6 then
+         if tWanted > maxScrollY() + 30 and mPage < mPageCount then
+            put tNow into mLastFlip
+            goToPage(mPage + 1)
+            return
+         end if
+         if tWanted < -30 and mPage > 1 then
+            put tNow into mLastFlip
+            goToPage(mPage - 1)
+            put maxScrollY() into mScrollY
+            redraw all
+            return
+         end if
+      end if
+   end if
+   scrollTo(mScrollX + pDeltaX * kWheelStep, tWanted)
+end handler
+
+public handler OnMouseDown()
+   put "" into mDragging
+   put false into mClickPending
+   if not ensureDocument() then
+      return
+   end if
+   ensureLayout()
+   variable tX as Number
+   variable tY as Number
+   put the x of the mouse position into tX
+   put the y of the mouse position into tY
+
+   becomeCopyTarget()
+   if the click button is not 1 then
+      showContextMenu()
+      return
+   end if
+
+   -- the scroll bar
+   if tX >= my width - kBarWidth and mDocHeight > my height then
+      variable tThumb as List
+      put thumbRect() into tThumb
+      if tY < tThumb[2] or tY > tThumb[4] then
+         -- a click beside the thumb centres it there
+         scrollTo(mScrollX, (tY - (tThumb[4] - tThumb[2]) / 2) / (my height - (tThumb[4] - tThumb[2] + 4)) * maxScrollY())
+         put thumbRect() into tThumb
+      end if
+      put "thumb" into mDragging
+      put tY - tThumb[2] into mDragOffset
+      return
+   end if
+
+   put true into mClickPending
+   put tX into mDownX
+   put tY into mDownY
+
+   -- text
+   variable tHadSelection as Boolean
+   put hasSelection() into tHadSelection
+   clearSelection()
+   put false into mSelectionMoved
+   variable tPage as Integer
+   put pageAtPoint(tX, tY) into tPage
+   if tPage > 0 then
+      variable tWordStart as Integer
+      variable tWordEnd as Integer
+      variable tChar as Integer
+      put charAtPoint(tPage, tX, tY, the click count is 2, tWordStart, tWordEnd) into tChar
+      if tChar >= 0 then
+         if the click count is 2 then
+            put tPage into mAnchorPage
+            put tWordStart into mAnchorChar
+            put tPage into mFocusPage
+            put tWordEnd into mFocusChar
+            put true into mSelected
+            put true into mSelectionMoved
+         else
+            put tPage into mAnchorPage
+            put tChar into mAnchorChar
+            put tPage into mFocusPage
+            put tChar into mFocusChar
+            put "select" into mDragging
+         end if
+      end if
+   end if
+   if tHadSelection or mSelectionMoved then
+      redraw all
+   end if
+end handler
+
+public handler OnMouseMove()
+   if mDragging is "" or mDocument is nothing then
+      return
+   end if
+   variable tX as Number
+   variable tY as Number
+   put the x of the mouse position into tX
+   put the y of the mouse position into tY
+
+   if mDragging is "thumb" then
+      variable tThumb as List
+      put thumbRect() into tThumb
+      if the number of elements in tThumb > 0 then
+         variable tLength as Number
+         put tThumb[4] - tThumb[2] + 4 into tLength
+         scrollTo(mScrollX, (tY - mDragOffset - 2) / (my height - tLength) * maxScrollY())
+      end if
+      return
+   end if
+
+   if mDragging is "select" then
+      -- dragging past the top or bottom scrolls
+      if tY < 0 then
+         scrollTo(mScrollX, mScrollY - 20)
+      else if tY > my height then
+         scrollTo(mScrollX, mScrollY + 20)
+      end if
+      extendSelectionTo(tX, tY)
+   end if
+end handler
+
+-- Moves the free end of the selection to the character at a point.
+private handler extendSelectionTo(in pX as Number, in pY as Number)
+   variable tY as Number
+   put the maximum of 0 and (the minimum of pY and my height) into tY
+   variable tPage as Integer
+   put pageAtPoint(pX, tY) into tPage
+   if tPage > 0 then
+      variable tWordStart as Integer
+      variable tWordEnd as Integer
+      variable tChar as Integer
+      put charAtPoint(tPage, pX, tY, false, tWordStart, tWordEnd) into tChar
+      if tChar >= 0 and (tPage is not mFocusPage or tChar is not mFocusChar) then
+         put tPage into mFocusPage
+         put tChar into mFocusChar
+         put true into mSelected
+         put true into mSelectionMoved
+         put the empty array into mSelectionRects
+         redraw all
+      end if
+   end if
+end handler
+
+public handler OnMouseUp()
+   variable tWas as String
+   put mDragging into tWas
+   put "" into mDragging
+   variable tClick as Boolean
+   put mClickPending into tClick
+   put false into mClickPending
+   if tWas is "select" and mDocument is not nothing then
+      -- the mouse may have gone up somewhere it never reported moving to
+      extendSelectionTo(the x of the mouse position, the y of the mouse position)
+   end if
+   if tWas is "select" and not mSelectionMoved then
+      -- a plain click selects nothing
+      clearSelection()
+   end if
+   variable tMoved as Boolean
+   put mSelectionMoved into tMoved
+   if tWas is "select" or mSelectionMoved then
+      put false into mSelectionMoved
+      post "selectionChanged"
+   end if
+
+   -- a click that selected nothing follows the link under it
+   if tClick and not tMoved and mDocument is not nothing then
+      variable tX as Number
+      variable tY as Number
+      put the x of the mouse position into tX
+      put the y of the mouse position into tY
+      if tX - mDownX < 4 and mDownX - tX < 4 and tY - mDownY < 4 and mDownY - tY < 4 then
+         variable tPage as Integer
+         put pageAtPoint(tX, tY) into tPage
+         if tPage > 0 then
+            variable tTarget as String
+            put linkAtPoint(tPage, tX, tY) into tTarget
+            if tTarget is not "" then
+               followLink(tTarget)
+            end if
+         end if
+      end if
+   end if
+end handler
+
+public handler OnMouseCancel()
+   put "" into mDragging
+   put false into mClickPending
+end handler
+
+--------------------------------------------------------------------------------
+-- Copy with Cmd-C / Ctrl-C
+--
+-- This engine does not tell a widget about key presses, so the widget keeps
+-- a small script in the message path instead.  When the user presses the
+-- Copy key the engine sends copyKey along the message path; the script
+-- answers it if the viewer last clicked has selected text and its window
+-- has the keyboard, unless a field does (the field then copies as usual).  In the IDE the
+-- Edit menu takes the key first and calls revIDECopy, so the script also
+-- sits in front and answers that.
+
+private handler keysScript() returns String
+   return \
+         "local sViewer, sStack\n" & \
+         "\n" & \
+         "on hxtPDFViewerActivate pViewer\n" & \
+         "   local tObject\n" & \
+         "   put pViewer into sViewer\n" & \
+         "   put pViewer into tObject\n" & \
+         "   repeat until word 1 of tObject is \qstack\q\n" & \
+         "      put the long owner of tObject into tObject\n" & \
+         "   end repeat\n" & \
+         "   put tObject into sStack\n" & \
+         "end hxtPDFViewerActivate\n" & \
+         "\n" & \
+         "-- true when keys belong to the viewer\n" & \
+         "private function hasKeys pTarget\n" & \
+         "   local tFocus\n" & \
+         "   if sViewer is empty then return false\n" & \
+         "   if not exists(sViewer) then return false\n" & \
+         "   if the tool is not \qbrowse tool\q then return false\n" & \
+         "   -- a key message says where it was sent: a field keeps it, and so does\n" & \
+         "   -- another window\n" & \
+         "   if pTarget is not empty then\n" & \
+         "      if word 1 of pTarget is \qfield\q then\n" & \
+         "         return false\n" & \
+         "      end if\n" & \
+         "      return pTarget ends with sStack\n" & \
+         "   end if\n" & \
+         "   -- a menu pick does not: go by what has the keyboard\n" & \
+         "   put the focusedObject into tFocus\n" & \
+         "   if tFocus is empty then\n" & \
+         "      if the mode of sStack is 1 and the long id of the topStack is not the long id of sStack then\n" & \
+         "         return false\n" & \
+         "      end if\n" & \
+         "   else\n" & \
+         "      if word 1 of tFocus is \qfield\q then\n" & \
+         "         return false\n" & \
+         "      end if\n" & \
+         "      if not (the long id of tFocus ends with sStack) then\n" & \
+         "         return false\n" & \
+         "      end if\n" & \
+         "   end if\n" & \
+         "   return true\n" & \
+         "end hasKeys\n" & \
+         "\n" & \
+         "private function canCopy pTarget\n" & \
+         "   if not hasKeys(pTarget) then return false\n" & \
+         "   return the selectionText of sViewer is not empty\n" & \
+         "end canCopy\n" & \
+         "\n" & \
+         "-- Scrolls down by pBy pixels (up when negative).  A single page that is\n" & \
+         "-- already at its edge gives way to the next or previous page.\n" & \
+         "private command scrollViewer pBy\n" & \
+         "   local tWas\n" & \
+         "   put the scrollTop of sViewer into tWas\n" & \
+         "   set the scrollTop of sViewer to tWas + pBy\n" & \
+         "   if the scrollTop of sViewer is tWas and the displayMode of sViewer is \qsingle\q then\n" & \
+         "      turnPage pBy\n" & \
+         "   end if\n" & \
+         "end scrollViewer\n" & \
+         "\n" & \
+         "private command turnPage pBy\n" & \
+         "   local tPage\n" & \
+         "   put the currentPage of sViewer into tPage\n" & \
+         "   if pBy > 0 and tPage < the pageCount of sViewer then\n" & \
+         "      set the currentPage of sViewer to tPage + 1\n" & \
+         "   else if pBy < 0 and tPage > 1 then\n" & \
+         "      set the currentPage of sViewer to tPage - 1\n" & \
+         "      if the displayMode of sViewer is \qsingle\q then\n" & \
+         "         set the scrollTop of sViewer to 1000000\n" & \
+         "      end if\n" & \
+         "   end if\n" & \
+         "end turnPage\n" & \
+         "\n" & \
+         "on arrowKey pWhich\n" & \
+         "   if not hasKeys(the long id of the target) then pass arrowKey\n" & \
+         "   switch pWhich\n" & \
+         "      case \qup\q\n" & \
+         "         scrollViewer -40\n" & \
+         "         break\n" & \
+         "      case \qdown\q\n" & \
+         "         scrollViewer 40\n" & \
+         "         break\n" & \
+         "      case \qleft\q\n" & \
+         "         if the displayMode of sViewer is \qsingle\q and the scrollLeft of sViewer is 0 then\n" & \
+         "            turnPage -1\n" & \
+         "         else\n" & \
+         "            set the scrollLeft of sViewer to the scrollLeft of sViewer - 40\n" & \
+         "         end if\n" & \
+         "         break\n" & \
+         "      case \qright\q\n" & \
+         "         local tWas\n" & \
+         "         put the scrollLeft of sViewer into tWas\n" & \
+         "         set the scrollLeft of sViewer to tWas + 40\n" & \
+         "         if the scrollLeft of sViewer is tWas and the displayMode of sViewer is \qsingle\q then\n" & \
+         "            turnPage 1\n" & \
+         "         end if\n" & \
+         "         break\n" & \
+         "   end switch\n" & \
+         "end arrowKey\n" & \
+         "\n" & \
+         "-- Page Up, Page Down, Home and End\n" & \
+         "on rawKeyDown pKey\n" & \
+         "   if pKey is not among the items of \q65365,65366,65360,65367\q then pass rawKeyDown\n" & \
+         "   if not hasKeys(the long id of the target) then pass rawKeyDown\n" & \
+         "   switch pKey\n" & \
+         "      case 65365\n" & \
+         "         scrollViewer 40 - the height of sViewer\n" & \
+         "         break\n" & \
+         "      case 65366\n" & \
+         "         scrollViewer the height of sViewer - 40\n" & \
+         "         break\n" & \
+         "      case 65360\n" & \
+         "         set the currentPage of sViewer to 1\n" & \
+         "         set the scrollTop of sViewer to 0\n" & \
+         "         break\n" & \
+         "      case 65367\n" & \
+         "         set the currentPage of sViewer to the pageCount of sViewer\n" & \
+         "         set the scrollTop of sViewer to 1000000\n" & \
+         "         break\n" & \
+         "   end switch\n" & \
+         "end rawKeyDown\n" & \
+         "\n" & \
+         "on copyKey\n" & \
+         "   if canCopy(the long id of the target) then\n" & \
+         "      set the clipboardData[\qtext\q] to the selectionText of sViewer\n" & \
+         "   else\n" & \
+         "      pass copyKey\n" & \
+         "   end if\n" & \
+         "end copyKey\n" & \
+         "\n" & \
+         "-- Command-C or Control-C arrives here first.  A Copy menu item that is\n" & \
+         "-- disabled because no field text is selected would otherwise take it.\n" & \
+         "on commandKeyDown pKey\n" & \
+         "   if pKey is \qc\q then\n" & \
+         "      if not canCopy(the long id of the target) then pass commandKeyDown\n" & \
+         "      set the clipboardData[\qtext\q] to the selectionText of sViewer\n" & \
+         "      exit commandKeyDown\n" & \
+         "   end if\n" & \
+         "   -- Command or Control with + (or =) and -: larger, smaller.  With\n" & \
+         "   -- Option or Alt as well, 0: fit width (Command-0 alone is the IDE's\n" & \
+         "   -- Pointer Tool).  Option-0 on a Mac can arrive as the ordinal sign.\n" & \
+         "   if pKey is \q0\q or pKey is numToCodepoint(186) then\n" & \
+         "      if the optionKey is not down then pass commandKeyDown\n" & \
+         "      put \q0\q into pKey\n" & \
+         "   end if\n" & \
+         "   if pKey is not among the items of \q=,+,-,0\q then pass commandKeyDown\n" & \
+         "   if not hasKeys(the long id of the target) then pass commandKeyDown\n" & \
+         "   if the pageCount of sViewer is 0 then pass commandKeyDown\n" & \
+         "   switch pKey\n" & \
+         "      case \q=\q\n" & \
+         "      case \q+\q\n" & \
+         "         set the scale of sViewer to the scale of sViewer * 1.25\n" & \
+         "         break\n" & \
+         "      case \q-\q\n" & \
+         "         set the scale of sViewer to the scale of sViewer / 1.25\n" & \
+         "         break\n" & \
+         "      case \q0\q\n" & \
+         "         set the zoom of sViewer to \qfitWidth\q\n" & \
+         "         break\n" & \
+         "   end switch\n" & \
+         "end commandKeyDown\n" & \
+         "\n" & \
+         "on revIDECopy\n" & \
+         "   if canCopy(empty) then\n" & \
+         "      set the clipboardData[\qtext\q] to the selectionText of sViewer\n" & \
+         "   else\n" & \
+         "      pass revIDECopy\n" & \
+         "   end if\n" & \
+         "end revIDECopy\n"
+end handler
+
+private handler installScript() returns String
+   return \
+         "local tDefault\n" & \
+         "put the defaultStack into tDefault\n" & \
+         "lock messages\n" & \
+         "if there is no stack \qrevHXTPDFViewerKeys\q then\n" & \
+         "   create script only stack \qrevHXTPDFViewerKeys\q\n" & \
+         "end if\n" & \
+         "if the script of stack \qrevHXTPDFViewerKeys\q is not param(1) then\n" & \
+         "   set the script of stack \qrevHXTPDFViewerKeys\q to param(1)\n" & \
+         "end if\n" & \
+         "-- inserting a script twice is an error\n" & \
+         "if the long id of stack \qrevHXTPDFViewerKeys\q is not among the lines of the backScripts then\n" & \
+         "   insert the script of stack \qrevHXTPDFViewerKeys\q into back\n" & \
+         "end if\n" & \
+         "if the environment is \qdevelopment\q and the long id of stack \qrevHXTPDFViewerKeys\q is not among the lines of the frontScripts then\n" & \
+         "   insert the script of stack \qrevHXTPDFViewerKeys\q into front\n" & \
+         "end if\n" & \
+         "unlock messages\n" & \
+         "set the defaultStack to tDefault\n" & \
+         "-- a field that still has the keyboard would keep the Copy key\n" & \
+         "if the tool is \qbrowse tool\q and word 1 of the focusedObject is \qfield\q then focus on nothing\n" & \
+         "dispatch \qhxtPDFViewerActivate\q to stack \qrevHXTPDFViewerKeys\q with the long id of me\n"
+end handler
+
+-- Makes this viewer the one the Copy key acts on.
+private handler becomeCopyTarget()
+   execute script installScript() in my script object with [keysScript()]
+end handler
+
+private handler showContextMenu()
+   variable tMenu as String
+   if hasSelection() then
+      put "Copy" into tMenu
+   else
+      put "(Copy" into tMenu
+   end if
+   if mSearchText is not "" then
+      put "\n-\nNext Match\nPrevious Match" after tMenu
+   end if
+   put "\n-\nFit Width\nFit Page\nActual Size\n-\nContinuous\nSingle Page" after tMenu
+   if mFileMenu and mDocument is not nothing then
+      put "\n-\nSave a Copy...\nOpen in PDF App" after tMenu
+   end if
+   popup menu tMenu at the mouse position
+   variable tChoice as optional any
+   put the result into tChoice
+   if not (tChoice is a string) then
+      return
+   end if
+   if tChoice is "Copy" then
+      copySelection()
+   else if tChoice is "Fit Width" then
+      setZoom("fitWidth")
+   else if tChoice is "Fit Page" then
+      setZoom("fitPage")
+   else if tChoice is "Actual Size" then
+      setScale(1)
+   else if tChoice is "Continuous" then
+      setDisplayMode("continuous")
+   else if tChoice is "Single Page" then
+      setDisplayMode("single")
+   else if tChoice is "Next Match" then
+      setCurrentMatch(mCurrentMatch + 1)
+   else if tChoice is "Previous Match" then
+      setCurrentMatch(mCurrentMatch - 1)
+   else if tChoice is "Save a Copy..." then
+      -- the file itself is copied, so the copy is the original PDF
+      execute script \
+            "local tName\n" & \
+            "set the itemDelimiter to slash\n" & \
+            "put the last item of param(1) into tName\n" & \
+            "ask file \qSave a copy as:\q with tName\n" & \
+            "if it is not empty and it is not param(1) then\n" & \
+            "   put URL (\qbinfile:\q & param(1)) into URL (\qbinfile:\q & it)\n" & \
+            "end if\n" \
+            with [resolvedSource()]
+   else if tChoice is "Open in PDF App" then
+      execute script "launch document param(1)" with [resolvedSource()]
+   end if
+end handler
+
+private handler copySelection()
+   variable tText as String
+   put getSelectedText() into tText
+   if tText is not "" then
+      execute script "set the clipboardData[\qtext\q] to param(1)" with [tText]
+   end if
+end handler
+
+end widget
