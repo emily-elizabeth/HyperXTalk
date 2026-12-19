@@ -1,4 +1,4 @@
-script "revProjectBrowserBehavior" with behavior "revPaletteBehavior"
+﻿script "revProjectBrowserBehavior" with behavior "revPaletteBehavior"
 local sDisplayArray, sLongIDToRow, sObjectToParent
 
 on arrowKey pDirection
