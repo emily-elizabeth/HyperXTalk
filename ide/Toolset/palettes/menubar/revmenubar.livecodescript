@@ -29,6 +29,7 @@ on preOpenStack
 end preOpenStack
 
 on closeStackRequest
+	compact stack "revPreferences"
    revIDEQuit
 end closeStackRequest
 
