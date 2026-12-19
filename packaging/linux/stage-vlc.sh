@@ -66,7 +66,7 @@ done
 
 MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || gcc -print-multiarch 2>/dev/null || echo "$(uname -m)-linux-gnu")"
 VLC_LIBDIR=""
-for d in "/usr/lib/$MULTIARCH" /usr/lib /usr/local/lib; do
+for d in "/usr/lib/$MULTIARCH" /usr/lib64 /usr/lib /usr/local/lib; do
     if [ -e "$d/libvlc.so.5" ] && [ -d "$d/vlc/plugins" ]; then VLC_LIBDIR="$d"; break; fi
 done
 [ -n "$VLC_LIBDIR" ] || die "libvlc.so.5 and VLC's plugins not found (apt install libvlc-dev vlc-plugin-base vlc-plugin-video-output)"

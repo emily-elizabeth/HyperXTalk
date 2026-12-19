@@ -3598,8 +3598,7 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
       -- packaging/linux/stage-vlc.sh (run by build-deb.sh) or build-appimage.sh:
       --   lib/         libvlc, libvlccore and what they need: always copied
       --   plugin-lib/  what the plugins need (FFmpeg, codecs...): copied with
-      --                the plugins (stage-vlc.sh only; build-appimage.sh puts
-      --                everything in lib/)
+      --                the plugins
       --   plugins/     VLC's plugins: copied when the stack has a player
       -- Fall back to the system's VLC in dev builds.
 
@@ -3674,7 +3673,7 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
 
       -- RPATH ($ORIGIN/lib) is set on the deployed output binary by
       -- revSaveAsLinuxStandalone after the deploy step, using the patchelf
-      -- binary bundled in the AppImage at usr/bin/patchelf.
+      -- binary bundled with the IDE (in the .deb and the AppImage).
 
       revStandaloneProgress "VLC runtime bundled."
    end if

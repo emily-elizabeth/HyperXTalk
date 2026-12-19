@@ -151,7 +151,7 @@ put "arm,i386" into tProcessors
 else if the platform is "iphone" then
 put "arm,arm64,i386,x86_64" into tProcessors
 else if the platform is "Linux" then
-   put "x86,x86_64" into tProcessors
+   put "x86,x86_64,arm64" into tProcessors
 else if the platform is "MacOS" then
    put "x86,x86_64,arm64" into tProcessors
 else
