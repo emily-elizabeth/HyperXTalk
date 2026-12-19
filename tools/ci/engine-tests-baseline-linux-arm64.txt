@@ -4,5 +4,5 @@
 # One "<suite>: <test>" per line; "? " before it: fails only sometimes;
 # text after " #" is a comment.
 #
-# Empty until the first run of the test-linux-arm64 job: its job summary
-# lists the new failures to copy here.
+# Empty: arm64 has no failures of its own. When the test-linux-arm64 job
+# reports a new one that is expected, copy it here from its job summary.
