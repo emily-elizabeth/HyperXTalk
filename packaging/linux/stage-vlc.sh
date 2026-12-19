@@ -10,6 +10,9 @@
 #             DEST/plugin-lib/  the other libraries the plugins need (FFmpeg,
 #                               codecs...: most of the size)
 #             DEST/plugins/     VLC's plugins
+#           and in DEST/lib/licenses and DEST/plugin-lib/licenses, the
+#           licence texts of those libraries and plugins (copy-licenses.sh),
+#           which so travel with them into each standalone's lib/licenses
 #           leaving out what the user's system provides (see below).
 #
 # The engine links libvlc.so.5, so every Linux standalone needs it just to
@@ -238,6 +241,13 @@ while IFS= read -r -d '' f; do
 done < <(find "$DEST/lib" "$DEST/plugin-lib" -type f -print0)
 [ -z "$unaccounted" ] || die "bundled libraries need libraries that are neither bundled nor left to the system:$unaccounted"
 
-echo "  lib: $(find "$DEST/lib" -type f | wc -l) libraries, $(du -sh "$DEST/lib" | cut -f1)"
-echo "  plugin-lib: $(find "$DEST/plugin-lib" -type f | wc -l) libraries, $(du -sh "$DEST/plugin-lib" | cut -f1)"
+# The licence texts of what was bundled, from this system's packages. Last,
+# so that the loops above see only libraries in lib/ and plugin-lib/.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+find "$DEST/lib" -maxdepth 1 -type f | "$SCRIPT_DIR/copy-licenses.sh" "$DEST/lib/licenses"
+{ find "$DEST/plugin-lib" -maxdepth 1 -type f; find "$DEST/plugins" -name '*.so'; } |
+    "$SCRIPT_DIR/copy-licenses.sh" "$DEST/plugin-lib/licenses"
+
+echo "  lib: $(find "$DEST/lib" -maxdepth 1 -type f | wc -l) libraries, $(du -sh "$DEST/lib" | cut -f1)"
+echo "  plugin-lib: $(find "$DEST/plugin-lib" -maxdepth 1 -type f | wc -l) libraries, $(du -sh "$DEST/plugin-lib" | cut -f1)"
 echo "  plugins: $(find "$DEST/plugins" -name '*.so' | wc -l) ($dropped skipped), $(du -sh "$DEST/plugins" | cut -f1)"

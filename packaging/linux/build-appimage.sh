@@ -872,6 +872,17 @@ for rt in "Mac OS X/arm64" "Windows/x86-64" "Linux/x86-64" "Linux/arm64"; do
     fi
 done
 
+# --- Licence texts for the bundled libraries ---
+# The AppImage's own VLC, FFmpeg, WebKit and what they link are unmodified
+# copies from this system's packages: put each package's copyright file in
+# usr/share/licenses/hyperxtalk. (The VLC for standalones has its own, from
+# stage-vlc.sh.)
+{
+    find "$LIB_DEST" -maxdepth 1 \( -type f -o -type l \) -name '*.so*'
+    if [ -d "$APPBIN/vlc-plugins" ]; then find "$APPBIN/vlc-plugins" -name '*.so'; fi
+    if [ -d "$APPBIN/Externals" ]; then find "$APPBIN/Externals" \( -type f -o -type l \) -name '*.so*'; fi
+} | "$SCRIPT_DIR/copy-licenses.sh" "$APPDIR/usr/share/licenses/hyperxtalk"
+
 # --- Obtain appimagetool ---
 # A pinned release, checked against its SHA-256 (from the release's assets on
 # GitHub), rather than the moving "continuous" build. To update, change the

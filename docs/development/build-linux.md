@@ -71,7 +71,9 @@ built on, so build it on the distribution you're packaging for (CI uses Ubuntu
    standalones the IDE builds, so they start and play video on systems without
    VLC. `packaging/linux/stage-vlc.sh` copies it from this system into
    `Runtime/Linux/<arch>/vlc`, and stops with an error if `patchelf` or the
-   plugins are missing.
+   plugins are missing. `packaging/linux/copy-licenses.sh` puts the licence
+   texts of those libraries (each package's `copyright` file) beside them, and
+   they are copied into every standalone's `lib/licenses`.
 
 2. For speech recognition, fetch libvosk and its model (once; they stay in
    `prebuilt/`, which git ignores):

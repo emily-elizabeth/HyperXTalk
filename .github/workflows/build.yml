@@ -122,6 +122,7 @@ jobs:
             libxinerama-dev libxrandr-dev libxcb1-dev libxv-dev libdbus-1-dev libcups2-dev \
             libgif-dev libpcre3-dev zlib1g-dev \
             libvlc-dev vlc-plugin-base vlc-plugin-video-output \
+            libwebkit2gtk-4.1-0 \
             flex bison gawk \
             libmysqlclient-dev libpq-dev \
             default-jdk \
@@ -189,8 +190,8 @@ jobs:
           retention-days: 30
 
       # The AppImage too, for distributions the .deb doesn't install on. It
-      # carries its own VLC and FFmpeg. (WebKit isn't installed on this runner,
-      # so it isn't bundled: the browser widget uses the system's.)
+      # carries its own VLC, FFmpeg and WebKit (libwebkit2gtk-4.1-0, installed
+      # above so that build-appimage.sh finds it).
       # appimagetool (a pinned release) is itself an AppImage:
       # APPIMAGE_EXTRACT_AND_RUN lets it run without FUSE.
       - name: Build AppImage

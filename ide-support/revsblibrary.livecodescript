@@ -3600,6 +3600,9 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
       --   plugin-lib/  what the plugins need (FFmpeg, codecs...): copied with
       --                the plugins
       --   plugins/     VLC's plugins: copied when the stack has a player
+      -- lib/ and plugin-lib/ each hold a licenses folder with the licence
+      -- texts of those libraries, which is copied with them, so every
+      -- standalone has them in lib/licenses.
       -- Fall back to the system's VLC in dev builds.
 
       -- pPlatform is the target, e.g. "Linux x64" or "Linux arm64".
