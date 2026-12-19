@@ -126,28 +126,32 @@ private function __ABIArch pABI
 end __ABIArch
 
 command deployAutoconfigure
-   local tSDK
-   put the cMobileSupport["android.sdk"] of stack "revPreferences" into tSDK
-   if tSDK is not empty and not deployIsValidSDK(tSDK) then
-      put empty into tSDK
-   end if
-   set the cMobileSupport["android.sdk"] of stack "revPreferences" to tSDK
-   put tSDK into sAndroidRoot
+	local tSDK
+   --put the cMobileSupport["android.sdk"] of stack "revPreferences" into tSDK
+	put revIDEGetPreferenceOfSet("cMobileSupport", "android.sdk") into tSDK
+	if tSDK is not empty and not deployIsValidSDK(tSDK) then
+		put empty into tSDK
+	end if
+   --set the cMobileSupport["android.sdk"] of stack "revPreferences" to tSDK
+	revIDESetPreferenceOfSet "cMobileSupport", "android.sdk", tSDK
+	put tSDK into sAndroidRoot
    
-   if sAndroidRoot is not empty then
-      local tJDK
-      put the cMobileSupport["android.jdk"] of stack "revPreferences" into tJDK
-      if tJDK is empty or not deployIsValidJDK(tJDK) then
-         deployAutoconfigureJDK
-         put the result into tJDK
-      end if
-      if tJDK is not empty then
-         set the cMobileSupport["android.jdk"] of stack "revPreferences" to tJDK
-         put tJDK into sJavaRoot
-      end if
-   else
-      put empty into sJavaRoot
-   end if
+	if sAndroidRoot is not empty then
+		local tJDK
+      --put the cMobileSupport["android.jdk"] of stack "revPreferences" into tJDK
+		put revIDEGetPreferenceOfSet("cMobileSupport", "android.jdk") into tJDK
+		if tJDK is empty or not deployIsValidJDK(tJDK) then
+			deployAutoconfigureJDK
+			put the result into tJDK
+		end if
+		if tJDK is not empty then
+         --set the cMobileSupport["android.jdk"] of stack "revPreferences" to tJDK
+			revIDESetPreferenceOfSet "cMobileSupport", "android.jdk", tJDK
+			put tJDK into sJavaRoot
+		end if
+	else
+		put empty into sJavaRoot
+	end if
 end deployAutoconfigure
 
 command deployAutoconfigureJDK

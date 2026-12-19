@@ -50,12 +50,12 @@ on preOpenCard
    put false into tShowTip
    
    /*
-   put the cIDE_SAGeneralTipShow of stack "revPreferences" into tShowTip
-   put the cIDE_SAGeneralTipLastShown of stack "revPreferences" into tTipLastShown
+	put revIDEGetPreference ("cIDE_SAGeneralTipShow") into tShowTip
+	put revIDEGetPreference ("cIDE_SAGeneralTipLastShown") into tTipLastShown
    
    if revLicenseType() is "commercial" or revLicenseType() is "professional" then
       put false into tShowTip
-      set the cIDE_SAGeneralTipShow of stack "revPreferences" to false
+		revIDESetPreference "cIDE_SAGeneralTipShow", false
    end if
    
    if tShowTip is false then
@@ -87,6 +87,6 @@ on tipDisplayUpdate
 end tipDisplayUpdate
 
 on tipPreferenceSet pValue
-   set the cIDE_SAGeneralTipShow of stack "revPreferences" to pValue
-   set the cIDE_SAGeneralTipLastShown of stack "revPreferences" to the seconds
+   revIDESetPreference "cIDE_SAGeneralTipShow", pValue
+   revIDESetPreference "cIDE_SAGeneralTipLastShown", the seconds
 end tipPreferenceSet

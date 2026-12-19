@@ -370,13 +370,21 @@ SHLIB_DIR="$WORK_DIR/shlibdeps"
 mkdir -p "$SHLIB_DIR/debian"
 printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$PKG_NAME" "$PKG_NAME" > "$SHLIB_DIR/debian/control"
 
+# The ELF e_machine field (2 bytes at offset 18) identifies the architecture.
+elf_machine() { od -An -tx1 -j18 -N2 "$1" | tr -d ' \n'; }
+HOST_MACHINE="$(elf_machine "$APPBIN/HyperXTalk")"
+
 mapfile -d '' ELF_FILES < <(find "$APPBIN" -type f \( -perm -u+x -o -name '*.so' -o -name '*.so.*' \) -print0 |
     while IFS= read -r -d '' f; do
         # Other platforms' runtimes are payload for cross-building, not
         # something this package runs -- keep them out of dependency scanning.
-        # The standalones' private VLC isn't something this package runs either.
-        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/vlc/"*) continue ;; "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
-        if head -c 4 "$f" | grep -q $'\x7fELF'; then printf '%s\0' "$f"; fi
+        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
+        head -c 4 "$f" | grep -q $'\x7fELF' || continue
+        # Extensions may carry a library per architecture (code/x86_64-linux,
+        # code/arm64-linux).  Only this architecture's copy is ever loaded,
+        # and dpkg-shlibdeps fails on one it can't resolve.
+        [ "$(elf_machine "$f")" = "$HOST_MACHINE" ] || continue
+        printf '%s\0' "$f"
     done)
 
 PRIVATE_LIB_DIRS=()

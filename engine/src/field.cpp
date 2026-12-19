@@ -147,6 +147,7 @@ MCPropertyInfo MCField::kProperties[] =
     DEFINE_RO_OBJ_CUSTOM_PROPERTY(P_PAGE_RANGES, InterfaceFieldRanges, MCField, PageRanges)
     
     DEFINE_RW_OBJ_ENUM_PROPERTY(P_KEYBOARD_TYPE, InterfaceKeyboardType, MCField, KeyboardType)
+    DEFINE_RW_OBJ_ENUM_PROPERTY(P_VERTICAL_TEXT_ALIGN, InterfaceFieldVerticalAlign, MCField, VerticalTextAlign)
     DEFINE_RW_OBJ_ENUM_PROPERTY(P_RETURN_KEY_TYPE, InterfaceReturnKeyType, MCField, ReturnKeyType)
 
     DEFINE_RW_OBJ_NON_EFFECTIVE_OPTIONAL_ENUM_PROPERTY(P_TEXT_ALIGN, InterfaceTextAlign, MCField, TextAlign)
@@ -300,6 +301,7 @@ MCField::MCField()
 
     keyboard_type = kMCInterfaceKeyboardTypeNone;
     return_key_type = kMCInterfaceReturnKeyTypeNone;
+    vertical_align = kMCInterfaceFieldVerticalAlignTop;
 }
 
 MCField::MCField(const MCField &fref) : MCControl(fref)
@@ -318,6 +320,7 @@ MCField::MCField(const MCField &fref) : MCControl(fref)
     text_direction= fref.text_direction;
     keyboard_type = fref.keyboard_type;
     return_key_type = fref.return_key_type;
+    vertical_align = fref.vertical_align;
     
 	if (fref.vscrollbar != NULL)
 	{
@@ -1199,7 +1202,7 @@ Boolean MCField::mdown(uint2 which)
 				}
 				if ((paragraphs != paragraphs->next() || !paragraphs->IsEmpty())
 				        && !(flags & F_LIST_BEHAVIOR
-				             && (my - rect.y > (int4)(textheight + topmargin - texty))))
+				             && (isoutsidetext(my))))
 				{
 					// MW-2012-01-25: [[ FieldMetrics ]] Co-ordinates are now card-based.
 					startselection(mx, my, False);
@@ -1308,7 +1311,7 @@ Boolean MCField::mup(uint2 which, bool p_release)
 					if (!p_release && MCU_point_in_rect(rect, mx, my))
                     {
                         if (flags & F_LIST_BEHAVIOR
-                                && (my - rect.y > (int4)(textheight + topmargin - texty)
+                                && (isoutsidetext(my)
                                     || (paragraphs == paragraphs->next()
                                         && paragraphs->IsEmpty())))
                             message_with_valueref_args(MCM_mouse_release, MCSTR("1"));
@@ -2772,6 +2775,7 @@ MCRectangle MCField::_cancelButtonIconRect() const
 #define FIELD_EXTRA_CANCELBUTTON    (1 << 7)
 #define FIELD_EXTRA_SCROLLBAR_FORE_COLOR (1 << 8)
 #define FIELD_EXTRA_SCROLLBAR_BACK_COLOR (1 << 9)
+#define FIELD_EXTRA_VERTICALALIGN    (1 << 10)
 
 IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint32_t p_version)
 {
@@ -2843,6 +2847,12 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
         t_size += 3 * sizeof(uint16_t);
     }
 
+    if (vertical_align != kMCInterfaceFieldVerticalAlignTop)
+    {
+        t_flags |= FIELD_EXTRA_VERTICALALIGN;
+        t_size += sizeof(uint8_t);
+    }
+
 	IO_stat t_stat;
 	t_stat = p_stream . WriteTag(t_flags, t_size);
 
@@ -2892,6 +2902,9 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
 
     if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_SCROLLBAR_BACK_COLOR))
         t_stat = p_stream . WriteColor(m_scrollbar_back_color);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_VERTICALALIGN))
+        t_stat = p_stream . WriteU8((uint8_t)vertical_align);
 
     if (t_stat == IO_NORMAL)
 		t_stat = MCObject::extendedsave(p_stream, p_part, p_version);
@@ -3021,6 +3034,14 @@ IO_stat MCField::extendedload(MCObjectInputStream& p_stream, uint32_t p_version,
                 m_scrollbar_back_set = true;
         }
 
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_VERTICALALIGN) != 0)
+        {
+            uint8_t t_value;
+            t_stat = checkloadstat(p_stream . ReadU8(t_value));
+            if (t_stat == IO_NORMAL && t_value <= kMCInterfaceFieldVerticalAlignBottom)
+                vertical_align = static_cast<MCInterfaceFieldVerticalAlign>(t_value);
+        }
+
         if (t_stat == IO_NORMAL)
             t_stat = checkloadstat(p_stream . Skip(t_length));
         
@@ -3049,6 +3070,7 @@ IO_stat MCField::save(IO_handle stream, uint4 p_part, bool p_force_ext, uint32_t
     t_has_extension = text_direction != kMCTextDirectionAuto ||
                       nalignments != 0 ||
                       keyboard_type != kMCInterfaceKeyboardTypeNone ||
+                      vertical_align != kMCInterfaceFieldVerticalAlignTop ||
                       return_key_type != kMCInterfaceReturnKeyTypeNone ||
                       m_password_field ||
                       !MCStringIsEmpty(m_hint_text) ||
