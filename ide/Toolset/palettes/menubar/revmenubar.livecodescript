@@ -2174,6 +2174,8 @@ private function revMenubarViewMenu pContext
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
    put toggleMenuItem("Grid", the grid) & cr after tView
    put "!i:grid " before line -1 of tView  -- added RK 7.4.26
+   put toggleMenuItem("Guides", revIDEGetPreference("cGuides") is not false) & cr after tView
+   put "!i:align.horizontal.left " before line -1 of tView
    put toggleMenuItem("Backdrop", the backdrop is not "none") & cr after tView
    put "!i:photo " before line -1 of tView  -- added RK 7.4.26
    --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & cr after tView
@@ -3379,6 +3381,7 @@ on revMenubarViewMenuPick pWhich
       case "Rulers"
       case "Backdrop"
       case "Grid"
+      case "Guides"
          revIDEToggle pWhich
          break
       case "Go First"

@@ -12479,6 +12479,10 @@ on revIDEToggle pProperty
          end if
          # No need to send toggle message as idePreferenceChanged will be sent
          exit revIDEToggle
+      case "Guides"
+         # The alignment guides of the hxtGuides extension: on unless turned off
+         revIDESetPreference "cGuides", (revIDEGetPreference("cGuides") is false)
+         exit revIDEToggle
    end switch
    # Invisible objects
    # Ruler
