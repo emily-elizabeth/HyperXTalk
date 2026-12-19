@@ -378,7 +378,8 @@ mapfile -d '' ELF_FILES < <(find "$APPBIN" -type f \( -perm -u+x -o -name '*.so'
     while IFS= read -r -d '' f; do
         # Other platforms' runtimes are payload for cross-building, not
         # something this package runs -- keep them out of dependency scanning.
-        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
+        # The standalones' private VLC isn't something this package runs either.
+        case "$f" in "$APPBIN/Runtime/"*) case "$f" in "$RUNTIME_LNX/vlc/"*) continue ;; "$RUNTIME_LNX/"*) ;; *) continue ;; esac ;; esac
         head -c 4 "$f" | grep -q $'\x7fELF' || continue
         # Extensions may carry a library per architecture (code/x86_64-linux,
         # code/arm64-linux).  Only this architecture's copy is ever loaded,
