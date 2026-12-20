@@ -63,8 +63,9 @@ Platform notes:
 - Linux: Uses the Vosk offline speech recognition library with PulseAudio
   for audio capture. Requires libvosk and a Vosk language model; the
   VOSK_MODEL_PATH environment variable may be set to specify the model
-  directory. When running from the HyperXTalk AppImage, a bundled model
-  is used automatically if VOSK_MODEL_PATH is not set.
+  directory. The HyperXTalk .deb packages (and the AppImage) bundle
+  libvosk and a small English model, which is used automatically if
+  VOSK_MODEL_PATH is not set.
 
 References: stopListening (command), registerVoiceCommand (command),
 setWakeWord (command), isListening (function), voiceCommand (message)

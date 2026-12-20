@@ -518,7 +518,7 @@ package-mac-bin:
 	@# (ide/Runtime is shared between build machines with Syncthing; skip
 	@# its housekeeping files so they don't end up inside the signed bundle.)
 	@[ -d "ide/Runtime" ] && rsync -a \
-	    --exclude '.stfolder' --exclude '.stignore' --exclude '.DS_Store' \
+	    --exclude '.stfolder' --exclude '.stignore' --exclude '.stversions' --exclude '.DS_Store' \
 	    --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '*.sync-conflict-*' \
 	    "ide/Runtime/" "$(MACBIN_TOOLS)/Runtime/" || true
 	@# ----------------------------------------------------------------
