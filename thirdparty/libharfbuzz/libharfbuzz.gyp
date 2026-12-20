@@ -1,3 +1,7 @@
+# Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+# (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+# Seth Morrow (2026); its Git history and CHANGELOG.md say what changed.
+
 {
 	'includes':
 	[
@@ -23,55 +27,61 @@
 				'../libfreetype/libfreetype.gyp:libfreetype',
 			],
 			
+			# What the library is built with decides what text measures: see
+			# ORIGIN before changing a line. tools/ci/tests/
+			# test_thirdparty_libraries.py builds the library with these
+			# and holds what it shapes to HarfBuzz 0.9.28's answers.
 			'defines':
 			[
 				'HB_NO_MT',
-				'HAVE_OT',
-				'HAVE_UCDN',
-				'HAVE_FREETYPE',
+				'HAVE_ICU',
+
+				# As 0.9.28 shaped: FreeType's kerning for a font with a kern
+				# table and no GPOS kerning (not HarfBuzz's reading of the
+				# table), no AAT tables, no variations, and no list of fonts
+				# whose GDEF is set aside
+				'HB_NO_OT_KERN',
+				'HB_NO_AAT',
+				'HB_NO_VAR',
+				'HB_NO_OT_LAYOUT_BLOCKLIST',
+
+				# Left out because the engine calls none of it: the web
+				# engine is downloaded
+				'HB_NO_FALLBACK_SHAPE',
+				'HB_NO_COLOR',
+				'HB_NO_DRAW',
+				'HB_NO_PAINT',
+				'HB_NO_BITMAP',
+				'HB_NO_MATH',
+				'HB_NO_META',
+				'HB_NO_METRICS',
+				'HB_NO_NAME',
+				'HB_NO_STYLE',
+				'HB_NO_BUFFER_SERIALIZE',
+				'HB_NO_BUFFER_VERIFY',
+				'HB_NO_BUFFER_MESSAGE',
+				'HB_NO_LAYOUT_COLLECT_GLYPHS',
+				'HB_NO_LAYOUT_FEATURE_PARAMS',
+				'HB_NO_FACE_COLLECT_UNICODES',
+				'HB_NO_GETENV',
+				'HB_NO_SETLOCALE',
+				'HB_NO_MMAP',
+				'HB_NO_OPEN',
+				'HB_NO_ATEXIT',
+				'HB_DISABLE_DEPRECATED',
 			],
 			
 			'include_dirs':
 			[
 				'src',
-				'src/hb-ucdn',
 			],
 			
+			# harfbuzz.cc is upstream's one-file build of the library: it
+			# includes every other source file
 			'sources':
 			[
-				'src/hb-blob.cc',
-				'src/hb-buffer.cc',
-				'src/hb-buffer-serialize.cc',
-				'src/hb-common.cc',
-				'src/hb-fallback-shape.cc',
-				'src/hb-face.cc',
-				'src/hb-font.cc',
-				'src/hb-ft.cc',
+				'src/harfbuzz.cc',
 				'src/hb-icu.cc',
-				'src/hb-ot-layout.cc',
-				'src/hb-ot-map.cc',
-				'src/hb-ot-shape.cc',
-				'src/hb-ot-shape-complex-arabic.cc',
-				'src/hb-ot-shape-complex-default.cc',
-				'src/hb-ot-shape-complex-hangul.cc',
-				'src/hb-ot-shape-complex-hebrew.cc',
-				'src/hb-ot-shape-complex-indic.cc',
-				'src/hb-ot-shape-complex-indic-table.cc',
-				'src/hb-ot-shape-complex-myanmar.cc',
-				'src/hb-ot-shape-complex-sea.cc',
-				'src/hb-ot-shape-complex-thai.cc',
-				'src/hb-ot-shape-complex-tibetan.cc',
-				'src/hb-ot-shape-fallback.cc',
-				'src/hb-ot-shape-normalize.cc',
-				'src/hb-ot-tag.cc',
-				'src/hb-set.cc',
-				'src/hb-shape.cc',
-				'src/hb-shape-plan.cc',
-				'src/hb-shaper.cc',
-				'src/hb-ucdn.cc',
-				'src/hb-unicode.cc',
-				'src/hb-warning.cc',
-				'src/hb-ucdn/ucdn.c',
 			],
 			
 			'direct_dependent_settings':
@@ -90,6 +100,22 @@
 					'toolset_os not in ("emscripten", "android")',
 					{
 						'type': 'none',
+					},
+				],
+				[
+					# hb-icu.cc includes ICU's headers, and ICU 75 and
+					# later need C++17 for them (as libfoundation does);
+					# HarfBuzz itself needs C++11.
+					# A web or Android build merges in its build settings,
+					# -std among them, at this late stage
+					# (config/emscripten.gypi, config/android.gypi), so the
+					# flag goes here, after them: a later -std wins.
+					'toolset_os in ("emscripten", "android")',
+					{
+						'cflags_cc':
+						[
+							'-std=c++17',
+						],
 					},
 				],
 			],

@@ -1,0 +1,110 @@
+Files in this folder are based on HarfBuzz 15.2.0
+
+The source is HarfBuzz's git tag 15.2.0 (commit
+ed51d202cfd0c29372d3ee056eb0dc715688a410 of
+<https://github.com/harfbuzz/harfbuzz>). src/ holds the files of its src/
+that the build reads and no others: harfbuzz.cc, which is upstream's
+one-file build of the library and includes every other source file,
+hb-icu.cc, and the files those two include when built with the defines of
+libharfbuzz.gyp. COPYING is the release's.
+
+It replaced HarfBuzz 0.9.28 (LiveCode Community's copy, from 2014) in
+0.2.8-experimental.5. The web and Android engines measure and draw all
+their text with this library, and stacks are laid out around what
+0.9.28 measured, so the update was made to give the same glyphs in the
+same places. Three things do that:
+
+1. The defines of libharfbuzz.gyp: HB_NO_OT_KERN (a font with a kern table
+   and no GPOS kerning is kerned by FreeType, as it was), HB_NO_AAT and
+   HB_NO_VAR (0.9.28 read no AAT tables and no variations) and
+   HB_NO_OT_LAYOUT_BLOCKLIST (0.9.28 set no font's GDEF aside).
+
+2. OXT-Beyond's changes to the sources, each marked "OXT-Beyond" where it
+   is made, and all of them in oxt-beyond.patch (made with diff -u against
+   the tag's files):
+
+   - src/hb-font.hh: a value of the font is scaled to the font's size by
+     dropping the fraction, where upstream rounds to the nearest. The
+     engine shapes at 64 units to the em, where the two differ by a unit
+     in about half of all kerned pairs.
+   - src/hb-ot-shape.cc, src/hb-ot-shaper.hh and the default, Hebrew and
+     Thai shapers: a nonspacing mark has no advance by its Unicode
+     category; upstream asks the font's GDEF, and a font whose GDEF does
+     not list a mark would give it a width.
+   - src/hb-ot-shape.cc: 'abvm', 'blwm' and 'dist' are not applied by the
+     default, Arabic, Hangul, Hebrew and Thai shapers, and 'rand' by
+     none; a fraction slash gets the 'frac' feature with no digit beside
+     it, and the digits before it are the numerator in right-to-left text
+     too; a character with a mirror becomes its mirror in right-to-left
+     text whether or not the font has it; text set against its script's
+     direction is turned cluster by cluster, numbers with it; the
+     invisible characters lose their width after the marks are placed,
+     and keep their offset; a Khmer font with no 'pref' feature gets the
+     default shaper.
+   - src/hb-ot-shaper.hh: a font where the 'latn' script was picked for
+     Indic text still gets the Indic shaper.
+   - src/hb-ot-shape-normalize.cc: no more than ten marks on a letter are
+     sorted.
+   - src/hb-ot-shape-fallback.cc: a mark the font does not place is
+     centred on the base glyph's ink (upstream: on its advance); a mark
+     over two letters sits on the leading edge of its base; the marks of
+     each cluster are placed, and an invisible character ends them.
+   - src/OT/Layout/GPOS/MarkArray.hh and GPOS.hh: a mark takes all of
+     where its base is once every lookup has run, so a base that a later
+     lookup moves takes its marks with it.
+   - src/OT/Layout/GPOS/MarkBasePosFormat1.hh: where a font has made two
+     glyphs of a letter, a mark goes on the first of them or on neither
+     (in Noto Sans Myanmar, a consonant under the first letter of a word).
+   - src/hb-ot-shaper-hebrew.cc: a font's GPOS is applied to text in the
+     Hebrew script whether or not the font has that script in it (without
+     it the Latin letters and digits of such text lose their kerning),
+     and Hebrew marks stay in the order their combining classes give.
+   - src/hb-ot-shaper-arabic.cc: the marks between a letter and the next
+     take the letter's joining form with it (Noto Sans Arabic has such
+     forms for sukun and for shadda with a vowel), Arabic marks stay
+     in the order their combining classes give, and the 'stch' feature
+     (the Syriac abbreviation mark stretched over its letters) is not
+     asked for.
+   - src/hb-ot-shaper-arabic-fallback.hh: in a font with the Arabic
+     presentation forms and no GSUB (GNU Unifont), the only ligatures
+     made are LAM with ALEF; upstream's others would make such text
+     narrower.
+   - src/hb-ot-shaper-hangul.cc: the shaper places no mark and kerns no
+     pair itself, and the jamo of a syllable are one cluster at any
+     cluster level.
+   - src/hb-ot-shaper-indic.cc: BENGALI LETTER RRA and RHA are decomposed,
+     and a Malayalam font is asked about a consonant's form below or
+     after as the other scripts' fonts are (GNU FreeSans answers
+     differently when asked upstream's way).
+   - src/hb-ot-shaper-use.cc, and one line of src/hb-ot-shape.cc: Sinhala,
+     which 0.9.28 shaped in its Indic shaper, keeps what that did: a
+     vowel sign of two parts is U+0DD9 and the character itself when the
+     font's 'pstf' feature has a form for it, no mark loses its advance,
+     and a repaya is made only with a ZERO WIDTH JOINER and goes straight
+     after its consonant (GNU FreeSerif is made for all three).
+   - src/hb-ot-shaper-thai.cc: SARA AM joins the cluster before it at any
+     cluster level, the Nikhahit taken out of it keeps the advance its
+     font gives it (DejaVu Sans Mono's Lao has one), and LAO VOWEL SIGN
+     MAI KON is not one of the marks a Nikhahit moves over.
+   - src/hb-unicode.hh: U+180F is not an invisible character, and the
+     Mongolian free variation selectors are variation selectors.
+
+   Each is what 0.9.28 did. Several are things upstream has since put
+   right; they are kept because text already laid out depends on them,
+   and each could be given up, by choice, on its own.
+
+3. libgraphics/src/harfbuzz-compat.h, through which the engine calls the
+   library: 0.9.28's FreeType font functions (a current hb-ft.cc cannot
+   be used at the engine's scale, so src/ has none), and the text given
+   to the library with 0.9.28's clusters and its compatibility
+   decompositions.
+
+tools/ci/tests/test_thirdparty_libraries.py holds what the library shapes
+to 0.9.28's answers, and says where the two still differ (text that
+begins with a combining mark, an icon font with no space glyph, and
+sequences no language writes). When updating: replace the files of src/ with the new
+tag's, apply oxt-beyond.patch, add any file the build then asks for, and
+run that test; a difference it finds is a text that would move.
+
+Original source archives are available from
+<https://github.com/harfbuzz/harfbuzz/releases>

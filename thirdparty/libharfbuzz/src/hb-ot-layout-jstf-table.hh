@@ -27,7 +27,7 @@
 #ifndef HB_OT_LAYOUT_JSTF_TABLE_HH
 #define HB_OT_LAYOUT_JSTF_TABLE_HH
 
-#include "hb-open-type-private.hh"
+#include "hb-open-type.hh"
 #include "hb-ot-layout-gpos-table.hh"
 
 
@@ -45,7 +45,7 @@ typedef IndexArray JstfModList;
  * JstfMax -- Justification Maximum Table
  */
 
-typedef OffsetListOf<PosLookup> JstfMax;
+typedef List16OfOffset16To<PosLookup> JstfMax;
 
 
 /*
@@ -54,59 +54,60 @@ typedef OffsetListOf<PosLookup> JstfMax;
 
 struct JstfPriority
 {
-  inline bool sanitize (hb_sanitize_context_t *c) {
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
     TRACE_SANITIZE (this);
-    return TRACE_RETURN (c->check_struct (this) &&
-			 shrinkageEnableGSUB.sanitize (c, this) &&
-			 shrinkageDisableGSUB.sanitize (c, this) &&
-			 shrinkageEnableGPOS.sanitize (c, this) &&
-			 shrinkageDisableGPOS.sanitize (c, this) &&
-			 shrinkageJstfMax.sanitize (c, this) &&
-			 extensionEnableGSUB.sanitize (c, this) &&
-			 extensionDisableGSUB.sanitize (c, this) &&
-			 extensionEnableGPOS.sanitize (c, this) &&
-			 extensionDisableGPOS.sanitize (c, this) &&
-			 extensionJstfMax.sanitize (c, this));
+    return_trace (c->check_struct (this) &&
+		  shrinkageEnableGSUB.sanitize (c, this) &&
+		  shrinkageDisableGSUB.sanitize (c, this) &&
+		  shrinkageEnableGPOS.sanitize (c, this) &&
+		  shrinkageDisableGPOS.sanitize (c, this) &&
+		  shrinkageJstfMax.sanitize (c, this) &&
+		  extensionEnableGSUB.sanitize (c, this) &&
+		  extensionDisableGSUB.sanitize (c, this) &&
+		  extensionEnableGPOS.sanitize (c, this) &&
+		  extensionDisableGPOS.sanitize (c, this) &&
+		  extensionJstfMax.sanitize (c, this));
   }
 
   protected:
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		shrinkageEnableGSUB;	/* Offset to Shrinkage Enable GSUB
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		shrinkageDisableGSUB;	/* Offset to Shrinkage Disable GSUB
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		shrinkageEnableGPOS;	/* Offset to Shrinkage Enable GPOS
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		shrinkageDisableGPOS;	/* Offset to Shrinkage Disable GPOS
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfMax>
+  Offset16To<JstfMax>
 		shrinkageJstfMax;	/* Offset to Shrinkage JstfMax table--
 					 * from beginning of JstfPriority table
 					 * --may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		extensionEnableGSUB;	/* Offset to Extension Enable GSUB
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		extensionDisableGSUB;	/* Offset to Extension Disable GSUB
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		extensionEnableGPOS;	/* Offset to Extension Enable GPOS
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfModList>
+  Offset16To<JstfModList>
 		extensionDisableGPOS;	/* Offset to Extension Disable GPOS
 					 * JstfModList table--from beginning of
 					 * JstfPriority table--may be NULL */
-  OffsetTo<JstfMax>
+  Offset16To<JstfMax>
 		extensionJstfMax;	/* Offset to Extension JstfMax table--
 					 * from beginning of JstfPriority table
 					 * --may be NULL */
@@ -120,12 +121,13 @@ struct JstfPriority
  * JstfLangSys -- Justification Language System Table
  */
 
-struct JstfLangSys : OffsetListOf<JstfPriority>
+struct JstfLangSys : List16OfOffset16To<JstfPriority>
 {
-  inline bool sanitize (hb_sanitize_context_t *c,
-			const Record<JstfLangSys>::sanitize_closure_t * = NULL) {
+  bool sanitize (hb_sanitize_context_t *c,
+		 const Record_sanitize_closure_t * = nullptr) const
+  {
     TRACE_SANITIZE (this);
-    return TRACE_RETURN (OffsetListOf<JstfPriority>::sanitize (c));
+    return_trace (List16OfOffset16To<JstfPriority>::sanitize (c));
   }
 };
 
@@ -134,90 +136,188 @@ struct JstfLangSys : OffsetListOf<JstfPriority>
  * ExtenderGlyphs -- Extender Glyph Table
  */
 
-typedef SortedArrayOf<GlyphID> ExtenderGlyphs;
+template <typename Types>
+using ExtenderGlyphs = SortedArray16Of<typename Types::HBGlyphID>;
 
 
 /*
  * JstfScript -- The Justification Table
  */
 
+template <typename Types>
 struct JstfScript
 {
-  inline unsigned int get_lang_sys_count (void) const
+  unsigned int get_lang_sys_count () const
   { return langSys.len; }
-  inline const Tag& get_lang_sys_tag (unsigned int i) const
+  const Tag& get_lang_sys_tag (unsigned int i) const
   { return langSys.get_tag (i); }
-  inline unsigned int get_lang_sys_tags (unsigned int start_offset,
-					 unsigned int *lang_sys_count /* IN/OUT */,
-					 hb_tag_t     *lang_sys_tags /* OUT */) const
+  unsigned int get_lang_sys_tags (unsigned int start_offset,
+				  unsigned int *lang_sys_count /* IN/OUT */,
+				  hb_tag_t     *lang_sys_tags /* OUT */) const
   { return langSys.get_tags (start_offset, lang_sys_count, lang_sys_tags); }
-  inline const JstfLangSys& get_lang_sys (unsigned int i) const
+  const JstfLangSys& get_lang_sys (unsigned int i) const
   {
     if (i == Index::NOT_FOUND_INDEX) return get_default_lang_sys ();
     return this+langSys[i].offset;
   }
-  inline bool find_lang_sys_index (hb_tag_t tag, unsigned int *index) const
+  bool find_lang_sys_index (hb_tag_t tag, unsigned int *index) const
   { return langSys.find_index (tag, index); }
 
-  inline bool has_default_lang_sys (void) const { return defaultLangSys != 0; }
-  inline const JstfLangSys& get_default_lang_sys (void) const { return this+defaultLangSys; }
+  bool has_default_lang_sys () const               { return defaultLangSys != 0; }
+  const JstfLangSys& get_default_lang_sys () const { return this+defaultLangSys; }
 
-  inline bool sanitize (hb_sanitize_context_t *c,
-			const Record<JstfScript>::sanitize_closure_t * = NULL) {
+  unsigned get_extender_glyphs (unsigned        start_offset,
+				unsigned       *glyphs_count /* IN/OUT.  May be NULL */,
+				hb_codepoint_t *glyphs       /* OUT.     May be NULL */) const
+  {
+    const ExtenderGlyphs<Types> &extenders = this+extenderGlyphs;
+    if (glyphs_count && glyphs)
+    {
+      + extenders.as_array ().sub_array (start_offset, glyphs_count)
+      | hb_sink (hb_array (glyphs, *glyphs_count))
+      ;
+    }
+    return extenders.len;
+  }
+
+  bool sanitize (hb_sanitize_context_t *c,
+		 const Record_sanitize_closure_t * = nullptr) const
+  {
     TRACE_SANITIZE (this);
-    return TRACE_RETURN (extenderGlyphs.sanitize (c, this) &&
-			 defaultLangSys.sanitize (c, this) &&
-			 langSys.sanitize (c, this));
+    return_trace (extenderGlyphs.sanitize (c, this) &&
+		  defaultLangSys.sanitize (c, this) &&
+		  langSys.sanitize (c, this));
   }
 
   protected:
-  OffsetTo<ExtenderGlyphs>
+  typename Types::template LOffsetTo<ExtenderGlyphs<Types>>
 		extenderGlyphs;	/* Offset to ExtenderGlyph table--from beginning
 				 * of JstfScript table-may be NULL */
-  OffsetTo<JstfLangSys>
+  typename Types::template LOffsetTo<JstfLangSys>
 		defaultLangSys;	/* Offset to DefaultJstfLangSys table--from
 				 * beginning of JstfScript table--may be Null */
   RecordArrayOf<JstfLangSys>
 		langSys;	/* Array of JstfLangSysRecords--listed
 				 * alphabetically by LangSysTag */
   public:
-  DEFINE_SIZE_ARRAY (6, langSys);
+  DEFINE_SIZE_ARRAY (2 * Types::LOffset::static_size + 2, langSys);
+};
+
+template <typename Types>
+struct JstfScriptRecord
+{
+  int cmp (hb_tag_t a) const { return tag.cmp (a); }
+
+  bool sanitize (hb_sanitize_context_t *c, const void *base) const
+  {
+    TRACE_SANITIZE (this);
+    const Record_sanitize_closure_t closure = {tag, base};
+    return_trace (c->check_struct (this) &&
+		  offset.sanitize (c, base, &closure));
+  }
+
+  Tag		tag;		/* 4-byte JstfScript identification tag */
+  typename Types::template LOffsetTo<JstfScript<Types>>
+		offset;		/* Offset from beginning of JSTF header */
+  public:
+  DEFINE_SIZE_STATIC (4 + Types::LOffset::static_size);
+};
+
+template <typename Types>
+struct JstfScriptList : SortedArray16Of<JstfScriptRecord<Types>>
+{
+  const Tag& get_tag (unsigned int i) const
+  { return (*this)[i].tag; }
+  unsigned int get_tags (unsigned int start_offset,
+			 unsigned int *script_count /* IN/OUT */,
+			 hb_tag_t     *script_tags /* OUT */) const
+  {
+    if (script_count)
+    {
+      + this->as_array ().sub_array (start_offset, script_count)
+      | hb_map (&JstfScriptRecord<Types>::tag)
+      | hb_sink (hb_array (script_tags, *script_count))
+      ;
+    }
+    return this->len;
+  }
+  const JstfScript<Types> &find_script (const void *base, hb_tag_t tag) const
+  { return base+this->bsearch (tag).offset; }
 };
 
 
 /*
- * JSTF -- The Justification Table
+ * JSTF -- Justification
+ * https://docs.microsoft.com/en-us/typography/opentype/spec/jstf
  */
 
 struct JSTF
 {
-  static const hb_tag_t tableTag	= HB_OT_TAG_JSTF;
+  static constexpr hb_tag_t tableTag = HB_OT_TAG_JSTF;
 
-  inline unsigned int get_script_count (void) const
-  { return scriptList.len; }
-  inline const Tag& get_script_tag (unsigned int i) const
-  { return scriptList.get_tag (i); }
-  inline unsigned int get_script_tags (unsigned int start_offset,
-				       unsigned int *script_count /* IN/OUT */,
-				       hb_tag_t     *script_tags /* OUT */) const
-  { return scriptList.get_tags (start_offset, script_count, script_tags); }
-  inline const JstfScript& get_script (unsigned int i) const
-  { return this+scriptList[i].offset; }
-  inline bool find_script_index (hb_tag_t tag, unsigned int *index) const
-  { return scriptList.find_index (tag, index); }
-
-  inline bool sanitize (hb_sanitize_context_t *c) {
-    TRACE_SANITIZE (this);
-    return TRACE_RETURN (version.sanitize (c) && likely (version.major == 1) &&
-			 scriptList.sanitize (c, this));
+  unsigned int get_script_count () const
+  {
+#ifndef HB_NO_BEYOND_64K
+    if (has_script_list2 ()) return get_script_list2 ().len;
+#endif
+    return scriptList.len;
+  }
+  unsigned get_lang_sys_count (hb_tag_t script) const
+  {
+#ifndef HB_NO_BEYOND_64K
+    if (has_script_list2 ())
+      return get_script_list2 ().find_script (this, script).get_lang_sys_count ();
+#endif
+    return scriptList.find_script (this, script).get_lang_sys_count ();
   }
 
+  unsigned get_extender_glyphs (hb_tag_t        script,
+				unsigned        start_offset,
+				unsigned       *glyphs_count /* IN/OUT.  May be NULL */,
+				hb_codepoint_t *glyphs       /* OUT.     May be NULL */) const
+  {
+#ifndef HB_NO_BEYOND_64K
+    if (has_script_list2 ())
+      return get_script_list2 ().find_script (this, script).get_extender_glyphs (start_offset, glyphs_count, glyphs);
+#endif
+    return scriptList.find_script (this, script).get_extender_glyphs (start_offset, glyphs_count, glyphs);
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    if (unlikely (!version.sanitize (c) ||
+		  !hb_barrier () ||
+		  version.major != 1 ||
+		  !scriptList.sanitize (c, this)))
+      return_trace (false);
+#ifndef HB_NO_BEYOND_64K
+    if (unlikely (version.minor >= 1 && !get_script_list2 ().sanitize (c, this)))
+      return_trace (false);
+#endif
+    return_trace (true);
+  }
+
+  private:
+#ifndef HB_NO_BEYOND_64K
+  bool has_script_list2 () const
+  { return version.minor >= 1 && get_script_list2 ().len; }
+  const JstfScriptList<Layout::MediumTypes>& get_script_list2 () const
+  { return StructAfter<JstfScriptList<Layout::MediumTypes>> (scriptList); }
+#endif
+
   protected:
-  FixedVersion	version;	/* Version of the JSTF table--initially set
-				 * to 0x00010000 */
-  RecordArrayOf<JstfScript>
-		scriptList;  	/* Array of JstfScripts--listed
+  FixedVersion<>version;	/* Version of the JSTF table--initially set
+				 * to 0x00010000u */
+  JstfScriptList<Layout::SmallTypes>
+		scriptList;	/* Array of JstfScripts--listed
 				 * alphabetically by ScriptTag */
+#ifndef HB_NO_BEYOND_64K
+/*JstfScriptList<Layout::MediumTypes>
+		scriptList2;*//* Array of JstfScript2s--listed
+				 * alphabetically by ScriptTag.
+				 * Present only if minorVersion is 1 or greater. */
+#endif
   public:
   DEFINE_SIZE_ARRAY (6, scriptList);
 };
