@@ -68,8 +68,11 @@ packages in step 1 of Packaging below):
         ide/Runtime/Linux/x86-64/vlc
 
 (On arm64: `build-linux-arm64` and `ide/Runtime/Linux/arm64/vlc`.) Without it,
-standalones still build: they get the system's `libvlc`, and the IDE warns that
-a stack with a player will play video only on systems that have VLC installed.
+standalones still build: they get the system's `libvlc`, and the build progress
+notes that a stack with a player will play video only on systems that have VLC
+installed. If VLC isn't installed on the build system either, the IDE warns that
+the standalone will start only on systems that have VLC installed, with or
+without a player.
 
 ## Packaging
 
