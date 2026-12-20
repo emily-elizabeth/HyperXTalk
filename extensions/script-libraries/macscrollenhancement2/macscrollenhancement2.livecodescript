@@ -114,8 +114,17 @@ function seGetScrollTarget
    end try
 
    -- Data views like the Project Browser need special handling since
-   -- the content is not a static group and is generated dynamically
-   if tControl is not empty and the dvcontrol of tControl is not empty then
+   -- the content is not a static group and is generated dynamically.
+   -- The mouseControl is not always an object a script can refer to: over
+   -- the window of a popup widget its long id ends "of the templateControl"
+   -- and reading a property of it throws. There is nothing to scroll there.
+   local tDataView
+   try
+      if tControl is not empty then put the dvcontrol of tControl into tDataView
+   catch tError
+      return empty
+   end try
+   if tDataView is not empty then
       return tControl
    end if
 
