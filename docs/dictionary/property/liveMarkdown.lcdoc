@@ -1,0 +1,190 @@
+Name: liveMarkdown
+
+Type: property
+
+Syntax: set the liveMarkdown of <field> to {true | false}
+
+Summary:
+Specifies whether a <field> treats its text as Markdown and styles it as
+it is typed, hiding the Markdown markup until the insertion point is in
+it.
+
+Associations: field
+
+Introduced: 0.9.18
+
+OS: mac, windows, linux
+
+Platforms: desktop, server
+
+Example:
+set the liveMarkdown of field "Notes" to true
+
+Example:
+-- The text of the field is the Markdown source
+put "# Shopping" & return & "- **Apples**" & return & "- Pears" \
+      into field "Notes"
+put the text of field "Notes" into tMarkdown
+
+Example:
+-- Open the links of a locked field in a script
+on linkClicked pLink
+   if pLink begins with "https://" then launch url pLink
+end linkClicked
+
+Value (bool):
+True if the field styles its text as Markdown, false otherwise. By
+default, the <liveMarkdown> of a newly created <field> is false.
+
+Description:
+Use the <liveMarkdown> <property> to turn a <field> into a Markdown
+editor. The user types Markdown and sees it styled straight away.
+
+The <text> of the field is, and stays, the Markdown source. The styling
+is worked out from the text each time the field lays it out, so there is
+nothing to convert and nothing to keep in step. Setting the
+<liveMarkdown> back to false shows the plain source again, and the text
+is unchanged.
+
+The markup itself (the "#" of a heading, the "**" around bold text, and
+so on) is hidden. It is shown, in grey, while the insertion point is in
+the element it belongs to, so that it can be edited. When the field does
+not have the keyboard focus all the markup is hidden.
+
+**Markdown tokens**
+
+A token is the piece of markup that tells the field how to show the
+text around it. The field understands the tokens below. Each entry gives
+what to type, how it is shown, and when the token itself is visible.
+
+Headings
+
+- `# Title` to `###### Title`: one to six hash signs and a space make a
+  heading of level 1 (the largest) to 6. The text is shown bold and
+  larger. The hash signs show while the insertion point is anywhere in
+  the line.
+- A line of text with a line of `==` or more under it is a level 1
+  heading; with a line of `--` or more under it, a level 2 heading. The
+  underline shows while the insertion point is in the heading or in the
+  underline.
+
+Emphasis
+
+- `*text*` or `_text_`: italic.
+- `**text**` or `__text__`: bold.
+- `***text***`: bold and italic.
+
+These can be nested, for example `**bold with *italic* inside**`. The
+opening token must be followed by text and the closing one preceded by
+it, so `2 * 3 * 4` and `snake_case_name` stay as they are. The asterisks
+or underscores show while the insertion point is in the styled text or
+at either end of it.
+
+Code
+
+- A code span is text between a pair of backticks. It is shown in a
+  fixed-width font on a tinted background and nothing inside it is
+  treated as a token. To include a backtick in the code, use two
+  backticks at each end. The backticks show while the insertion point
+  is in the span.
+- A code block is the lines between a line of three or more backticks
+  and the next such line (tildes, `~~~`, work the same way). The two
+  fence lines show while the insertion point is anywhere in the block.
+- A line indented by four spaces is also shown as code.
+
+Links
+
+- `[text](address)`: the text is shown as a link and the address is
+  kept as its <linkText>. The brackets and the address show while the
+  insertion point is in the link.
+
+Blockquotes
+
+- `> text`: a greater-than sign at the start of a line. The line is
+  shown indented and in italic with a bar down its left side. The `>`
+  shows while the insertion point is in the line.
+
+Lists
+
+- `- item`, `* item` or `+ item`: a bulleted list item. The token is
+  drawn as a bullet, and shows as typed while the insertion point is in
+  the line.
+- `1. item`: a numbered list item: a number, a full stop and a space.
+  The number shows in grey while the insertion point is in the line.
+- Spaces before the token make a nested item.
+
+List items are indented, and a long item wraps under its own text.
+
+Horizontal rules
+
+- `---`, `***` or `___`: three or more of the same character on a line
+  of their own are drawn as a line across the field. The characters
+  show while the insertion point is on the line. Directly under a line
+  of text, `---` makes that line a level 2 heading instead; leave an
+  empty line above it for a rule.
+
+Tables
+
+- A table is a header row of cells separated by vertical bars, a
+  delimiter row, and any number of rows after it:
+
+      | Item   | Qty | Price |
+      |:-------|:---:|------:|
+      | Apples |  3  |  1.20 |
+
+  It is drawn as a grid with the header in bold, and each column is as
+  wide as its widest cell. A colon in the delimiter row aligns the
+  column, on the left for left, on both sides for center and on the
+  right for right. Cells are edited in place and can hold emphasis, code
+  spans and links. The delimiter row is drawn as the line under the
+  header, and shows as typed while the insertion point is in it. To put
+  a vertical bar in a cell, write a backslash before it.
+
+Escapes
+
+- A backslash before a token character shows that character as it is:
+  `\*not italic\*`, `\# not a heading`, `2024\. not a list item`. The
+  backslash shows while the insertion point is next to it.
+
+While the user types:
+
+- Pressing Return in a list or a blockquote starts the next line with
+  the next marker. Pressing Return on a line that has nothing after its
+  marker ends the list or the quote.
+- The numbers of a numbered list are kept in sequence, starting at 1. A
+  nested list, indented further, is numbered on its own. A line that
+  should start with a number and a full stop without being a list item
+  can be written with a backslash before the full stop ("2024\.").
+- A new row of a table joins the grid as soon as it contains a "|", and
+  the columns widen with their contents.
+
+The text of a link has the link's address as its <linkText>. Clicking a
+link in a field whose <lockText> is true, or clicking it with the
+Command key (Mac) or Control key (Windows and Linux) held down in a
+field that can be edited, sends a <linkClicked> message with the address
+as its parameter. If no script handles the message and the address
+starts with "http://", "https://" or "mailto:", the address is opened in
+the user's browser or mail program.
+
+The tinted background of code is made from the field's own background
+color, so it suits both light and dark fields.
+
+The numbers of a list are put in sequence when the user edits the text,
+not when a script changes it.
+
+The styles that the <liveMarkdown> gives the text are not properties of
+the text: they are not returned by the <htmlText> or <styledText> as
+set by a script would be, and they go when the <liveMarkdown> is set to
+false. Use a field's markdownText <property> instead to turn Markdown
+into styled text once, or styled text into Markdown.
+
+The setting is saved with the field. A stack saved with a field whose
+<liveMarkdown> is true still opens in earlier versions, which show the
+Markdown source as plain text.
+
+References: property (glossary), field (keyword), field (object),
+text (property), linkText (property), lockText (property),
+htmlText (property), styledText (property), fixedLineHeight (property),
+linkClicked (message), textChanged (message), launch url (command)
+
+Tags: ui
