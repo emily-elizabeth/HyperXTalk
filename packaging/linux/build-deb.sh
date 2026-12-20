@@ -473,7 +473,7 @@ cat > "$PKGROOT/DEBIAN/control" <<CONTROL
 Package: $PKG_NAME
 Version: $VERSION
 Architecture: $DEB_ARCH
-Maintainer: HyperXTalk developers <noreply@hyperxtalk.invalid>
+Maintainer: Emily-Elizabeth Howard <emily-elizabeth.howard@outlook.com>
 Installed-Size: $INSTALLED_SIZE
 Depends: $SHLIBS_DEPENDS
 Recommends: $RECOMMENDS
