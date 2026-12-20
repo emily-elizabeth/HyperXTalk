@@ -3638,11 +3638,18 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
          end if
       else
          -- Dev build: copy the two core libs (minimum needed to load libvlc at startup).
-         -- Without the libraries they and the plugins need, the standalone
-         -- relies on the user's system having VLC installed: say so.
-         revStandaloneAddWarning "No self-contained VLC in " & tLinuxVLC & ": the " & pPlatform & \
-               " standalone uses the VLC installed on the user's system, and may not start without it." & \
-               " Build the IDE with packaging/linux/build-deb.sh to include one."
+         -- A stack with a player also needs FFmpeg and the other libraries
+         -- VLC's plugins load, which aren't copied here: its video plays
+         -- only where VLC is installed, so say so, and how to stage a
+         -- self-contained VLC in a build from source. A stack without a
+         -- player needs none of that, and gets no warning.
+         if pCopyPlugins then
+            revStandaloneAddWarning "This stack has a player, but there is no self-contained VLC in " & \
+                  tLinuxVLC & ": the " & pPlatform & " standalone will play video only on systems" & \
+                  " that have VLC installed. To include one, run packaging/linux/stage-vlc.sh" & \
+                  " <standalone engine> " & QUOTE & tLinuxVLC & QUOTE & " on a Linux system of that" & \
+                  " architecture, or use an IDE built with packaging/linux/build-deb.sh."
+         end if
          local tSysLib
          repeat for each item tDir in "/usr/lib/" & tLinuxMultiarch & ",/usr/lib,/usr/local/lib"
             if there is a file (tDir & "/libvlc.so.5") then

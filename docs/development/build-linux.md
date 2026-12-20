@@ -55,6 +55,22 @@ the IDE, the process will be initiated.  It can also be completed via make:
 
     make build-docs-api
 
+## Standalones with a player, from a build from source
+
+The engine links libvlc, and a player also needs VLC's plugins and FFmpeg. An
+IDE installed from the `.deb` or the AppImage carries a self-contained copy of
+them, which it puts in each Linux standalone. An IDE run from a build from
+source has none until you stage one (once; it needs `patchelf` and the VLC
+packages in step 1 of Packaging below):
+
+    ./packaging/linux/stage-vlc.sh \
+        build-linux-x86_64/hyperxtalk/out/Release/standalone-community \
+        ide/Runtime/Linux/x86-64/vlc
+
+(On arm64: `build-linux-arm64` and `ide/Runtime/Linux/arm64/vlc`.) Without it,
+standalones still build: they get the system's `libvlc`, and the IDE warns that
+a stack with a player will play video only on systems that have VLC installed.
+
 ## Packaging
 
 `packaging/linux/build-deb.sh` makes a `.deb` of the build: the IDE installs in
