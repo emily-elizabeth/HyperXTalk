@@ -1527,8 +1527,18 @@ enum
 #define MD_LIVE_MIN_CELL_WIDTH 12
 #define MD_LIVE_ROW_PADDING 4
 #define MD_LIVE_BULLET 0x2022
-// How much (of 255) of the markup grey goes into the tint behind a code block.
-#define MD_LIVE_CODE_TINT 22
+// How much (of 255) of the markup grey goes into the tint behind code, on a
+// light and on a dark field.
+#define MD_LIVE_CODE_TINT_LIGHT 34
+#define MD_LIVE_CODE_TINT_DARK 80
+// The font code is shown in.
+#if defined(_WINDOWS)
+#define MD_LIVE_CODE_FONT "Courier New"
+#elif defined(_LINUX)
+#define MD_LIVE_CODE_FONT "monospace"
+#else
+#define MD_LIVE_CODE_FONT "Courier"
+#endif
 // How far list items and blockquotes are indented.
 #define MD_LIVE_LIST_INDENT 18
 #define MD_LIVE_QUOTE_INDENT 18
@@ -2324,14 +2334,27 @@ static MCColor md_live_code_tint(MCField *p_field, MCContextType p_type)
     MCColor t_back;
     MCPatternRef t_pattern = nil;
     int2 t_pattern_x, t_pattern_y;
-    if (!p_field -> getforecolor(DI_BACK, False, False, t_back, t_pattern, t_pattern_x, t_pattern_y,
+    // Ask as the field itself does when it fills its background ('hilite'
+    // true), so that a field with no colour of its own gives its themed
+    // background and not the one it would inherit.
+    if (!p_field -> getforecolor(DI_BACK, False, True, t_back, t_pattern, t_pattern_x, t_pattern_y,
                                  p_type, p_field))
         t_back . red = t_back . green = t_back . blue = 0xFFFF;
+    // A dark field needs more of the grey for the tint to show.
+    uint32_t t_luma = ((uint32_t)t_back . red * 3 + (uint32_t)t_back . green * 6 + t_back . blue) / 10;
+    uint32_t t_mix = t_luma < 0x8000 ? MD_LIVE_CODE_TINT_DARK : MD_LIVE_CODE_TINT_LIGHT;
     MCColor t_tint;
-    t_tint . red = (uint16_t)((t_grey . red * MD_LIVE_CODE_TINT + t_back . red * (255 - MD_LIVE_CODE_TINT)) / 255);
-    t_tint . green = (uint16_t)((t_grey . green * MD_LIVE_CODE_TINT + t_back . green * (255 - MD_LIVE_CODE_TINT)) / 255);
-    t_tint . blue = (uint16_t)((t_grey . blue * MD_LIVE_CODE_TINT + t_back . blue * (255 - MD_LIVE_CODE_TINT)) / 255);
+    t_tint . red = (uint16_t)((t_grey . red * t_mix + t_back . red * (255 - t_mix)) / 255);
+    t_tint . green = (uint16_t)((t_grey . green * t_mix + t_back . green * (255 - t_mix)) / 255);
+    t_tint . blue = (uint16_t)((t_grey . blue * t_mix + t_back . blue * (255 - t_mix)) / 255);
     return t_tint;
+}
+
+// The colour behind code in this field, worked out when it is drawn so that it
+// follows a change of the field's colours or of the system appearance.
+MCColor MCField::mdcodetint(MCContextType p_type)
+{
+    return md_live_code_tint(this, p_type);
 }
 
 static bool md_live_is_table_kind(uint32_t p_kind)
@@ -2462,9 +2485,11 @@ void MCParagraph::mdrestyle(void)
             if ((t_style & kMDLiveCode) != 0)
             {
                 t_char_style . has_text_font = true;
-                t_char_style . text_font = MCNAME("Courier");
+                t_char_style . text_font = MCNAME(MD_LIVE_CODE_FONT);
                 // A code span has the background that a code block has (the
-                // block's own is drawn behind the whole paragraph).
+                // block's own is drawn behind the whole paragraph). The colour
+                // set here only marks the block as having one: MCBlock::draw
+                // asks the field for the colour each time.
                 if (ctxt.kind != kMDKindCode)
                 {
                     MCColor t_tint = md_live_code_tint(parent, CONTEXT_TYPE_SCREEN);

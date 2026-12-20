@@ -424,6 +424,7 @@ public:
 	void mdcascade(void) {m_md_cascade = true;}
 	void mdcontinuelist(void);
 	void mdrenumber(void);
+	MCColor mdcodetint(MCContextType p_type);
 	void gettabs(uint2 *&t, uint2 &n, Boolean &fixed);
     void gettabaligns(intenum_t *&t, uint16_t &n);
 	void getlisttabs(int32_t& r_first, int32_t& r_second);

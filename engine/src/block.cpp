@@ -1389,7 +1389,14 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
 
 	// MM-2013-11-05: [[ Bug 11547 ]] We now pack alpha values into pixels meaning we shouldn't check against MAXUNIT4. Not sure why this check was here previously.
 	if (flags & F_HAS_BACK_COLOR)
-		dc->setbackground(*atts->backcolor);
+	{
+		// Live Markdown: the only blocks with a background are code spans,
+		//   and their colour follows the field's as it is now.
+		if (f -> getlivemarkdown())
+			dc->setbackground(f -> mdcodetint(dc -> gettype()));
+		else
+			dc->setbackground(*atts->backcolor);
+	}
 
     setcolorfornormaltext(dc, t_foreground_color);
 	
