@@ -10,6 +10,7 @@ disabled							false
 visible							true					
 sharedText							false					
 dontWrap							false					
+liveMarkdown							false					
 lockText							false					
 opaque							true					
 traversalOn							true					
