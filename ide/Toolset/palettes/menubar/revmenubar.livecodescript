@@ -3482,6 +3482,10 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
          set the visible of image (tItem & tDividerCounter) of group "Toolbar" of me to tModeIsLight
          set the visible of image (tItem & tDividerCounter & "-DM") of group "Toolbar" of me to tModeIsDark
          add 1 to tDividerCounter
+      else if tItem is "Inspector" and revIDEDockIsOn() and not revIDEDockIsDetached("revPropertyInspector") then
+         # Docked layout: layoutMenu hides this button in both modes, as
+         # the Inspectors button takes its place. Leave it hidden.
+         next repeat
       else
          set the visible of button tItem of group "Toolbar" of me to tModeIsLight
          set the visible of button (tItem & "-DM") of group "Toolbar" of me to tModeIsDark
