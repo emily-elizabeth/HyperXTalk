@@ -1291,6 +1291,9 @@ void MCBlock::drawstring(MCDC *dc, coord_t x, coord_t p_cell_left, coord_t p_cel
 
 
 // SN-2014-08-13: [[ Bug 13016 ]] Added a parameter for the left of the cell
+// The colour of live Markdown markup drawn on the tint behind code.
+static MCColor s_md_code_markup;
+
 void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t si, findex_t ei, MCStringRef p_string, uint2 pstyle, uint32_t p_border_flags)
 {
 	// Hidden Markdown markup is not drawn, nor is the text of a block that
@@ -1393,7 +1396,25 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
 		// Live Markdown: the only blocks with a background are code spans,
 		//   and their colour follows the field's as it is now.
 		if (f -> getlivemarkdown())
-			dc->setbackground(f -> mdcodetint(dc -> gettype()));
+		{
+			MCColor t_tint = f -> mdcodetint(dc -> gettype());
+			dc->setbackground(t_tint);
+			// Markup on the tint (backticks) is drawn in a colour halfway
+			//   between the tint and the field's text colour, so that it
+			//   stands out from the tint on light and dark fields.
+			if ((flags & F_MD_MARKUP) != 0)
+			{
+				MCColor t_text;
+				MCPatternRef t_pattern = nil;
+				int2 t_pattern_x, t_pattern_y;
+				if (!f -> getforecolor(DI_PSEUDO_TEXT_COLOR, False, True, t_text, t_pattern, t_pattern_x, t_pattern_y, dc -> gettype(), f))
+					t_text . red = t_text . green = t_text . blue = 0;
+				s_md_code_markup . red = (uint16_t)(((uint32_t)t_tint . red * 45 + (uint32_t)t_text . red * 55) / 100);
+				s_md_code_markup . green = (uint16_t)(((uint32_t)t_tint . green * 45 + (uint32_t)t_text . green * 55) / 100);
+				s_md_code_markup . blue = (uint16_t)(((uint32_t)t_tint . blue * 45 + (uint32_t)t_text . blue * 55) / 100);
+				t_foreground_color = &s_md_code_markup;
+			}
+		}
 		else
 			dc->setbackground(*atts->backcolor);
 	}

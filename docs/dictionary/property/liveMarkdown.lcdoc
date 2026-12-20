@@ -135,10 +135,12 @@ Tables
   It is drawn as a grid with the header in bold, and each column is as
   wide as its widest cell. A colon in the delimiter row aligns the
   column, on the left for left, on both sides for center and on the
-  right for right. Cells are edited in place and can hold emphasis, code
-  spans and links. The delimiter row is drawn as the line under the
-  header, and shows as typed while the insertion point is in it. To put
-  a vertical bar in a cell, write a backslash before it.
+  right for right. Cells can hold emphasis, code spans and links. While
+  the insertion point is anywhere in the table, the whole table shows
+  as typed, with its vertical bars and its delimiter row, so that it
+  can be edited; the grid comes back when the insertion point leaves
+  the table. To put a vertical bar in a cell, write a backslash before
+  it.
 
 Escapes
 

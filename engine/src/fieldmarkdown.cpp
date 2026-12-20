@@ -1564,6 +1564,8 @@ struct md_live_t
     bool        caret_below;
     bool        caret_above;
     bool        prev_focused;   // the caret is in the paragraph before
+    bool        table_focused;  // the caret is in another row of the table
+                                // this paragraph would belong to
     bool        in_fence;       // a code fence is open before this paragraph
     unichar_t   fence_char;
     uint32_t    fence_length;
@@ -1592,6 +1594,7 @@ struct md_live_t
     findex_t    cell_end[MD_TABLE_MAX_COLUMNS];
     bool        leading_pipe;
     bool        in_row;
+    bool        raw_table;      // a table row shown as its source
 };
 
 static inline unichar_t md_live_char(md_live_t& ctxt, findex_t p_index)
@@ -1749,6 +1752,11 @@ static void md_live_inline(md_live_t& ctxt, findex_t p_from, findex_t p_to, uint
                         ctxt.styles[j] = p_base | kMDLiveCode;
                 }
                 md_live_markup(ctxt, t_close, t_end, i, t_end);
+                // The backticks are part of the span: they share its tint.
+                for (findex_t j = i; j < i + t_ticks; j++)
+                    ctxt.styles[j] |= kMDLiveCode;
+                for (findex_t j = t_close; j < t_end; j++)
+                    ctxt.styles[j] |= kMDLiveCode;
                 i = t_end;
                 continue;
             }
@@ -1924,6 +1932,9 @@ static void md_live_table_row(md_live_t& ctxt, uint16_t p_base)
 
     // Everything outside the cells is a boundary; alternate a flag so that the
     // two boundaries around an empty cell stay separate blocks.
+    // While the caret is in the table its rows show as their source, with
+    // the pipes as markup.
+    ctxt.raw_table = ctxt.caret >= 0 || ctxt.table_focused;
     findex_t t_at = 0;
     uint16_t t_alt = 0;
     ctxt.in_row = true;
@@ -1932,7 +1943,10 @@ static void md_live_table_row(md_live_t& ctxt, uint16_t p_base)
         findex_t t_gap_end = i < ctxt.cell_count ? ctxt.cell_start[i] : ctxt.length;
         if (t_gap_end > t_at)
         {
-            md_live_fill(ctxt, t_at, t_gap_end, kMDLiveSpacer | t_alt);
+            if (ctxt.raw_table)
+                md_live_dim(ctxt, t_at, t_gap_end);
+            else
+                md_live_fill(ctxt, t_at, t_gap_end, kMDLiveSpacer | t_alt);
             t_alt ^= kMDLiveAlt;
         }
         if (i < ctxt.cell_count)
@@ -2067,7 +2081,8 @@ static void md_live_parse(md_live_t& ctxt)
             ctxt.kind = kMDKindTableDelimiter;
             ctxt.columns = t_own_delimiter;
             memcpy(ctxt.aligns, t_own_aligns, sizeof(intenum_t) * t_own_delimiter);
-            if (ctxt.caret < 0)
+            ctxt.raw_table = ctxt.caret >= 0 || ctxt.table_focused;
+            if (!ctxt.raw_table)
             {
                 md_live_fill(ctxt, 0, n, kMDLiveMarkup | kMDLiveHidden);
                 ctxt.tiny = true;
@@ -2242,6 +2257,11 @@ static uint32_t md_live_reveal_hash(md_live_t& ctxt)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static bool md_live_is_table_kind(uint32_t p_kind)
+{
+    return p_kind == kMDKindTableHeader || p_kind == kMDKindTableDelimiter || p_kind == kMDKindTableRow;
+}
+
 // The index of the caret if it is in this paragraph of a field that has the
 // keyboard focus, otherwise -1.
 findex_t MCParagraph::mdcaret(void)
@@ -2305,6 +2325,28 @@ bool MCParagraph::mdparse(md_live_t& ctxt)
         }
     }
 
+    // A table shows as its source while the caret is anywhere in it, so find
+    // out whether the caret is in a row above or below this paragraph with
+    // nothing but rows of the same table between.
+    if (t_focused != nil && t_focused != this)
+    {
+        for (MCParagraph *q = t_prev; q != nil && md_live_is_table_kind(q -> m_md_kind); q = q != t_first ? q -> prev() : nil)
+        {
+            if (q == t_focused)
+            {
+                ctxt.table_focused = true;
+                break;
+            }
+            if (q -> m_md_kind == kMDKindTableHeader)
+                break;
+        }
+        for (MCParagraph *q = t_next; q != nil && !ctxt.table_focused &&
+             (q -> m_md_kind == kMDKindTableDelimiter || q -> m_md_kind == kMDKindTableRow);
+             q = q -> next() != t_first ? q -> next() : nil)
+            if (q == t_focused)
+                ctxt.table_focused = true;
+    }
+
     if (ctxt.length != 0)
     {
         ctxt.styles = new (nothrow) uint16_t[ctxt.length];
@@ -2357,10 +2399,6 @@ MCColor MCField::mdcodetint(MCContextType p_type)
     return md_live_code_tint(this, p_type);
 }
 
-static bool md_live_is_table_kind(uint32_t p_kind)
-{
-    return p_kind == kMDKindTableHeader || p_kind == kMDKindTableDelimiter || p_kind == kMDKindTableRow;
-}
 
 void MCParagraph::mdrestyle(void)
 {
@@ -2385,7 +2423,7 @@ void MCParagraph::mdrestyle(void)
     m_md_fence_length = (uint8_t)MCMin(ctxt.fence_length, 255u);
     m_md_delimiter_shape = ctxt.delimiter_shape;
     m_md_setext_shape = ctxt.setext_shape;
-    m_md_revealed = ctxt.caret >= 0;
+    m_md_revealed = ctxt.caret >= 0 || ctxt.raw_table;
 
     if (md_live_is_table_kind(ctxt.kind))
     {
@@ -2450,6 +2488,15 @@ void MCParagraph::mdrestyle(void)
         {
             t_char_style . has_text_color = true;
             t_char_style . text_color = MD_LIVE_MARKUP_COLOR;
+            // Markup that sits on the tint behind code (the backticks of a
+            // span, a fence line) is marked by a background colour, and
+            // MCBlock::draw then gives it a colour that stands out from the
+            // tint.
+            if ((t_style & kMDLiveCode) != 0 || ctxt.kind == kMDKindFence)
+            {
+                t_char_style . has_background_color = true;
+                t_char_style . background_color = MD_LIVE_MARKUP_COLOR;
+            }
         }
         else
         {
@@ -2713,6 +2760,12 @@ void MCParagraph::mddraw(MCDC *dc, const MCRectangle& p_inner, int32_t p_x)
     }
     else
     {
+        // A table showing as its source has no grid.
+        if (m_md_revealed)
+        {
+            parent -> setforeground(dc, DI_FORE, False, True);
+            return;
+        }
         uint32_t t_columns = m_md_table -> columns;
         int32_t t_width = (int32_t)m_md_table -> edges[t_columns] + 1;
         if (m_md_kind == kMDKindTableHeader)
