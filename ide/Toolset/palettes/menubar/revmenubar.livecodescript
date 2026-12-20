@@ -936,6 +936,18 @@ end updateButtonHilite
 
 private command setToolbarButtonState pName, pValue
    set the enabled of button pName of group "toolbar" of me to pValue
+   # Dark mode: the engine's grey for a disabled name, and the disabled
+   # icons, are hard to see on the dark toolbar. A disabled dark-mode
+   # button is drawn whole in one lighter grey by a colour overlay.
+   if pName ends with "-DM" then
+      if pValue then
+         set the colorOverlay of button pName of group "toolbar" of me to empty
+      else
+         set the colorOverlay["color"] of button pName of group "toolbar" of me to "150,150,150"
+         set the colorOverlay["blendMode"] of button pName of group "toolbar" of me to "normal"
+         set the colorOverlay["opacity"] of button pName of group "toolbar" of me to 255
+      end if
+   end if
 end setToolbarButtonState
 
 local sToolbarHighlight
@@ -3491,6 +3503,11 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
          set the visible of button (tItem & "-DM") of group "Toolbar" of me to tModeIsDark
       end if
    end repeat
+   # The tints of disabled buttons, and the icon colours of the docked
+   # layout's own buttons, depend on the mode: apply them again now, not
+   # at the next click on the toolbar.
+   updateButtonState
+   revIDEDockToolbarRefresh
 end systemAppearanceChanged
 
 
