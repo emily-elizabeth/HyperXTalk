@@ -330,14 +330,18 @@ DESKTOP
 
 # --- AppStream metainfo (description + screenshot for software centres) ---
 mkdir -p "$PKGROOT/usr/share/metainfo"
-cat > "$PKGROOT/usr/share/metainfo/hyperxtalk.metainfo.xml" <<METAINFO
+RELEASE_DATE="$(date -u ${SOURCE_DATE_EPOCH:+-d @$SOURCE_DATE_EPOCH} +%Y-%m-%d)"
+cat > "$PKGROOT/usr/share/metainfo/com.hyperxtalk.HyperXTalk.metainfo.xml" <<METAINFO
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>hyperxtalk</id>
+  <id>com.hyperxtalk.HyperXTalk</id>
   <name>HyperXTalk</name>
   <summary>Cross-platform x-talk development environment</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
+  <developer id="com.hyperxtalk">
+    <name>Emily-Elizabeth Howard</name>
+  </developer>
   <description>
     <p>
       HyperXTalk is an English-like scripting language and IDE for building
@@ -357,8 +361,9 @@ cat > "$PKGROOT/usr/share/metainfo/hyperxtalk.metainfo.xml" <<METAINFO
     </screenshot>
   </screenshots>
   <releases>
-    <release version="$VERSION"/>
+    <release version="$VERSION" date="$RELEASE_DATE"/>
   </releases>
+  <content_rating type="oars-1.1"/>
 </component>
 METAINFO
 
