@@ -175,8 +175,14 @@ not when a script changes it.
 The styles that the <liveMarkdown> gives the text are not properties of
 the text: they are not returned by the <htmlText> or <styledText> as
 set by a script would be, and they go when the <liveMarkdown> is set to
-false. Use a field's markdownText <property> instead to turn Markdown
-into styled text once, or styled text into Markdown.
+false. To turn Markdown into styled text once, or styled text into
+Markdown, use the markdownText <property> of a field whose
+<liveMarkdown> is false.
+
+In a field whose <liveMarkdown> is true, the markdownText <property>
+is the same as the <text>. Setting either one puts Markdown into the
+field, and reading either one gives the Markdown back. This applies to
+a chunk of the field as well as to the whole field.
 
 The setting is saved with the field. A stack saved with a field whose
 <liveMarkdown> is true still opens in earlier versions, which show the

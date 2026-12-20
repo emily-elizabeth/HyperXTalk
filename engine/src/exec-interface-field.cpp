@@ -946,6 +946,13 @@ void MCField::SetRtfText(MCExecContext& ctxt, uint32_t part, MCStringRef p_text)
 
 void MCField::GetMarkdownText(MCExecContext& ctxt, uint32_t part, MCStringRef& r_text)
 {
+	// A live Markdown field holds Markdown as its text, so the two are the same.
+	if (getlivemarkdown())
+	{
+		GetText(ctxt, part, r_text);
+		return;
+	}
+
 	if (exportasmarkdowntext(part, 0, INT32_MAX, r_text))
 		return;
 
@@ -954,6 +961,13 @@ void MCField::GetMarkdownText(MCExecContext& ctxt, uint32_t part, MCStringRef& r
 
 void MCField::SetMarkdownText(MCExecContext& ctxt, uint32_t part, MCStringRef p_text)
 {
+	// A live Markdown field holds Markdown as its text, so the two are the same.
+	if (getlivemarkdown())
+	{
+		SetText(ctxt, part, p_text);
+		return;
+	}
+
 	setmarkdown(part, p_text);
 }
 

@@ -1,0 +1,42 @@
+script "LiveMarkdownTextTest"
+-- In a live Markdown field the markdownText is the text: setting it puts the
+-- Markdown source in the field, and reading it gives the source back.
+-- Run: <engine> -ui live-markdowntext-test.hyperxtalkscript, with MDT_DIR set
+-- to the folder the log is written to.
+on startup
+   local tLog, tMD, tFails
+   put 0 into tFails
+   create invisible stack "mdf"
+   set the defaultStack to "mdf"
+   create field "f"
+   go invisible stack "mdf"
+   put "# Title" & cr & cr & "Some **bold** and `code`." & cr & cr & "1. one" & cr & "2. two" into tMD
+
+   set the liveMarkdown of field "f" to true
+   set the markdownText of field "f" to tMD
+   check "live: set markdownText keeps the source", the text of field "f" is tMD, tLog, tFails
+   check "live: get markdownText is the text", the markdownText of field "f" is tMD, tLog, tFails
+   set the text of field "f" to tMD
+   check "live: get markdownText after set text", the markdownText of field "f" is tMD, tLog, tFails
+   check "live: markdownText of a chunk", the markdownText of line 3 of field "f" is "Some **bold** and `code`.", tLog, tFails
+   set the markdownText of word 2 of line 3 of field "f" to "*italic*"
+   check "live: set markdownText of a chunk", line 3 of field "f" is "Some *italic* and `code`.", tLog, tFails
+
+   set the liveMarkdown of field "f" to false
+   set the markdownText of field "f" to tMD
+   check "plain: set markdownText still converts", line 1 of field "f" is "Title", tLog, tFails
+   check "plain: get markdownText still exports", line 1 of the markdownText of field "f" is "# Title", tLog, tFails
+
+   put cr & "FAILURES: " & tFails & cr after tLog
+   put tLog into URL ("binfile:" & $MDT_DIR & "/live-markdowntext-log.txt")
+   quit
+end startup
+
+command check pName, pOK, @xLog, @xFails
+   if pOK then
+      put "PASS  " & pName & cr after xLog
+   else
+      put "FAIL  " & pName & cr after xLog
+      add 1 to xFails
+   end if
+end check
