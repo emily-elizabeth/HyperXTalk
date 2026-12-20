@@ -209,6 +209,25 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    put item 2 of tContentRect + tMargin into tTop
    put tTop into item 2 of tContentRect
    
+   # Docked layout: the object header takes the top of the pane, above the
+   # rows, which scroll beneath it.
+   if there is a group "objectHeader" of me then
+      local tShowHeader, tHeaderHeight
+      put inspectorHeaderWanted() into tShowHeader
+      lock messages
+      set the visible of group "objectHeader" of me to tShowHeader
+      if tShowHeader then
+         put the height of field "objectHeader" of group "objectHeader" of me into tHeaderHeight
+         set the rect of group "objectHeader" of me to \
+               tLeft, tTop, the width of me - tMargin, tTop + tHeaderHeight
+         set the rect of field "objectHeader" of group "objectHeader" of me to \
+               tLeft, tTop, the width of me - tMargin, tTop + tHeaderHeight
+         add tHeaderHeight + tPadding to tTop
+         put tTop into item 2 of tContentRect
+      end if
+      unlock messages
+   end if
+   
    # Loop through the editors and get the minimum width of the labels and editors
    # To work out an initial row width
    local tMinRowWidth, tMinEditorsWidth, tRowWidth, tMinLabelWidth, tRowGroup
@@ -443,8 +462,58 @@ private on inspectorGenerate
       inspectorNoObject
    else
       inspectorGenerateGroups tPropertyData["grouplist"]
+      if sSelectedSectionIndex is 1 then
+         inspectorHeaderGenerate
+      end if
    end if
 end inspectorGenerate
+
+# Docked layout: a docked inspector has no title bar, which is where a
+# floating one says what it is showing (the kind of object, its name and its
+# id). So the first section (Basic) starts with a line that says the same.
+# It is made with the rows and shown by the layout only while the inspector
+# is docked, so docking and detaching the pane need no rebuild.
+private command inspectorHeaderGenerate
+   lock messages
+   set the visible of the templateGroup to false
+   create group "objectHeader"
+   set the lockLoc of it to true
+   set the margins of it to 0
+   create field "objectHeader" in group "objectHeader"
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the showFocusBorder of it to false
+   set the threeD of it to false
+   set the lockText of it to true
+   set the traversalOn of it to false
+   set the dontWrap of it to true
+   set the themeClass of it to "label"
+   set the textAlign of it to "left"
+   set the textStyle of it to "bold"
+   set the textSize of it to 11
+   set the height of it to 20
+   reset the templateGroup
+   unlock messages
+   inspectorHeaderUpdate
+end inspectorHeaderGenerate
+
+private function inspectorHeaderWanted
+   if not revIDEDockIsOn() then return false
+   if not revIDEDockManages(the short name of me) then return false
+   # A further, locked inspector floats with its title bar
+   return "title" is not among the items of the decorations of me \
+         and the decorations of me is not "default"
+end inspectorHeaderWanted
+
+# Sent by the inspector when it has set its title
+on inspectorHeaderUpdate
+   if there is not a field "objectHeader" of me then exit inspectorHeaderUpdate
+   lock messages
+   set the text of field "objectHeader" of me to the title of me
+   # The pane may be too narrow for a long name
+   set the toolTip of field "objectHeader" of me to the title of me
+   unlock messages
+end inspectorHeaderUpdate
 
 on tabKey
    if the controlKey is down then
