@@ -232,6 +232,8 @@ private on inspectorTitleUpdate
    else
       set the title of me to "Multiple objects"
    end if
+   # Docked layout: there is no title bar, the inspector shows this itself
+   dispatch "inspectorHeaderUpdate" to me
 end inspectorTitleUpdate
 
 on inspectorEditScript
