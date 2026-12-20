@@ -1,0 +1,65 @@
+script "revMdLiveTest"
+local sDir, sLog
+
+on snap pName
+   export snapshot from card 1 of stack "mdl" at size 1280,760 to file (sDir & "/live-" & pName & ".png") as PNG
+end snap
+
+on logLine pText
+   put pText & cr after sLog
+end logLine
+
+on startup
+   put $MDT_DIR into sDir
+   try
+      create invisible stack "mdl"
+      set the rect of stack "mdl" to 0,0,640,380
+      set the defaultStack to "mdl"
+      create field "f"
+      set the rect of field "f" to 10,10,630,370
+      set the textSize of field "f" to 14
+      set the fixedLineHeight of field "f" to false
+      go invisible stack "mdl"
+      choose browse tool
+      set the text of field "f" to textDecode(URL ("binfile:" & sDir & "/live.md"), "utf8")
+      logLine "liveMarkdown before: " & the liveMarkdown of field "f"
+      snap "0-off"
+      set the liveMarkdown of field "f" to true
+      logLine "liveMarkdown after: " & the liveMarkdown of field "f"
+      logLine "text unchanged: " & (the text of field "f" is textDecode(URL ("binfile:" & sDir & "/live.md"), "utf8"))
+      logLine "fw line 2 hidden: " & the formattedWidth of line 2 of field "f"
+      snap "1-on-nofocus"
+      -- caret inside "bold words" on line 2
+      select after char 20 of line 2 of field "f"
+      logLine "focused: " & the focusedObject & " sel: " & the selectedChunk
+      logLine "fw line 2 caret in bold: " & the formattedWidth of line 2 of field "f"
+      snap "2-caret-in-bold"
+      -- caret in heading
+      select after char 8 of line 1 of field "f"
+      snap "3-caret-in-heading"
+      select after char 16 of line 2 of field "f"
+      snap "3b-caret-before-bold"
+      select after char 9 of line 3 of field "f"
+      snap "3c-caret-in-code"
+      select after char 20 of line 3 of field "f"
+      snap "3d-caret-in-link"
+      -- type a new bold span at the end of line 4
+      select after line 4 of field "f"
+      type " and **new"
+      logLine "line 4 mid-typing: " & line 4 of field "f"
+      snap "4-typing-open"
+      type "**"
+      snap "5-typing-closed"
+      type " done"
+      logLine "line 4 after typing: " & line 4 of field "f"
+      snap "6-typing-moved-on"
+      focus on nothing
+      snap "7-unfocused"
+      set the liveMarkdown of field "f" to false
+      snap "8-off-again"
+   catch tErr
+      logLine "ERROR: " & tErr
+   end try
+   put textEncode(sLog, "utf8") into URL ("binfile:" & sDir & "/live-log.txt")
+   quit
+end startup

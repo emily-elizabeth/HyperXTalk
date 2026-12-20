@@ -1,0 +1,30 @@
+script "revMdFenceTest"
+local sDir
+on snap pName
+   export snapshot from card 1 of stack "mdf" at size 1280,400 to file (sDir & "/fence-" & pName & ".png") as PNG
+end snap
+on startup
+   put $MDT_DIR into sDir
+   create invisible stack "mdf"
+   set the rect of stack "mdf" to 0,0,640,200
+   set the defaultStack to "mdf"
+   create field "f"
+   set the rect of field "f" to 10,10,630,190
+   set the textSize of field "f" to 14
+   set the fixedLineHeight of field "f" to false
+   go invisible stack "mdf"
+   choose browse tool
+   set the liveMarkdown of field "f" to true
+   set the text of field "f" to "Before" & cr & "```" & cr & "fenced code block" & cr & "    with indented line and **no styling**" & cr & "```" & cr & "After"
+   select after char 3 of line 1 of field "f"
+   snap "1-caret-outside"
+   select after char 5 of line 3 of field "f"
+   snap "2-caret-in-code"
+   select before line 2 of field "f"
+   snap "3-caret-start-of-top-fence"
+   select after line 5 of field "f"
+   snap "4-caret-on-bottom-fence"
+   select after line 6 of field "f"
+   snap "5-caret-after"
+   quit
+end startup

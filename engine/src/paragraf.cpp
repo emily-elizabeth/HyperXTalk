@@ -84,6 +84,17 @@ MCParagraph::MCParagraph()
 	
 	// MP-2013-09-02: [[ FasterField ]] Paragraphs start off needing layout.
 	needs_layout = true;
+	m_md_reveal = 0;
+	m_md_kind = 0;
+	m_md_fence_length = 0;
+	m_md_setext_shape = 0;
+	m_md_left = 0;
+	m_md_first = 0;
+	m_md_fence_char = 0;
+	m_md_fence_after = false;
+	m_md_delimiter_shape = false;
+	m_md_revealed = false;
+	m_md_table = nil;
 
 	// MW-2012-01-25: [[ ParaStyles ]] All attributes are unset to begin with.
 	attrs = nil;
@@ -125,6 +136,17 @@ MCParagraph::MCParagraph(const MCParagraph &pref) : MCDLlist(pref)
 	
 	// MP-2013-09-02: [[ FasterField ]] Paragraphs start off needing layout.
 	needs_layout = true;
+	m_md_reveal = 0;
+	m_md_kind = 0;
+	m_md_fence_length = 0;
+	m_md_setext_shape = 0;
+	m_md_left = 0;
+	m_md_first = 0;
+	m_md_fence_char = 0;
+	m_md_fence_after = false;
+	m_md_delimiter_shape = false;
+	m_md_revealed = false;
+	m_md_table = nil;
     base_direction = pref.base_direction;
 }
 
@@ -141,6 +163,7 @@ MCParagraph::~MCParagraph()
 	deletelines();
 
 	clearattrs();
+	mdfree();
 }
 
 MCBlock* MCParagraph::AppendText(MCStringRef p_string)
@@ -975,6 +998,10 @@ bool MCParagraph::layout(bool p_force, bool p_check_redraw)
 	if (!needs_layout && !p_force)
 		return false;
 
+	// Live Markdown: the styling is derived from the text, so redo it first.
+	if (parent != nil && parent -> getlivemarkdown())
+		mdrestyle();
+
     uindex_t t_count = 0;
     if (p_check_redraw)
         t_count = countlines();
@@ -1479,6 +1506,17 @@ void MCParagraph::draw(MCDC *dc, int2 x, int2 y, uint2 fixeda,
 		dc -> setforeground(t_color);
 		dc -> fillrect(t_inner_border_rect);
 		parent->setforeground(dc, DI_FORE, False, True);
+	}
+
+	// Live Markdown: the line of a rule, or the grid of a table row.
+	if (m_md_kind != 0 && parent -> getlivemarkdown())
+	{
+		// The grid of a table row is drawn round its padding.
+		MCRectangle t_md_rect;
+		t_md_rect = t_inner_rect;
+		t_md_rect . y -= mdrowpadding();
+		t_md_rect . height += 2 * mdrowpadding();
+		mddraw(dc, t_md_rect, t_inner_rect . x + computelineinneroffset(t_inner_rect . width, lines));
 	}
 
 	// Compute the top of the first line.

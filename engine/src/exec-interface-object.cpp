@@ -368,6 +368,7 @@ static const PropList fieldprops[] =
         {"hintText", P_HINT_TEXT},
         {"htmlText", P_HTML_TEXT},
         {"markdownText", P_MARKDOWN_TEXT},
+        {"liveMarkdown", P_LIVE_MARKDOWN},
         {"id", P_ID},
         {"ink", P_INK},
         {"innerGlow", P_BITMAP_EFFECT_INNER_GLOW},

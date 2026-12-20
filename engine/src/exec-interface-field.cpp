@@ -1828,6 +1828,40 @@ void MCField::SetEffectiveRectangle(MCExecContext& ctxt, MCRectangle p_rect)
     Redraw(true, textx, texty);
 }
 
+void MCField::GetLiveMarkdown(MCExecContext& ctxt, bool& r_setting)
+{
+    r_setting = m_live_markdown;
+}
+
+void MCField::SetLiveMarkdown(MCExecContext& ctxt, bool p_setting)
+{
+    if (m_live_markdown == p_setting)
+        return;
+    
+    m_live_markdown = p_setting;
+    
+    // The styling of every paragraph is either derived from its text now, or
+    // dropped again.
+    MCParagraph *t_paragraph = paragraphs;
+    if (t_paragraph != nil)
+    {
+        do
+        {
+            if (!p_setting)
+                t_paragraph -> mdclear();
+            t_paragraph -> layoutchanged();
+            t_paragraph = t_paragraph -> next();
+        }
+        while (t_paragraph != paragraphs);
+    }
+    
+    if (opened)
+    {
+        do_recompute(true);
+        layer_redrawall();
+    }
+}
+
 void MCField::GetVerticalTextAlign(MCExecContext& ctxt, intenum_t& r_align)
 {
     r_align = static_cast<intenum_t>(vertical_align);

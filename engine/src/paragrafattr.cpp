@@ -925,6 +925,9 @@ int32_t MCParagraph::gethpadding(void) const
 // MW-2012-03-19: [[ Bug 10069 ]] The vertical padding always defaults to zero.
 int32_t MCParagraph::getvpadding(void) const
 {
+	// Live Markdown: room above and below the text of a table row.
+	if (m_md_kind != 0 && parent -> getlivemarkdown() && mdrowpadding() != 0)
+		return mdrowpadding();
 	if (attrs != nil && (attrs -> flags & PA_HAS_PADDING) != 0)
 		return attrs -> padding;
 	return 0;
@@ -934,6 +937,9 @@ int32_t MCParagraph::getfirstindent(void) const
 {
 	if (getvgrid())
 		return 0;
+	// Live Markdown: a list item or blockquote has a hanging indent.
+	if (m_md_left != 0 && parent -> getlivemarkdown())
+		return m_md_first;
 	if (attrs != nil && (attrs -> flags & PA_HAS_FIRST_INDENT) != 0)
 		return attrs -> first_indent;
 	return parent -> getfirstindent();
@@ -941,6 +947,9 @@ int32_t MCParagraph::getfirstindent(void) const
 
 int32_t MCParagraph::getleftindent(void) const
 {
+	// Live Markdown: a list item or blockquote is indented.
+	if (m_md_left != 0 && parent -> getlivemarkdown())
+		return m_md_left;
 	if (attrs != nil && (attrs -> flags & PA_HAS_LEFT_INDENT) != 0)
 		return attrs -> left_indent;
 	return 0;
@@ -1005,6 +1014,10 @@ bool MCParagraph::gethgrid(void) const
 bool MCParagraph::getdontwrap(void) const
 {
 	if (getvgrid())
+		return true;
+
+	// Live Markdown: a table row is one line.
+	if (mdistablerow() && parent -> getlivemarkdown())
 		return true;
 
 	if (attrs != nil && (attrs -> flags & PA_HAS_DONT_WRAP) != 0)

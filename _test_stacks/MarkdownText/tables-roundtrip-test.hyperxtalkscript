@@ -1,0 +1,34 @@
+script "revMdTableTest"
+on startup
+   local tDir, tMd, tOut, tMd2, tLog
+   put $MDT_DIR into tDir
+   put textDecode(URL ("binfile:" & tDir & "/sample.md"), "utf8") into tMd
+   try
+      create invisible stack "mdt"
+      set the rect of stack "mdt" to 0,0,640,520
+      set the defaultStack to "mdt"
+      create field "f"
+      set the rect of field "f" to 10,10,630,510
+      set the textSize of field "f" to 14
+      if $MDT_OPEN is "1" then go invisible stack "mdt"
+      set the markdownText of field "f" to tMd
+      put "TEXT:" & cr & the text of field "f" & cr into tLog
+      repeat with i = 1 to the number of lines of field "f"
+         put "L" & i & " vGrid=" & the vGrid of line i of field "f" & " hGrid=" & the hGrid of line i of field "f" \
+               & " tabs=" & the tabStops of line i of field "f" & " align=" & the tabAlign of line i of field "f" & cr after tLog
+      end repeat
+      put the markdownText of field "f" into tOut
+      put "EXPORT:" & cr & tOut & cr after tLog
+      set the markdownText of field "f" to tOut
+      put the markdownText of field "f" into tMd2
+      put "ROUNDTRIP STABLE: " & (tMd2 is tOut) & cr after tLog
+      if $MDT_OPEN is "1" then
+         export snapshot from card 1 of stack "mdt" at size 1280,1040 to file (tDir & "/table.png") as PNG
+         put "SNAPSHOT: " & the result & cr after tLog
+      end if
+   catch tErr
+      put "ERROR: " & tErr & cr after tLog
+   end try
+   put textEncode(tLog, "utf8") into URL ("binfile:" & tDir & "/log.txt")
+   quit
+end startup

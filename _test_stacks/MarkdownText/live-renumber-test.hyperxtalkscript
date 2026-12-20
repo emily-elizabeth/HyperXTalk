@@ -1,0 +1,75 @@
+script "revMdRenumTest"
+local sDir, sLog
+on logLine pText
+   put pText & cr after sLog
+end logLine
+on snap pName
+   export snapshot from card 1 of stack "mdf" at size 1000,500 to file (sDir & "/renum-" & pName & ".png") as PNG
+end snap
+on startup
+   put $MDT_DIR into sDir
+   try
+      create invisible stack "mdf"
+      set the rect of stack "mdf" to 0,0,500,250
+      set the defaultStack to "mdf"
+      create field "f"
+      set the rect of field "f" to 10,10,490,240
+      set the textSize of field "f" to 14
+      set the fixedLineHeight of field "f" to false
+      go invisible stack "mdf"
+      choose browse tool
+      set the liveMarkdown of field "f" to true
+      set the text of field "f" to "Intro" & cr & cr & "1. one" & cr & "2. two" & cr & "3. three" & cr & cr & "- alpha" & cr & "- beta"
+      -- insert an item after "1. one"
+      select after line 3 of field "f"
+      type return
+      type "inserted"
+      logLine "1 insert after item 1:" & cr & line 3 to 6 of field "f"
+      logLine "  caret: " & the selectedChunk
+      -- delete the inserted item: select the whole line with its return and delete
+      select char 1 to -1 of line 4 of field "f"
+      type numToCodepoint(8)
+      type numToCodepoint(8)
+      logLine "2 after deleting that item:" & cr & line 3 to 6 of field "f"
+      -- take the list to ten items so a number gets wider
+      select after line 5 of field "f"
+      repeat with i = 4 to 10
+         type return
+         type "item" && i
+      end repeat
+      select after line 3 of field "f"
+      type return
+      type "pushed"
+      logLine "3 ten items then insert after item 1:" & cr & line 3 to 13 of field "f"
+      logLine "  caret: " & the selectedChunk
+      -- delete the first item: the list must start at 1 again
+      select char 1 to -1 of line 3 of field "f"
+      type numToCodepoint(8)
+      type numToCodepoint(127)
+      logLine "4 after deleting the first item:" & cr & line 3 to 5 of field "f"
+      -- type a list that starts at 5, with a nested numbered list
+      select after line -1 of field "f"
+      type return
+      type return
+      type return
+      type "5. five"
+      type return
+      type "six"
+      type return
+      type "  3. nested"
+      type return
+      type "nested two"
+      logLine "5 typed list starting at 5 with nested items:" & cr & line -4 to -1 of field "f"
+      select after char 6 of line -4 of field "f"
+      snap "number-caret-in-line"
+      -- bullets: caret in the middle of an item
+      put lineOffset("- alpha", the text of field "f") into tLine
+      select after char 5 of line tLine of field "f"
+      snap "bullet-caret-mid-line"
+      logLine "done"
+   catch tErr
+      logLine "ERROR: " & tErr
+   end try
+   put textEncode(sLog, "utf8") into URL ("binfile:" & sDir & "/renum-log.txt")
+   quit
+end startup

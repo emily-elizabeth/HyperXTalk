@@ -64,6 +64,8 @@ MCBlock::MCBlock(void)
 {
 	parent = NULL;
 	flags = F_CLEAR|F_HAS_UNICODE;
+	m_md_width = -1;
+	m_md_glyph = 0;
 	atts = NULL;
 	m_index = m_size = 0;
 	width = 0;
@@ -87,6 +89,8 @@ MCBlock::MCBlock(const MCBlock &bref) : MCDLlist(bref)
 {
 	parent = bref.parent;
 	flags = bref.flags;
+	m_md_width = bref.m_md_width;
+	m_md_glyph = bref.m_md_glyph;
 	if (flags & F_HAS_ATTS)
 	{
 		atts = new (nothrow) Blockatts;
@@ -197,7 +201,7 @@ IO_stat MCBlock::load(IO_handle stream, uint32_t version, bool is_ext)
 		flags &= ~F_HAS_METADATA;
 	
 	// MW-2012-01-26: [[ FlaggedField ]] Make sure we ignore the setting of FLAGGED flag.
-	flags &= ~F_FLAGGED;
+	flags &= ~(F_FLAGGED | F_MD_MARKUP | F_MD_HIDDEN);
 
 	if (atts == NULL)
 		atts = new (nothrow) Blockatts;
@@ -408,7 +412,7 @@ IO_stat MCBlock::save(IO_handle stream, uint4 p_part, uint32_t p_version)
 		
 	flags &= ~F_VISITED;
 	// MW-2012-01-26: [[ FlaggedField ]] Make sure we don't save the flagged flag.
-	flags &= ~F_FLAGGED;
+	flags &= ~(F_FLAGGED | F_MD_MARKUP | F_MD_HIDDEN);
 	
     // The "has unicode" flag depends on whether the paragraph is native
 	bool t_is_unicode;
@@ -643,7 +647,7 @@ Boolean MCBlock::sameatts(MCBlock *bptr, bool p_persistent_only)
 	uint32_t t_flags;
 	t_flags = F_HAS_ALL_FATTR | F_HAS_COLOR | F_HAS_METADATA | F_HAS_SHIFT | F_HAS_BACK_COLOR | F_HAS_LINK | F_HAS_UNICODE;
 	if (!p_persistent_only)
-		t_flags |= F_HILITED | F_FLAGGED | F_VISITED;
+		t_flags |= F_HILITED | F_FLAGGED | F_VISITED | F_MD_MARKUP | F_MD_HIDDEN;
 
 	// If the flags don't match, we can't be the same.
 	if ((flags & t_flags) != (bptr -> flags & t_flags))
@@ -651,6 +655,11 @@ Boolean MCBlock::sameatts(MCBlock *bptr, bool p_persistent_only)
 
 	// If either block has an image, we treat them as different blocks.
 	if (flags & F_HAS_IMAGE || bptr->flags & F_HAS_IMAGE)
+		return False;
+
+	// Live Markdown: blocks with an explicit width or a substitute character
+	//   are never merged.
+	if (!p_persistent_only && (ismdspecial() || bptr -> ismdspecial()))
 		return False;
 
 	// MW-2012-02-17: [[ SplitTextAttrs ]] CHeck to see if all the font attrs
@@ -737,13 +746,14 @@ static bool MCUnicodeCanBreakBetween(uint2 x, uint2 y)
 bool MCBlock::fit(coord_t x, coord_t maxwidth, findex_t& r_break_index, bool& r_break_fits)
 {
 	// If the block of zero length, then it can't be broken and must be kept with previous blocks.
-	if (m_size == 0)
+	// Hidden Markdown markup takes no room, so it is treated the same way.
+	if (m_size == 0 || ishiddenmarkup() || ismdspecial())
 	{
 		if (next() != parent -> getblocks())
 			r_break_fits = false;
 		else
 			r_break_fits = true;
-		r_break_index = m_index;
+		r_break_index = m_index + m_size;
 		return true;
 	}
 			
@@ -1283,6 +1293,20 @@ void MCBlock::drawstring(MCDC *dc, coord_t x, coord_t p_cell_left, coord_t p_cel
 // SN-2014-08-13: [[ Bug 13016 ]] Added a parameter for the left of the cell
 void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t si, findex_t ei, MCStringRef p_string, uint2 pstyle, uint32_t p_border_flags)
 {
+	// Hidden Markdown markup is not drawn, nor is the text of a block that
+	// only takes up room.
+	if (ishiddenmarkup() || m_md_width >= 0)
+		return;
+
+	// Live Markdown: a substitute character is drawn in place of the text.
+	if (m_md_glyph != 0)
+	{
+		MCAutoStringRef t_glyph;
+		if (MCStringCreateWithChars(&m_md_glyph, 1, &t_glyph))
+			dc -> drawtext(x, y, *t_glyph, m_font, false);
+		return;
+	}
+
 	if (flags & F_HAS_SHIFT)
 		y += atts->shift;
 
@@ -1824,8 +1848,21 @@ findex_t MCBlock::GetCursorIndex(coord_t x, Boolean chunk, Boolean last, bool mo
 
 coord_t MCBlock::getsubwidth(MCDC *dc, coord_t x /* IGNORED */, findex_t i, findex_t l)
 {
-	if (l == 0)
+	if (l == 0 || ishiddenmarkup())
 		return 0;
+	if (m_md_width >= 0)
+		return m_size != 0 ? m_md_width * l / m_size : 0;
+	if (m_md_glyph != 0)
+	{
+		// The whole width once the range covers the block, so that the caret
+		// sits on one side of the character or the other.
+		if (i + l < m_index + m_size)
+			return 0;
+		MCAutoStringRef t_glyph;
+		if (!MCStringCreateWithChars(&m_md_glyph, 1, &t_glyph))
+			return 0;
+		return MCFontMeasureTextFloat(m_font, *t_glyph, parent -> getparent() -> getstack() -> getdevicetransform());
+	}
 	if (flags & F_HAS_IMAGE && atts->image != NULL)
 		return atts->image->getrect().width;
 	else

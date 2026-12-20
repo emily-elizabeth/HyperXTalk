@@ -733,6 +733,9 @@ void MCField::replacecursor(Boolean force, Boolean goal)
 	if (!opened)
 		return;
 
+	// Live Markdown: the markup around the caret is shown, the rest hidden.
+	mdupdatereveal();
+
 	MCRectangle drectp, drects;
 
     // If password mode is active, set up the bullet display on the focused paragraph
@@ -2037,6 +2040,17 @@ void MCField::updateparagraph(Boolean flow, Boolean all, Boolean dodraw)
 		
 		// MW-2012-01-25: [[ ParaStyles ]] Get the paragraph to flow itself.
 		focusedparagraph -> layout(all);
+
+		// Live Markdown: if that changed how other paragraphs should look,
+		//   lay the field out again.
+		if (m_live_markdown && m_md_cascade)
+		{
+			do_recompute(false);
+			focusedy = paragraphtoy(focusedparagraph);
+			layer_redrawall();
+			focusedparagraph->clean();
+			return;
+		}
 		uint2 newheight = focusedparagraph->getheight(fixedheight);
 		if (newheight != oldheight)
 		{
@@ -2385,6 +2399,8 @@ void MCField::freturn(Field_translations function, MCStringRef p_string, KeySym 
 		focusedparagraph = focusedparagraph->next();
 		firstparagraph = lastparagraph = NULL;
 		updateparagraph(True, False);
+		// Live Markdown: carry a list on to the new line.
+		mdcontinuelist();
 		replacecursor(True, True);
 		state |= CS_CHANGED;
 

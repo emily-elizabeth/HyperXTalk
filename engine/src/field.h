@@ -259,6 +259,12 @@ private:
     MCInterfaceFieldVerticalAlign vertical_align : 2;
 
     bool m_password_field : 1;
+    // Live Markdown: the text is Markdown source, styled as it is typed.
+    bool m_live_markdown : 1;
+    bool m_in_md_reveal : 1;
+    // Set while laying out when a paragraph asks for its neighbours to be
+    // laid out again.
+    bool m_md_cascade : 1;
     // When true, renders a show/hide eye icon in the field's right margin.
     // Clicking the icon toggles m_password_field and sends passwordToggleClicked.
     bool m_password_toggle : 1;
@@ -411,6 +417,13 @@ public:
 	void openparagraphs();
 	void closeparagraphs(MCParagraph *pgptr);
 	MCParagraph *getparagraphs(void) {return paragraphs;}
+	MCParagraph *getfocusedparagraph(void) {return focusedparagraph;}
+	bool getlivemarkdown(void) const {return m_live_markdown;}
+	// Live Markdown: show the markup around the caret and hide the rest.
+	void mdupdatereveal(void);
+	void mdcascade(void) {m_md_cascade = true;}
+	void mdcontinuelist(void);
+	void mdrenumber(void);
 	void gettabs(uint2 *&t, uint2 &n, Boolean &fixed);
     void gettabaligns(intenum_t *&t, uint16_t &n);
 	void getlisttabs(int32_t& r_first, int32_t& r_second);
@@ -831,6 +844,8 @@ public:
     void GetPageHeights(MCExecContext& ctxt, uindex_t& r_count, uinteger_t*& r_heights);
     void GetPageRanges(MCExecContext& ctxt, MCInterfaceFieldRanges& r_ranges);
     
+    void GetLiveMarkdown(MCExecContext& ctxt, bool& r_setting);
+    void SetLiveMarkdown(MCExecContext& ctxt, bool p_setting);
     void GetVerticalTextAlign(MCExecContext& ctxt, intenum_t& r_align);
     void SetVerticalTextAlign(MCExecContext& ctxt, intenum_t p_align);
     void GetKeyboardType(MCExecContext& ctxt, intenum_t& r_type);

@@ -168,6 +168,22 @@ class MCParagraph : public MCDLlist
 	uint1 state;
 	// MP-2013-09-02: [[ FasterField ]] If true, it means the paragraph needs layout.
 	bool needs_layout : 1;
+	// Live Markdown: a hash of which markup is hidden, as last styled.
+	uint32_t m_md_reveal;
+	// Live Markdown: what kind of paragraph this is, whether a code fence is
+	//   open after it, whether its text has the shape of a table delimiter
+	//   row, whether it was styled with the caret in it, and its table columns.
+	uint8_t m_md_kind;
+	uint8_t m_md_fence_length;
+	uint8_t m_md_setext_shape;
+	// Live Markdown: the indent of a list item or blockquote.
+	int16_t m_md_left;
+	int16_t m_md_first;
+	unichar_t m_md_fence_char;
+	bool m_md_fence_after : 1;
+	bool m_md_delimiter_shape : 1;
+	bool m_md_revealed : 1;
+	struct MCParagraphMdTable *m_md_table;
 	// MW-2012-01-25: [[ ParaStyles ]] This paragraphs collection of attrs.
 	MCParagraphAttrs *attrs;
     MCTextDirection base_direction;
@@ -910,6 +926,22 @@ public:
     void setDirty() { state |= PS_LINES_NOT_SYNCHED; }
 
     void layoutchanged() { needs_layout = true; }
+
+    // Live Markdown (fieldmarkdown.cpp). mdrestyle rebuilds the blocks from the
+    // Markdown in the text; mdrevealchanged says whether moving the caret has
+    // changed which markup should be hidden; mdclear drops the styling.
+    void mdrestyle(void);
+    bool mdrevealchanged(void);
+    void mdclear(void);
+    findex_t mdcaret(void);
+    bool mdparse(struct md_live_t& ctxt);
+    void mdfree(void);
+    bool mdistablerow(void) const;
+    int32_t mdrowpadding(void) const;
+    bool mdlistitem(findex_t& r_indent, bool& r_ordered, uint32_t& r_number);
+    bool mdsetnumber(uint32_t p_number);
+    void mddraw(MCDC *dc, const MCRectangle& p_inner, int32_t p_x);
+    bool mdlistmarker(MCStringRef& r_marker, bool& r_empty);
     bool getneedslayout() { return needs_layout; }
     
     //////////
