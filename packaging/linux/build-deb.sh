@@ -328,6 +328,40 @@ Categories=Development;IDE;
 StartupWMClass=hyperxtalk
 DESKTOP
 
+# --- AppStream metainfo (description + screenshot for software centres) ---
+mkdir -p "$PKGROOT/usr/share/metainfo"
+cat > "$PKGROOT/usr/share/metainfo/hyperxtalk.metainfo.xml" <<METAINFO
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>hyperxtalk</id>
+  <name>HyperXTalk</name>
+  <summary>Cross-platform x-talk development environment</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>
+      HyperXTalk is an English-like scripting language and IDE for building
+      desktop applications.
+    </p>
+  </description>
+  <launchable type="desktop-id">hyperxtalk.desktop</launchable>
+  <url type="homepage">https://hyperxtalk.com</url>
+  <categories>
+    <category>Development</category>
+    <category>IDE</category>
+  </categories>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The HyperXTalk IDE with the script editor, project browser and property inspector</caption>
+      <image>https://hyperxtalk.com/hyperxtalk-ide.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="$VERSION"/>
+  </releases>
+</component>
+METAINFO
+
 # --- Icons ---
 ICON_SRC="$REPO_ROOT/Installer/application-1024.png"
 ICON_ROOT="$PKGROOT/usr/share/icons/hicolor"
@@ -445,10 +479,10 @@ Depends: $SHLIBS_DEPENDS
 Recommends: $RECOMMENDS
 Section: devel
 Priority: optional
-Homepage: https://github.com/emily-elizabeth/HyperXTalk
+Homepage: https://hyperxtalk.com
 Description: Cross-platform x-talk development environment
  HyperXTalk is an English-like scripting language and IDE for building
- desktop and mobile applications.
+ desktop applications.
  .
  This package contains the IDE, the LiveCode Builder toolchain and the
  standalone engine for building Linux $RUNTIME_ARCH applications.
