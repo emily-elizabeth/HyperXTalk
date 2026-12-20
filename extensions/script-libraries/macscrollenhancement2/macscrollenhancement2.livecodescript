@@ -28,7 +28,7 @@ Author: HyperXTalk
 
 Type: library
 
-Version: 1.0.2
+Version: 1.0.3
 
 Description:
 Generic smooth-scroll library for HyperXTalk.
@@ -46,6 +46,11 @@ every caller has disabled it.
 1.0.2: DataGrids are scrolled through their own dgVScroll property, and
 the engine's wheel keys are swallowed by a front script while a grid is
 the smooth-scroll target, so grids are not scrolled twice.
+
+1.0.3: A field with nothing to scroll, and a button, image, graphic or
+scrollbar, no longer end the search for a scroll target: the group they
+are in is scrolled. The property inspector did not scroll with the mouse
+over its labels and value boxes.
 */
 
 -- ---------------------------------------------------------------------------
@@ -96,7 +101,7 @@ Returns the long id of the best scrollable control under the mouse,
 or empty if there is none. Walks up the owner chain from mouseControl
 to find the first eligible control:
 - A DataGrid, when the mouse is over any control inside one.
-- A field (always potentially scrollable) - except fields inside a
+- A field with text out of sight - except fields inside a
 group named "Gutter" (line-number display in the script editor).
 - A group that has vScrollbar or hScrollbar set to true.
 */
@@ -140,6 +145,24 @@ function seGetScrollTarget
 
    if tControl is empty then return empty
 
+   return seScrollTargetOfControl(tControl)
+end seGetScrollTarget
+
+/**
+seScrollTargetOfControl pControl
+Returns the long id of the control that scrolling with the mouse over
+pControl should move, or empty if there is none. Walks up the owner chain
+from pControl to the first control that can scroll: see seGetScrollTarget.
+
+A field counts only while it has something to scroll. A field that shows
+all of its text (a label, a one-line value box) and a button, image,
+graphic or scrollbar are passed over for the group they are in, so a
+scrolling group full of them scrolls wherever the mouse is over it.
+*/
+function seScrollTargetOfControl pControl
+   local tControl
+   put pControl into tControl
+
    -- DataGrids: any control inside one answers "the dgControl" with the grid
    -- group's long id. Scroll the grid, not the row field under the mouse.
    local tGrid
@@ -160,9 +183,19 @@ function seGetScrollTarget
          put the long id of the owner of tControl into tParent
          if the name of tParent is ("group" && quote & "Gutter" & quote) then
             put tParent into tControl   -- continue walking up from the gutter group
-         else
+         else if _seFieldCanScroll(tControl) then
             return tControl
+         else
+            -- Nothing to scroll in this field: the smooth scroll would be
+            -- applied to it, do nothing, and keep the wheel from whatever
+            -- group the field is in (the property inspector's rows are
+            -- nearly all fields). Walk up instead.
+            put tParent into tControl
          end if
+
+      else if tKind is among the words of "button image graphic scrollbar player EPS" then
+         -- Never scrolls itself - walk up.
+         put the long id of the owner of tControl into tControl
 
       else if tKind is "group" or tKind is "widget" then
          -- Exclude the browser widget since it is a native control handled by the OS
@@ -195,7 +228,19 @@ function seGetScrollTarget
 
       if tControl is empty then return empty
    end repeat
-end seGetScrollTarget
+end seScrollTargetOfControl
+
+-- Whether a field has text out of sight, down or across.
+private function _seFieldCanScroll pField
+   local tHeight, tWidth
+   put the height of pField into tHeight
+   put the width of pField into tWidth
+   if the hScrollbar of pField then subtract the scrollbarWidth of pField from tHeight
+   if the vScrollbar of pField then subtract the scrollbarWidth of pField from tWidth
+   if the formattedHeight of pField > tHeight then return true
+   if the dontWrap of pField and the formattedWidth of pField > tWidth then return true
+   return false
+end _seFieldCanScroll
 
 /**
 seSyncGutter pScrolledControl, pNewV
