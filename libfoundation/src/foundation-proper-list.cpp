@@ -1281,6 +1281,8 @@ bool __MCProperListInitialize(void)
 void __MCProperListFinalize(void)
 {
 	MCValueRelease(kMCEmptyProperList);
+	// OXT-Beyond: forgotten, as kMCEmptyArray is (__MCArrayFinalize)
+	kMCEmptyProperList = nil;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

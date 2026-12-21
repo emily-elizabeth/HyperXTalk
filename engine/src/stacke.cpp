@@ -390,7 +390,7 @@ void MCStack::effectrect(const MCRectangle& p_area, Boolean& r_abort)
 		// Initialize CoreImage of QTEffects if needed.
 		if (t_effects -> type != VE_PLAIN)
 		{
-            MCAutoPointer<char> t_name;
+            MCAutoMallocPointer<char> t_name;
             /* UNCHECKED */ MCStringConvertToCString(t_effects -> name, &t_name);
 #ifdef _MAC_DESKTOP
 			// IM-2013-08-29: [[ ResIndependence ]] use scaled effect rect for CI effects

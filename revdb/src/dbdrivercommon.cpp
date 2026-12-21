@@ -41,8 +41,10 @@ DBField::DBField()
 
 DBField::~DBField()
 {
+	// OXT-Beyond: a field's own buffer is C heap memory in every driver
+	//   (malloc, and realloc in ODBC's), so it is freed with free, not delete.
 	if (freeBuffer)
-		delete data;
+		free(data);
 
 	data = NULL;
 }

@@ -768,8 +768,10 @@ struct MCWindowsSystem: public MCSystemInterface
 					handle = FindFirstFileA(buff, &wfd);
 					if (handle == INVALID_HANDLE_VALUE)
 					{
-						delete longpath;
-						delete shortpath;
+						// longpath is from new[] and shortpath from strdup
+						// (malloc), so each is freed by its own allocator.
+						delete[] longpath;
+						free(shortpath);
 						return false;
 					}
 					strcat(longpath, wfd.cFileName);
@@ -789,8 +791,9 @@ struct MCWindowsSystem: public MCSystemInterface
 				p++;
 		}
 		MCU_path2std(longpath);
-		delete shortpath;
+		free(shortpath);
 		/* UNCHECKED */ MCStringCreateWithCString(longpath, r_long_path);
+		delete[] longpath;
 		return false;
 	}
 
@@ -814,7 +817,7 @@ struct MCWindowsSystem: public MCSystemInterface
 		MCS_resolvepath(&t_path_string, &t_newpath_string);
 		if (!GetShortPathNameA(MCStringGetCString(*t_newpath_string), shortpath, PATH_MAX))
 		{
-			delete shortpath;
+			delete[] shortpath;
 			shortpath = nil;
 		}
 		else
@@ -827,7 +830,8 @@ struct MCWindowsSystem: public MCSystemInterface
 	bool ShortFilePath(MCStringRef p_path, MCStringRef& r_short_path)
 	{
 		MCAutoStringRef t_path;
-		MCAutoPointer<char> t_short_path;
+		// (new[] in ShortFilePath above)
+		MCAutoPointer<char[]> t_short_path;
 		t_short_path = ShortFilePath(MCStringGetCString(p_path));
 		return *t_short_path != nil && MCStringCreateWithCString(*t_short_path, r_short_path);
 	}
@@ -1362,3 +1366,8 @@ void MCPlatformShareContent(MCPlatformWindowRef, MCPlatformShareType, MCValueRef
 
 
 
+// OXT-Beyond: Windows has no file modes; a file takes the access list of the
+// folder it is made in (the sessionSavePath).
+void MCSystemMakeFilePrivate(MCSystemFileHandle *p_file)
+{
+}

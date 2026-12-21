@@ -45,5 +45,5 @@ it by getting the <sessionID> property.
 > mode (Server).
 
 References: sessionSavePath (property), sessionLifetime (property),
-sessionName (property)
+sessionName (property), sessionStrictMode (property)
 

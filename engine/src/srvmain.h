@@ -33,6 +33,21 @@ extern MCStringRef MCsessionsavepath;
 extern MCStringRef MCsessionname;
 extern MCStringRef MCsessionid;
 extern uint32_t MCsessionlifetime;
+// OXT-Beyond: the sessionCookieSecure and the sessionCookieSameSite
+extern bool MCsessioncookiesecure;
+extern intenum_t MCsessioncookiesamesite;
+// OXT-Beyond: the sessionStrictMode
+extern bool MCsessionstrictmode;
+
+// OXT-Beyond: the values of the sessionCookieSameSite (the SameSite attribute
+// of the session cookie); None leaves the attribute out, as before.
+enum MCServerCookieSameSite
+{
+	kMCServerCookieSameSiteNone,
+	kMCServerCookieSameSiteLax,
+	kMCServerCookieSameSiteStrict,
+	kMCServerCookieSameSiteCrossSite,
+};
 
 extern char **MCservercgiheaders;
 extern uint32_t MCservercgiheadercount;
@@ -46,6 +61,8 @@ typedef struct mcservercookie_t
 	uint32_t expires;
 	bool secure;
 	bool http_only;
+	// OXT-Beyond: a MCServerCookieSameSite (zero: no SameSite attribute)
+	intenum_t same_site;
 } MCServerCookie;
 
 extern MCServerCookie *MCservercgicookies;

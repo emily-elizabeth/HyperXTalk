@@ -193,7 +193,7 @@ bool MCSystemOpenElevatedProcess(MCStringRef p_command, int32_t& r_pid, int32_t&
 
 	// Convert the command string into the system encoding so that we can pass
 	// Unicode unscathed (hopefully)
-	MCAutoPointer<char> t_command;
+	MCAutoMallocPointer<char> t_command;
     size_t t_command_len;
 	/* UNCHECKED */ MCStringConvertToSysString(p_command, &t_command, t_command_len);
 	
@@ -224,7 +224,7 @@ bool MCSystemOpenElevatedProcess(MCStringRef p_command, int32_t& r_pid, int32_t&
 	if (t_pid == 0)
 	{
 		// We must escape MCcmd to make gksu plays nice.
-        MCAutoPointer<char> t_unescaped_cmd;
+        MCAutoMallocPointer<char> t_unescaped_cmd;
         MCAutoArray<char> t_escaped_cmd;
 		size_t t_unescaped_len;
 		uindex_t t_escaped_len = 0;
@@ -250,7 +250,7 @@ bool MCSystemOpenElevatedProcess(MCStringRef p_command, int32_t& r_pid, int32_t&
 		}
 
 		// Construct the command line for the bootstrap.
-		MCAutoPointer<char> t_command_line;
+		MCAutoMallocPointer<char> t_command_line;
 		if (t_success)
 			t_success = MCCStringFormat(&t_command_line, "%s -elevated-slave \"%s\"", t_escaped_cmd.Ptr(), *t_fifo_name);
 

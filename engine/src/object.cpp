@@ -2236,7 +2236,7 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
 	{
 		if (MCnoui)
 		{
-            MCAutoPointer<char> t_mccmd;
+            MCAutoMallocPointer<char> t_mccmd;
             if (!MCStringConvertToCString(MCcmd, &t_mccmd))
                 return ES_ERROR;
             
@@ -2247,7 +2247,7 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
             if (!names(P_NAME, &t_object))
                 return ES_ERROR;
             
-            MCAutoPointer<char> t_object_name;
+            MCAutoMallocPointer<char> t_object_name;
             if (!MCStringConvertToCString((MCStringRef)*t_object, &t_object_name))
                 return ES_ERROR;
             
@@ -3102,8 +3102,11 @@ void MCObject::alloccolors()
 	}
 }
 
-MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_size, MCGFloat p_scale_factor, bool p_with_effects)
+MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_size, MCGFloat p_scale_factor, bool p_with_effects, bool *r_failed)
 {
+	if (r_failed != nullptr)
+		*r_failed = false;
+
 	Chunk_term t_type;
 	t_type = gettype();
 
@@ -3143,12 +3146,26 @@ MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_si
 		t_context_height = p_size->y;
 	}
 
+	// A bitmap too big to make (more than 4 GiB, or more than there is
+	// memory for) used to be used regardless, and the engine crashed
+	// drawing into it; now the snapshot fails and the caller throws.
 	MCImageBitmap *t_bitmap = nil;
-	/* UNCHECKED */ MCImageBitmapCreate(ceil(t_context_width * p_scale_factor), ceil(t_context_height * p_scale_factor), t_bitmap);
+	if (!MCImageBitmapCreate(ceil(t_context_width * p_scale_factor), ceil(t_context_height * p_scale_factor), t_bitmap))
+	{
+		if (r_failed != nullptr)
+			*r_failed = true;
+		return NULL;
+	}
 	MCImageBitmapClear(t_bitmap);
 
 	MCGContextRef t_gcontext = nil;
-	/* UNCHECKED */ MCGContextCreateWithPixels(t_bitmap->width, t_bitmap->height, t_bitmap->stride, t_bitmap->data, true, t_gcontext);
+	if (!MCGContextCreateWithPixels(t_bitmap->width, t_bitmap->height, t_bitmap->stride, t_bitmap->data, true, t_gcontext))
+	{
+		MCImageFreeBitmap(t_bitmap);
+		if (r_failed != nullptr)
+			*r_failed = true;
+		return NULL;
+	}
 
 	// IM-2013-07-24: [[ ResIndependence ]] take snapshot at specified scale, rather than device scale
 	MCGContextScaleCTM(t_gcontext, p_scale_factor, p_scale_factor);
@@ -3162,6 +3179,14 @@ MCImageBitmap *MCObject::snapshot(const MCRectangle *p_clip, const MCPoint *p_si
 	// MW-2014-01-07: [[ bug 11632 ]] Use the offscreen variant of the context so its
 	//   type field is appropriate for use by the player.
 	MCContext *t_context = new (nothrow) MCOffscreenGraphicsContext(t_gcontext);
+	if (t_context == nil)
+	{
+		MCGContextRelease(t_gcontext);
+		MCImageFreeBitmap(t_bitmap);
+		if (r_failed != nullptr)
+			*r_failed = true;
+		return NULL;
+	}
 	t_context -> setclip(r);
 
 	// MW-2011-01-29: [[ Bug 9355 ]] Make sure we only open a control if it needs it!
@@ -4109,13 +4134,21 @@ IO_stat MCObject::extendedload(MCObjectInputStream& p_stream, uint32_t version, 
 		MCValueRelease(t_stack);
 	}
 	
+	// OXT-Beyond: Only a control has bitmap effects and a layerMode, and the
+	//   engine writes them only for one (extendedsave). A damaged stack file
+	//   can give them to a stack or a card, which this then wrote into as if
+	//   it were a control: into a stack's list of substacks, which it then
+	//   deleted through. Read them, as before, and keep them only for a
+	//   control.
 	if (t_stat == IO_NORMAL && (t_flags & OBJECT_EXTRA_BITMAPEFFECTS) != 0)
 	{
 		MCBitmapEffectsRef t_effects;
 		t_effects = NULL;
 		t_stat = MCBitmapEffectsUnpickle(t_effects, p_stream);
-		if (t_stat == IO_NORMAL)
+		if (t_stat == IO_NORMAL && gettype() >= CT_GROUP)
 			static_cast<MCControl *>(this) -> setbitmapeffects(t_effects);
+		else
+			MCBitmapEffectsClear(t_effects);
 	}
 	
 	// MW-2011-11-24: [[ LayerMode Save ]] If a layerMode byte is present then read it
@@ -4124,7 +4157,7 @@ IO_stat MCObject::extendedload(MCObjectInputStream& p_stream, uint32_t version, 
 	{
 		uint8_t t_mode_hint;
 		t_stat = p_stream . ReadU8(t_mode_hint);
-		if (t_stat == IO_NORMAL)
+		if (t_stat == IO_NORMAL && gettype() >= CT_GROUP)
 			static_cast<MCControl *>(this) -> layer_setmodehint((MCLayerModeHint)t_mode_hint);
 	}
 

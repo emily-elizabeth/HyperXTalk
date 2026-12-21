@@ -839,6 +839,97 @@ private:
 };
 
 /* This version of MCAutoPointer should be used when you need to
+ * manage memory from the C heap: what MCMemoryAllocate, MCMemoryNew and
+ * MCMemoryNewArray give (malloc), and so the strings libFoundation's
+ * converters give (MCStringConvertToCString, MCStringConvertToUTF8,
+ * MCStringConvertToSysString, MCStringConvertToNative, ...), and what a C
+ * library call such as _tempnam or realloc gives. It frees with
+ * MCMemoryDeallocate (free). MCAutoPointer frees with delete, which is
+ * undefined for memory from malloc: glibc and the Microsoft runtime let
+ * it pass, and AddressSanitizer reports it (alloc-dealloc-mismatch). Its
+ * interface is MCAutoPointer's. For example:
+ *
+ *     MCAutoMallocPointer<char> t_cstring;
+ *     if (!MCStringConvertToCString(p_string, &t_cstring))
+ *         return false;
+ *     puts(*t_cstring);
+ */
+template<typename T> class MCAutoMallocPointer
+{
+public:
+    typedef T* pointer;
+
+    constexpr MCAutoMallocPointer() = default;
+
+    constexpr MCAutoMallocPointer(decltype(nullptr)) {}
+
+    /* Construct the managed pointer using a specific value. */
+    constexpr MCAutoMallocPointer(pointer p) : m_ptr(p) {}
+
+    /* Construct managed pointer by moving a pointer from another
+     * managed pointer of the same type. */
+    MCAutoMallocPointer(MCAutoMallocPointer&& other) : m_ptr(other.Release()) {}
+
+    ~MCAutoMallocPointer() { Reset(); }
+
+    /* Free the managed pointer, and take ownership of the value
+     * provided.  Providing no value results in the managed pointer
+     * being cleared after calling Reset(). */
+    void Reset(pointer value = nullptr)
+    {
+        MCMemoryDeallocate(m_ptr);
+        m_ptr = value;
+    }
+
+    /* Relinquish ownership of the managed pointer.  The
+     * MCAutoMallocPointer is null after Release() is called. */
+    pointer Release() ATTRIBUTE_UNUSED
+    {
+        pointer t_result = m_ptr;
+        m_ptr = nullptr;
+        return t_result;
+    }
+
+    /* Test whether the MCAutoMallocPointer has been set. */
+    operator bool() const { return m_ptr != nullptr; }
+
+    /* Return the pointer managed by the MCAutoMallocPointer, or nullptr if
+     * there is no managed pointer. */
+    pointer Get() const { return m_ptr; }
+
+    MCAutoMallocPointer& operator=(MCAutoMallocPointer&& other)
+    {
+        Reset(other.Release());
+        return *this;
+    }
+
+	T*& operator & (void)
+	{
+		MCAssert(m_ptr == nil);
+		return m_ptr;
+	}
+
+	T* operator -> (void)
+	{
+		MCAssert(m_ptr != nil);
+		return m_ptr;
+	}
+
+	T *operator * (void) const
+	{
+		return m_ptr;
+	}
+
+	void Take(T*&r_ptr)
+	{
+        r_ptr = Release();
+	}
+
+private:
+	T *m_ptr = nullptr;
+};
+
+/* This version of MCAutoPointer should be used when you need to
  * manage a value created with the "new[]" operator.  For example:
  *
  *     MCAutoPointer<int[]> numbers;

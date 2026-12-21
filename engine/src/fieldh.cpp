@@ -982,7 +982,7 @@ MCParagraph *MCField::rtftoparagraphs(MCStringRef p_data)
 	t_paragraphs -> setparent(this);
 	t_paragraphs -> inittext();
 
-    MCAutoPointer<char> t_data;
+    MCAutoMallocPointer<char> t_data;
     /* UNCHECKED */ MCStringConvertToCString(p_data, &t_data);
 	RTFRead(*t_data, MCStringGetLength(p_data), converttoparagraphs, t_paragraphs);
 	

@@ -1,0 +1,76 @@
+Name: sessionStrictMode
+
+Type: property
+
+Syntax: set the sessionStrictMode to {true | false}
+
+Syntax: get the sessionStrictMode
+
+Summary:
+Specifies whether <start session> takes the session id a request's
+cookie names only for a session that already exists.
+
+Introduced: 9.7.1
+
+OS: mac, windows, linux
+
+Platforms: server
+
+Example:
+set the sessionStrictMode to true
+start session
+
+Value (bool):
+The <sessionStrictMode> is true or false. By default, it is false.
+
+Description:
+Use the <sessionStrictMode> property to keep the session ids of a site
+the server's own, so that another site cannot choose the id of a
+visitor's session (session fixation).
+
+The session id comes from the cookie the browser sends, and a browser
+sends whatever cookie it was given: another site, or a link, can give it
+one with an id of its choosing. By default, as it always has, <start
+session> takes any id the cookie names: when there is no session with
+that id for the visitor's address, it starts a new one under that id.
+Whoever chose the id then knows the id of the visitor's session, and
+once the visitor has signed in, that session is theirs too.
+
+When the <sessionStrictMode> is true, <start session> takes the id the
+cookie names only when there is a session with that id for the
+visitor's address that has not expired. Otherwise the session gets a
+new id, made by the server, and the cookie is set to it. A session that
+the server started goes on as before.
+
+An id that a script sets with the <sessionID> property before <start
+session> is the script's own, and is taken as it always was, whatever
+the <sessionStrictMode>.
+
+The property is off by default because a site may rely on the old
+behaviour, for example by keeping data of its own under a visitor's
+session id, which with the <sessionStrictMode> changes when the session
+has expired or the visitor's address has changed.
+
+Set the <sessionStrictMode> before the <start session> command. It is
+not saved anywhere: a site that wants it sets it on every request, for
+example in a file every page includes. It works like PHP's
+session.use_strict_mode.
+
+>*Note:* You do not need to alter any of the session properties in order
+> to start and use sessions. They provide a way for advanced users to
+> configure the way session work.
+
+>*Note:* The sessionStrictMode property can be read and set in every
+> engine, and has an effect only when running in CGI mode (Server).
+> Its name is not a reserved word: a variable, a custom property, and a
+> handler called as a command or as sessionStrictMode(...) are as they
+> were. A script function named sessionStrictMode can no longer be called
+> as "the sessionStrictMode".
+
+Changes:
+Added in HyperXTalk 0.9.17, from OpenXTalk-Beyond.
+
+References: sessionID (property), sessionCookieSecure (property),
+sessionCookieSameSite (property), sessionLifetime (property),
+sessionSavePath (property), start session (command),
+delete session (command)

@@ -54,7 +54,14 @@ void MCCdata::CloneData(const MCCdata& cref, MCField* p_new_owner)
 	if (cref.data != NULL && cref.data != (void *)1)
 	{
 		if (id & COMPACT_PARAGRAPHS)
-			data = strclone((char *)cref.data);
+		{
+			// OXT-Beyond: the compact text is a C string from the C heap
+			//   (IO_read_cstring_legacy), as is this copy of it; it was a
+			//   strclone (new[]) and freed with delete
+			char *t_copy = nil;
+			/* UNCHECKED */ MCCStringClone((const char *)cref.data, t_copy);
+			data = t_copy;
+		}
 		else
 		{
 			MCParagraph *paragraphs = NULL;
@@ -87,7 +94,7 @@ MCCdata::~MCCdata()
 	if (data != NULL && data != (void *)1)
 	{
 		if (id & COMPACT_PARAGRAPHS)
-			delete (char *)data;
+			MCMemoryDeallocate(data);
 		else
 		{
 			MCParagraph *paragraphs = (MCParagraph *)data;
@@ -224,7 +231,12 @@ MCParagraph *MCCdata::getparagraphs()
 	{
 		paragraphs = NULL;
 		char *eptr = (char *)data;
-		while ((eptr = strtok(eptr, "\n")) != NULL)
+		// OXT-Beyond: An empty string is read as nil, and strtok(nil) goes on
+		//   from whatever string strtok last had, or from nil (a crash). With
+		//   no string there is no paragraph: the field is empty, as below.
+		//   (data, not eptr: eptr is nil from the second line on, which is
+		//   how strtok is asked for the next line of the same string.)
+		while (data != NULL && (eptr = strtok(eptr, "\n")) != NULL)
 		{
 			MCParagraph *tpgptr = new (nothrow) MCParagraph;
 			tpgptr->appendto(paragraphs);
@@ -238,7 +250,7 @@ MCParagraph *MCCdata::getparagraphs()
 			tpgptr->settext(*t_string);
 			eptr = NULL;
 		}
-		delete (char *)data;
+		MCMemoryDeallocate(data);
 		data = paragraphs;
 		id &= ~COMPACT_PARAGRAPHS;
 	}

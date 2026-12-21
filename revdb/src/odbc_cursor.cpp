@@ -434,10 +434,12 @@ Bool DBCursor_ODBC::getFieldsInformation()
 		if (ofield -> fieldType != FT_BLOB)
 			ofield -> maxlength = ofield -> maxlength + 1;
 
+		// OXT-Beyond: malloc, not new[]: getRowData grows the buffer with
+		//   realloc, and DBField's destructor frees it with free.
 		if (ofield -> fieldType == FT_WSTRING)
-			ofield -> data = new (nothrow) char[ofield -> maxlength + 2];
+			ofield -> data = (char *)malloc(ofield -> maxlength + 2);
 		else
-			ofield -> data = new (nothrow) char[ofield -> maxlength + 1];
+			ofield -> data = (char *)malloc(ofield -> maxlength + 1);
 		totalsize += ofield->maxlength;
 		ofield->freeBuffer = True;
 	}

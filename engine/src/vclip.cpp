@@ -79,7 +79,8 @@ MCVideoClip::MCVideoClip(const MCVideoClip &mref) : MCObject(mref)
 
 MCVideoClip::~MCVideoClip()
 {
-	delete frames;
+	// OXT-Beyond: frames is made with new[] (the copy, import and load)
+	delete[] frames;
 }
 
 Chunk_term MCVideoClip::gettype() const

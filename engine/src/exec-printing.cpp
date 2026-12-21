@@ -142,7 +142,14 @@ static void MCPrintingPrintDeviceOutputParse(MCExecContext& ctxt, MCStringRef p_
 	if (MCStringIsEqualToCString(p_input, "device", kMCCompareCaseless))
 	{
 		r_output -> type = PRINTER_OUTPUT_DEVICE;
-//	2023.06.13 mdw feature_linux_printing : don't set location to nil
+		// 2023.06.13 mdw feature_linux_printing took out the two lines
+		// below ("don't set location to nil"). Without the return, "device"
+		// went on to the "file:" check, found no colon and threw, so
+		// "set the printerOutput to device" (how a script puts printing
+		// back after printing to a file) was an error, and the location
+		// was never set either way. Put back as LiveCode 9 has them.
+		r_output -> location = nil;
+		return;
 	}
 	
 	MCAutoStringRef t_head, t_tail;
@@ -167,9 +174,12 @@ static void MCPrintingPrintDeviceOutputFormat(MCExecContext& ctxt, const MCPrint
 	switch(p_input -> type)
 	{
 		case PRINTER_OUTPUT_DEVICE:
-// 2023.06.13 mdw feature_linux_printing
-			if (MCStringFormat(r_output, "file:%@", C_FNAME))
-				{}
+			// 2023.06.13 mdw feature_linux_printing formatted "file:" and
+			// C_FNAME here first, with %@, which takes a value ref:
+			// C_FNAME is a C string, so reading the printerOutput ended
+			// the engine (a crash in MCStringFormat). The text it made was
+			// replaced by "device" just below in any case, so the format is
+			// left out and the printerOutput is "device", as it always was.
 			if (MCStringCreateWithCString("device", r_output))
 				return;
 			break;

@@ -563,7 +563,7 @@ Boolean MCGradientFillRampParse(MCGradientFillStop* &r_stops, uint1 &r_stop_coun
 	uint4 t_nstops = 0;
     uint4 l = MCStringGetLength(p_data);
 
-	MCAutoPointer<char>t_data;
+	MCAutoMallocPointer<char>t_data;
     /* UNCHECKED */ MCStringConvertToCString(p_data, &t_data);
     const char *sptr = *t_data;
     // avoid overflow in the case of extremely long ramps

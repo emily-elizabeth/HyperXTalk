@@ -15,6 +15,7 @@
 		[
 			'test/environment.cpp',
 			'test/test_bidi.cpp',
+			'test/test_core.cpp',
             'test/test_foreign.cpp',
 			'test/test_hash.cpp',
             'test/test_memory.cpp',

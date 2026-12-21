@@ -104,6 +104,17 @@ MCStringRef MCsessionid = NULL;
 // The lifetime of session data in seconds.  default = 24mins
 uint32_t MCsessionlifetime = 60 * 24;
 
+// OXT-Beyond: whether the session cookie is sent with the Secure attribute,
+// and its SameSite attribute. Both are off unless a script sets them, so the
+// cookie is LiveCode's until then.
+bool MCsessioncookiesecure = false;
+intenum_t MCsessioncookiesamesite = 0; // kMCServerCookieSameSiteNone (srvmain.h)
+
+// OXT-Beyond: whether start session takes the id a request's cookie names
+// only for a session there is for it (MCSessionStart). Off unless a script
+// sets it, so that sessions are LiveCode's until then.
+bool MCsessionstrictmode = false;
+
 ////////////////////////////////////////////////////////////////////////////////
 
 /*

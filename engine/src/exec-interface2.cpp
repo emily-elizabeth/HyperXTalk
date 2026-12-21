@@ -938,14 +938,16 @@ void MCInterfaceSetDashes(MCExecContext& ctxt, uindex_t p_count, uinteger_t* p_d
     t_dashes . Take(newdashes, t_new_count);
     newndashes = t_new_count;
     
+    // OXT-Beyond: the dashes are C heap memory (MCAutoArray made them), so
+    //   they are freed with MCMemoryDeleteArray, not delete.
     if (newndashes > 0 && t_dash_length == 0)
     {
-        delete newdashes;
+        MCMemoryDeleteArray(newdashes);
         newdashes = nil;
         newndashes = 0;
     }
     
-	delete MCdashes;
+	MCMemoryDeleteArray(MCdashes);
 	MCdashes = newdashes;
 	MCndashes = newndashes;
 }

@@ -1,0 +1,4 @@
+#define cut_width 8
+#define cut_height 2
+static unsigned char cut_bits[] = {
+   0x81, 

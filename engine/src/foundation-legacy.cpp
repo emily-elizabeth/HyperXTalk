@@ -654,13 +654,27 @@ bool MCStringIsEqualToOldString(MCStringRef p_string, const MCString& p_oldstrin
 
 bool MCStringToInteger(MCStringRef p_string, integer_t& r_integer)
 {
+	// OXT-Beyond: The number is read from a native copy of the string.
+	//   MCStringGetCString made the string itself native, a character with
+	//   no native form becoming "?", and the string is the caller's: a
+	//   script's resource or control name, whose every holder then saw the
+	//   "?". A string with such a character is no integer either way.
+	MCAutoStringRef t_native;
+	if (!MCStringNativeCopy(p_string, &t_native))
+		return false;
+
+	const char *t_chars;
+	t_chars = MCStringGetCString(*t_native);
+	if (t_chars == nil)
+		return false;
+
 	char *t_end;
 	t_end = nil;
 	
 	integer_t t_value;
-	t_value = strtol(MCStringGetCString(p_string), &t_end, 10);
+	t_value = strtol(t_chars, &t_end, 10);
 	
-	if (t_end != MCStringGetCString(p_string) + strlen(MCStringGetCString(p_string)))
+	if (t_end != t_chars + strlen(t_chars))
 		return false;
 	
 	r_integer = t_value;
@@ -1163,7 +1177,48 @@ struct measure_array_context_t
 	bool nested_only;
 };
 
-static uint32_t measure_array_entry(MCNameRef p_key, MCValueRef p_value)
+// OXT-Beyond: A key as the formats before 7.0 write it: native, a character
+//   with no native form as "?". It is a copy. MCStringGetCString made the
+//   key itself native when its record was measured, and a key is a name
+//   that every array with it shares, so arrayEncode with a version before
+//   7.0, and saving a stack in a format before 7.0 with arrays in its
+//   custom properties, changed the keys of the script's own arrays, and of
+//   the stack, to "?" in memory, where the key they had then found
+//   nothing. The copy has the characters the key was changed to, so what
+//   is written is as before.
+static bool legacy_array_key(MCNameRef p_key, MCStringRef& r_native)
+{
+	return MCStringNativeCopy(MCNameGetString(p_key), r_native);
+}
+
+// The bytes of a native key up to its first nul, as before
+static uindex_t legacy_array_key_length(MCStringRef p_native_key)
+{
+	return MCCStringLength(MCStringGetCString(p_native_key));
+}
+
+// OXT-Beyond: The length of a text value as save_array_to_stream writes it:
+//   its native copy's. Its length in UTF-16 was measured, which is that but
+//   for a character outside the BMP (two units, one native "?") and one
+//   that NFC composes (an "e" and its accent, one native "é"), so the
+//   size of the array custom properties was too big, and a stack saved in
+//   a format before 7.0 with such a character in one could not be opened.
+static uindex_t legacy_value_length(MCStringRef p_value)
+{
+	if (MCStringIsNative(p_value))
+		return MCStringGetLength(p_value);
+
+	MCAutoStringRefAsNativeChars t_native;
+	const char_t *t_chars;
+	uindex_t t_length;
+	if (!t_native.Lock(p_value, t_chars, t_length))
+		// (with no memory for it, as before: the value is written from such
+		// a copy, so then it is not written)
+		return MCStringGetLength(p_value);
+	return t_length;
+}
+
+static uint32_t measure_array_entry_with_key(uindex_t p_key_length, MCValueRef p_value)
 {
 	// Size of record is:
 	//   1 byte - identifier
@@ -1171,7 +1226,7 @@ static uint32_t measure_array_entry(MCNameRef p_key, MCValueRef p_value)
 	//   * bytes - C string of key
 
 	uint32_t t_size;
-	t_size = 1 + 4 + MCCStringLength(MCStringGetCString(MCNameGetString(p_key))) + 1;
+	t_size = 1 + 4 + p_key_length + 1;
 	switch(MCValueGetTypeCode(p_value))
 	{
 	case kMCValueTypeCodeNull:
@@ -1180,16 +1235,24 @@ static uint32_t measure_array_entry(MCNameRef p_key, MCValueRef p_value)
 		t_size += 4 + (p_value == kMCTrue ? 4 : 5);
 		break;
 	case kMCValueTypeCodeString:
-		t_size += 4 + MCStringGetLength((MCStringRef)p_value);
+		t_size += 4 + legacy_value_length((MCStringRef)p_value);
 		break;
 	case kMCValueTypeCodeName:
-		t_size += 4 + MCStringGetLength(MCNameGetString((MCNameRef)p_value));
+		t_size += 4 + legacy_value_length(MCNameGetString((MCNameRef)p_value));
         break;
 	case kMCValueTypeCodeNumber:
 		t_size += 8;
 		break;
 	case kMCValueTypeCodeArray:
-		t_size += MCArrayMeasureForStreamLegacy((MCArrayRef)p_value, false);
+		// OXT-Beyond: An empty array is written as empty text, its length
+		//   and no characters (save_array_to_stream): 4 bytes, where the 5
+		//   of an array with no entries was measured, and a stack saved in
+		//   a format before 7.0 with one in an array custom property could
+		//   not be opened.
+		if (MCArrayGetCount((MCArrayRef)p_value) == 0)
+			t_size += 4;
+		else
+			t_size += MCArrayMeasureForStreamLegacy((MCArrayRef)p_value, false);
 		break;
     case kMCValueTypeCodeData:
         t_size += 4 + MCDataGetLength((MCDataRef)p_value);
@@ -1200,6 +1263,16 @@ static uint32_t measure_array_entry(MCNameRef p_key, MCValueRef p_value)
 	}
 
 	return t_size;
+}
+
+static uint32_t measure_array_entry(MCNameRef p_key, MCValueRef p_value)
+{
+	MCAutoStringRef t_key;
+	if (!legacy_array_key(p_key, &t_key))
+		// (with no memory for the copy, its length as it is: the key is
+		// written from a copy too, so then it is not written)
+		return measure_array_entry_with_key(MCStringGetLength(MCNameGetString(p_key)), p_value);
+	return measure_array_entry_with_key(legacy_array_key_length(*t_key), p_value);
 }
 
 static bool measure_array(void *p_context, MCArrayRef p_array, MCNameRef p_key, MCValueRef p_value)
@@ -1492,7 +1565,7 @@ static bool save_array_to_handle(void *p_context, MCArrayRef p_array, MCNameRef 
 
 	if (t_stat == IO_NORMAL)
 	{
-		MCAutoPointer<char> t_key_string;
+		MCAutoMallocPointer<char> t_key_string;
         
         // SN-2015-04-23: [[ Bug 15258 ]] We don't want to nativise the string,
         //  but rather to get a C-String copy of it.
@@ -1530,7 +1603,7 @@ static bool save_array_to_handle(void *p_context, MCArrayRef p_array, MCNameRef 
 		
         // SN-2015-04-23: [[ Bug 15258 ]] We don't want to nativise the string,
         //  but rather to get a C-String copy of it.
-        MCAutoPointer<char_t> t_c_string;
+        MCAutoMallocPointer<char_t> t_c_string;
         uindex_t t_length;
         
         // SN-2015-06-03: [[ Bug 15455 ]] The length can be different from a
@@ -1633,12 +1706,18 @@ static bool save_array_to_stream(void *p_context, MCArrayRef p_array, MCNameRef 
         MCUnreachableReturn(false);
 	}
 
+	// OXT-Beyond: The key written, and measured, is a native copy
+	//   (legacy_array_key).
+	MCAutoStringRef t_key;
+	if (!legacy_array_key(p_key, &t_key))
+		return false;
+
 	IO_stat t_stat;
 	t_stat = ctxt -> stream -> WriteU8(t_type + 1);
 	if (t_stat == IO_NORMAL)
-		t_stat = ctxt -> stream -> WriteU32(measure_array_entry(p_key, p_value) - 1);
+		t_stat = ctxt -> stream -> WriteU32(measure_array_entry_with_key(legacy_array_key_length(*t_key), p_value) - 1);
 	if (t_stat == IO_NORMAL)
-		t_stat = ctxt -> stream -> WriteStringRefNew(MCNameGetString(p_key), false);
+		t_stat = ctxt -> stream -> WriteStringRefNew(*t_key, false);
 	if (t_stat == IO_NORMAL)
 		switch((Value_format)t_type)
 		{

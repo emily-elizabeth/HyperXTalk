@@ -608,7 +608,7 @@ void MCNetworkExecReadFromSocket(MCExecContext& ctxt, MCNameRef p_socket, uint4 
         MCDataRef t_data;
 		if (p_sentinel != nil)
         {
-            MCAutoPointer<char> t_sentinel;
+            MCAutoMallocPointer<char> t_sentinel;
             /* UNCHECKED */ MCStringConvertToCString(p_sentinel, &t_sentinel);
             t_data = MCS_read_socket(MCsockets[t_index], ctxt, p_count, *t_sentinel, p_message);
         }
@@ -832,9 +832,11 @@ void MCNetworkGetDefaultNetworkInterface(MCExecContext& ctxt, MCStringRef& r_val
 
 void MCNetworkSetDefaultNetworkInterface(MCExecContext& ctxt, MCStringRef p_value)
 {
+	// OXT-Beyond: MCdefaultnetworkinterface is a C string that
+	//   MCStringConvertToCString made (malloc), so it is freed with free
 	if (MCStringGetLength(p_value) == 0)
 	{
-		delete MCdefaultnetworkinterface;
+		MCMemoryDeallocate(MCdefaultnetworkinterface);
 		MCdefaultnetworkinterface = nil;
 	}
 	else
@@ -846,7 +848,7 @@ void MCNetworkSetDefaultNetworkInterface(MCExecContext& ctxt, MCStringRef p_valu
 		delete t_net_int_regex;
 		if (t_net_int_valid != 0)
 		{
-			delete MCdefaultnetworkinterface;
+			MCMemoryDeallocate(MCdefaultnetworkinterface);
             char* t_value;
             /* UNCHECKED */ MCStringConvertToCString(p_value, t_value);
 			MCdefaultnetworkinterface = t_value;

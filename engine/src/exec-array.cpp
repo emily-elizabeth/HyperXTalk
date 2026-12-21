@@ -1157,7 +1157,7 @@ bool MCArraysCopyMatrix(MCExecContext& ctxt, MCArrayRef self, matrix_t*& r_matri
 	if (MCArrayGetCount(self) != (uindex_t) t_rows * t_cols)
 		return false;
 
-	MCAutoPointer<matrix_t> t_matrix;
+	MCAutoMallocPointer<matrix_t> t_matrix;
 	if (!MCMatrixNew(t_rows, t_cols, t_row_offset, t_col_offset, &t_matrix))
 		return false;
 
@@ -1211,7 +1211,7 @@ bool MCMatrixMultiply(matrix_t *p_a, matrix_t *p_b, matrix_t*& r_c)
 		p_a->row_offset != p_b->row_offset)
 		return false;
 
-	MCAutoPointer<matrix_t> t_c;
+	MCAutoMallocPointer<matrix_t> t_c;
 	if (!MCMatrixNew(p_a->rows, p_b->columns, p_a->row_offset, p_a->column_offset, &t_c))
 		return false;
 
@@ -1241,7 +1241,7 @@ void MCArraysEvalMatrixMultiply(MCExecContext& ctxt, MCArrayRef p_left, MCArrayR
     }
     
     // MW-2014-03-14: [[ Bug 11924 ]] If either array is empty, then its a mismatch.
-	MCAutoPointer<matrix_t> t_left, t_right, t_product;
+	MCAutoMallocPointer<matrix_t> t_left, t_right, t_product;
 	if (MCArrayIsEmpty(p_left) || MCArrayIsEmpty(p_right) ||
         !MCArraysCopyMatrix(ctxt, p_left, &t_left) || !MCArraysCopyMatrix(ctxt, p_right, &t_right) ||
 		!MCMatrixMultiply(*t_left, *t_right, &t_product))

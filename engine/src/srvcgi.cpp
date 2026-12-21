@@ -543,6 +543,18 @@ static uindex_t strchr_limit(MCDataRef p_data, char_t p_char, uindex_t p_index)
     return t_found_index;
 }
 
+// OXT-Beyond: whether the byte at p_index of p_data is p_byte, where an index
+// at or past the data's end is no byte at all. cgi_unescape_url asks about the
+// bytes at its own count less one and less two, and that count is not the
+// data's length (see below): an index it gave could name a byte past the end,
+// or, below zero, wrap round to about four billion. MCDataGetByteAtIndex
+// checks nothing, so the first read memory past the decoded bytes and the
+// second ended the page ("?a=ab%zzz" made the engine exit on signal 11).
+static bool cgi_data_byte_is(MCDataRef p_data, uindex_t p_index, byte_t p_byte)
+{
+	return p_index < MCDataGetLength(p_data) && MCDataGetByteAtIndex(p_data, p_index) == p_byte;
+}
+
 static void cgi_unescape_url(MCDataRef p_url, MCRange p_url_range, MCDataRef &r_unescaped_url)
 {
     uindex_t t_index;
@@ -582,9 +594,17 @@ static void cgi_unescape_url(MCDataRef p_url, MCRange p_url_range, MCDataRef &r_
 
             t_index += 3;
 
+            // OXT-Beyond: t_unescaped_length counts the bytes a "+" or a "%xx"
+            //   made, not the bytes copied as they were, and is not lowered
+            //   when a CR is removed, so it is not the data's length and these
+            //   two bytes are not always the last two. What a request decodes
+            //   to has always followed from that (an encoded CR LF mostly keeps
+            //   its CR), and server scripts rely on it, so the count is left as
+            //   it was. Only an index past the data's end changes: it matches
+            //   nothing, where it used to read past the bytes or crash.
             if (MCDataGetLength(*t_unescaped_url) >= 2
-                    && MCDataGetByteAtIndex(*t_unescaped_url, t_unescaped_length - 1) == 10
-                    && MCDataGetByteAtIndex(*t_unescaped_url, t_unescaped_length - 2) == 13)
+                    && cgi_data_byte_is(*t_unescaped_url, t_unescaped_length - 1, 10)
+                    && cgi_data_byte_is(*t_unescaped_url, t_unescaped_length - 2, 13))
                 MCDataRemove(*t_unescaped_url, MCRangeMake(t_unescaped_length - 2, 1));
 
         }
@@ -768,8 +788,21 @@ static void cgi_store_data_urlencoded(MCVariable *p_variable, MCDataRef p_data, 
 
 		if (p_max_values > 0 && t_num_values >= p_max_values) break;
 
+        // OXT-Beyond: both whitespace loops stay inside the data. They
+        // read the byte one past its end (MCDataGetByteAtIndex does not
+        // check the index): a cookie header ending in "; " read on past
+        // its end, and the value of the last cookie, whose end is the
+        // data's end, lost its last character whenever the byte past the
+        // end happened to be a space. So the session id of a request whose
+        // only cookie was LCSESSION came to the session code one character
+        // short now and then, the session was not found, and a new one was
+        // made with that id (the Windows server check, 8 Nov 2026: "second
+        // request sees the first", a 31-character LCSESSION). Inside the
+        // data nothing changes: the trailing loop starts at the delimiter,
+        // never a space, so it trims nothing there, as before
         if (p_remove_whitespace)
-            while (MCDataGetByteAtIndex(p_data, t_encoded_index) == ' ')
+            while (t_encoded_index < t_length &&
+                   MCDataGetByteAtIndex(p_data, t_encoded_index) == ' ')
                 t_encoded_index++;
 
         t_delimiter_index = strchr_limit(p_data, p_delimiter, t_encoded_index);
@@ -796,7 +829,8 @@ static void cgi_store_data_urlencoded(MCVariable *p_variable, MCDataRef p_data, 
         t_encoded_value_end = t_delimiter_index;
 		
 		if (p_remove_whitespace)
-            while (t_encoded_value_end > t_encoded_value_index && MCDataGetByteAtIndex(p_data, t_encoded_value_end) == ' ')
+            while (t_encoded_value_end > t_encoded_value_index && t_encoded_value_end < t_length &&
+                   MCDataGetByteAtIndex(p_data, t_encoded_value_end) == ' ')
 				t_encoded_value_end--;
 		
         MCAutoDataRef t_value;
@@ -1790,6 +1824,24 @@ static bool cgi_send_cookies(void)
 		if (t_success && MCservercgicookies[i].http_only)
 			t_success = MCCStringAppend(t_cookie_header, "; HttpOnly");
 		
+		// OXT-Beyond: the session cookie's SameSite attribute, when a script
+		// set the sessionCookieSameSite
+		if (t_success)
+			switch (MCservercgicookies[i].same_site)
+			{
+				case kMCServerCookieSameSiteLax:
+					t_success = MCCStringAppend(t_cookie_header, "; SameSite=Lax");
+					break;
+				case kMCServerCookieSameSiteStrict:
+					t_success = MCCStringAppend(t_cookie_header, "; SameSite=Strict");
+					break;
+				case kMCServerCookieSameSiteCrossSite:
+					t_success = MCCStringAppend(t_cookie_header, "; SameSite=None");
+					break;
+				default:
+					break;
+			}
+		
 		if (t_success)
 			t_success = MCCStringAppend(t_cookie_header, "\n");
 		
@@ -1864,18 +1916,23 @@ bool MCServerStartSession(MCExecContext &ctxt)
 
 	MCAutoStringRef t_session_id;
 	MCAutoStringRef t_cookie_id;
+	// OXT-Beyond: an id the request's cookie names is the browser's, and in
+	// the sessionStrictMode it is taken only for a session there is; an id
+	// the script set (the sessionID) is the script's, and is taken as before
+	bool t_known_only = false;
 
 	if (MCsessionid == nil)
 	{
         t_success = MCServerGetSessionIdFromCookie(ctxt, &t_cookie_id);
 		t_session_id = *t_cookie_id;
+		t_known_only = MCsessionstrictmode;
 	}
 	else
         /* UNCHECKED */ MCStringCopy(MCsessionid, &t_session_id);
 	
 	if (t_success)
 	{
-		t_success = MCSessionStart(*t_session_id, s_current_session);
+		t_success = MCSessionStart(*t_session_id, t_known_only, s_current_session);
 	}
 	
 	MCVariable *t_session_var = NULL;

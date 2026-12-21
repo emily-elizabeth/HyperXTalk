@@ -408,6 +408,13 @@ static MCPropertyInfo kMCPropertyInfoTable[] =
 	DEFINE_RO_PROPERTY(P_SYSTEM_WINDOW_COLOR, String, Interface, SystemWindowColor)
 	DEFINE_RO_PROPERTY(P_SYSTEM_TEXT_COLOR, String, Interface, SystemTextColor)
 	DEFINE_RO_PROPERTY(P_SYSTEM_THEME_NAME, String, Interface, SystemThemeName)
+	
+	// OXT-Beyond: the session cookie's Secure and SameSite attributes
+	DEFINE_RW_PROPERTY(P_SESSION_COOKIE_SECURE, Bool, Server, SessionCookieSecure)
+	DEFINE_RW_ENUM_PROPERTY(P_SESSION_COOKIE_SAME_SITE, ServerSessionCookieSameSite, Server, SessionCookieSameSite)
+
+	// OXT-Beyond: start session takes a cookie's id only for a session there is
+	DEFINE_RW_PROPERTY(P_SESSION_STRICT_MODE, Bool, Server, SessionStrictMode)
 };
 
 static bool MCPropertyInfoTableLookup(Properties p_which, Boolean p_effective, const MCPropertyInfo*& r_info, bool p_is_array_prop)
@@ -510,6 +517,27 @@ Parse_stat MCProperty::parse(MCScriptPoint &sp, Boolean the)
 	{
 		MCperror->add(PE_PROPERTY_NOPROP, sp);
 		return PS_ERROR;
+	}
+	// OXT-Beyond: the global sessionStrictMode (MCServerSetSessionStrictMode)
+	//   is read by name, with no entry in the factor table, so its name stays
+	//   free: a variable or handler called sessionStrictMode, and "the
+	//   sessionStrictMode of" an object or "the sessionStrictMode[...]" (a
+	//   custom property), are read as before.
+	if (the && !effective && type == ST_ID &&
+		MCStringIsEqualToCString(sp.gettoken_stringref(), "sessionstrictmode", kMCCompareCaseless))
+	{
+		MCScriptPoint t_after(sp);
+		Symbol_type t_after_type;
+		const LT *t_after_te;
+		bool t_custom = false;
+		if (t_after.next(t_after_type) == PS_NORMAL)
+			t_custom = t_after_type == ST_LB ||
+				(t_after.lookup(SP_FACTOR, t_after_te) == PS_NORMAL && t_after_te->type == TT_OF);
+		if (!t_custom)
+		{
+			which = P_SESSION_STRICT_MODE;
+			return PS_NORMAL;
+		}
 	}
 	if (sp.lookup(SP_FACTOR, te) != PS_NORMAL)
 	{
@@ -915,6 +943,8 @@ Parse_stat MCProperty::parse(MCScriptPoint &sp, Boolean the)
 	case P_SESSION_LIFETIME:
 	case P_SESSION_COOKIE_NAME:
 	case P_SESSION_ID:
+	case P_SESSION_COOKIE_SECURE:
+	case P_SESSION_COOKIE_SAME_SITE:
 	
 	case P_SCRIPT_EXECUTION_ERRORS:
 	case P_SCRIPT_PARSING_ERRORS:

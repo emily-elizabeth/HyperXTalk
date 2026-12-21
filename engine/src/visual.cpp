@@ -52,7 +52,8 @@ MCVisualEffect::~MCVisualEffect()
 	{
 		KeyValue *t_kv = parameters;
 		parameters = t_kv -> next;
-		delete[] t_kv -> key;
+		// OXT-Beyond: the key is MCStringConvertToCString's (malloc)
+		MCMemoryDeleteArray(const_cast<char *>(t_kv -> key));
 		delete t_kv -> value;
 		delete t_kv;
 	}

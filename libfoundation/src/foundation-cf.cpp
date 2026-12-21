@@ -126,7 +126,7 @@ bool MCStringCreateWithCFStringRef(CFStringRef p_cf_string, MCStringRef& r_strin
 	CFIndex t_buffer_size;
 	t_buffer_size = CFStringGetMaximumSizeForEncoding(t_string_length, kCFStringEncodingUnicode) + 1;
 	
-	MCAutoPointer<byte_t> t_buffer;
+	MCAutoMallocPointer<byte_t> t_buffer;
 	t_success = MCMemoryNewArray(t_buffer_size, &t_buffer);
 	
 	CFIndex t_used_size;

@@ -1519,7 +1519,9 @@ void MCField::DoSetTabStops(MCExecContext& ctxt, bool is_relative, uindex_t p_co
     
     MCInterfaceTabStopsParse(ctxt, is_relative, p_tabs, p_count, t_new_tabs, t_count);
     
-    delete tabs;
+    // OXT-Beyond: the tab stops are C heap memory (MCAutoArray made these),
+    //   so they are freed with MCMemoryDeleteArray, not delete.
+    MCMemoryDeleteArray(tabs);
     
     if (t_new_tabs != nil)
     {

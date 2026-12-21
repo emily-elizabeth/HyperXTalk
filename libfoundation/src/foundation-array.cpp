@@ -1051,6 +1051,11 @@ bool __MCArrayInitialize(void)
 void __MCArrayFinalize(void)
 {
 	MCValueRelease(kMCEmptyArray);
+	// OXT-Beyond: forgotten, so that MCInitialize after MCFinalize (the
+	// engine's C++ tests do it once per test) makes a new one instead of
+	// retaining the freed one (MCArrayCreate gives kMCEmptyArray while it
+	// is not nil)
+	kMCEmptyArray = nil;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

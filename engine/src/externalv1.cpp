@@ -106,7 +106,7 @@ static MCExternalError string_to_integer(MCStringRef p_string, MCExternalValueOp
 {
 	const char *s;
 	uint32_t l;
-    MCAutoPointer<char> t_chars;
+    MCAutoMallocPointer<char> t_chars;
     
 	/* UNCHECKED */ MCStringConvertToNative(p_string, (char_t*&)&t_chars, l);
     s = (const char*)*t_chars;
@@ -254,7 +254,7 @@ static MCExternalError string_to_integer(MCStringRef p_string, MCExternalValueOp
 static MCExternalError string_to_real(MCStringRef p_string, MCExternalValueOptions p_options, void *r_value)
 {
 	const char *s;
-    MCAutoPointer<char> t_chars;
+    MCAutoMallocPointer<char> t_chars;
 	uint32_t l;
     uint32_t t_length;
     
