@@ -16,6 +16,11 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #ifndef __MC_EXECUTION_ERRORS__
 #define __MC_EXECUTION_ERRORS__
+// Scripts see these errors by number, and LiveCode libraries test for
+// specific numbers. Add new errors at the end, just before the closing
+// brace, so no existing error changes number. Never insert, remove or
+// reorder entries: retire one by renaming it EE_UNUSED_nnnn, nnnn being
+// its number.
 enum Exec_errors
 {
 EE_UNDEFINED=0,
@@ -57,8 +62,6 @@ EE_UNUSED_0035, // "UNUSED"
 EE_AVERAGE_BADSOURCE, // "average: error in source expression"
 EE_BASE64DECODE_BADSOURCE, // "base64Decode: error in source expression"
 EE_BASE64ENCODE_BADSOURCE, // "base64Encode: error in source expression"
-EE_QUOTEDPRINTABLEDECODE_BADSOURCE, // "quotedPrintableDecode: error in source expression"
-EE_QUOTEDPRINTABLEENCODE_BADSOURCE, // "quotedPrintableEncode: error in source expression"
 EE_BASECONVERT_BADDESTBASE, // "baseConvert: bad destination base"
 EE_BASECONVERT_BADSOURCE, // "baseConvert: error in source expression"
 EE_BASECONVERT_BADSOURCEBASE, // "baseConvert: bad source base"
@@ -150,7 +153,7 @@ EE_CLIPBOARD_BADOBJ, // "copy: can't copy source object"
 EE_COPY_NOOBJ, // "copy: can't find source object"
 EE_COPY_PASSWORD, // "copy: stack is password protected"
 EE_COS_BADSOURCE, // "cos: error in source expression"
-EE_UNUSED_0132, // "UNUSED"
+EE_UNUSED_0130, // "UNUSED"
 EE_CREATE_BADBGORCARD, // "create: error in bad parent or background expression"
 EE_CREATE_BADEXP, // "create: error in name expression"
 EE_CREATE_BADFILEEXP, // "create: error in file name expression"
@@ -971,6 +974,8 @@ EE_SPLITTEXT_BADSOURCE, // "splitText: error in source expression"
 EE_SPLITTEXT_BADPATTERN, // "splitText: error in pattern expression"
 EE_SPLITTEXT_MATCHLIMIT, // "splitText: pattern needs too many steps to match"
 EE_SPLITTEXT_FAILED, // "splitText: error matching pattern"
+EE_QUOTEDPRINTABLEDECODE_BADSOURCE, // "quotedPrintableDecode: error in source expression"
+EE_QUOTEDPRINTABLEENCODE_BADSOURCE, // "quotedPrintableEncode: error in source expression"
 };
 
 extern const char *MCexecutionerrors;
