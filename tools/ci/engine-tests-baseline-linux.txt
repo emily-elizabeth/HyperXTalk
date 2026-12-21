@@ -19,7 +19,6 @@ lcs: core/engine/widget: TestWidgetScriptObjectAccess
 lcs: core/engine/widget: TestWidgetThrowInOnCreate
 lcs: core/execution/object-deletion: TestDeleteStackWithCantDelete
 lcs: core/multimedia/player_control: TestPlayerProperties
-lcs: core/printing/printing: TestPDFPrinter
 lcs: core/strings/matchall: TestMatchAllErrors
 lcs: core/strings/replacetext: TestReplaceTextErrors
 lcs: core/strings/splittext: TestSplitTextErrors

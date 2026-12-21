@@ -72,6 +72,12 @@ RT="$WORK/deb/opt/hyperxtalk/Runtime/Linux/$RUNTIME_ARCH"
 [ -x "$RT/Standalone" ] || fail "no Runtime/Linux/$RUNTIME_ARCH/Standalone in the package"
 [ -d "$RT/vlc/lib" ] && [ -d "$RT/vlc/plugin-lib" ] && [ -d "$RT/vlc/plugins" ] ||
     fail "no self-contained VLC (Runtime/Linux/$RUNTIME_ARCH/vlc) in the package"
+# The licence texts of the bundled libraries go with them (copy-licenses.sh).
+for d in lib plugin-lib; do
+    compgen -G "$RT/vlc/$d/licenses/*.copyright" >/dev/null && [ -s "$RT/vlc/$d/licenses/README.txt" ] ||
+        fail "no licence texts in Runtime/Linux/$RUNTIME_ARCH/vlc/$d/licenses"
+done
+echo "Licence texts: $(ls "$RT/vlc/lib/licenses" "$RT/vlc/plugin-lib/licenses" | grep -c '\.copyright$') package copyright files."
 
 # make_app DIR WITH_PLAYER: a standalone's layout, as the builder makes it.
 make_app() {
@@ -196,6 +202,7 @@ make_app "$WORK/NoPlayer" 0
 run_app "$WORK/NoPlayer" "$WORK/start.livecodescript"
 grep -q '^started: ' "$WORK/NoPlayer/out" || { show_output "$WORK/NoPlayer"; fail "NoPlayer: the standalone didn't run its script"; }
 cat "$WORK/NoPlayer/out"
+[ -s "$WORK/NoPlayer/lib/licenses/README.txt" ] || fail "NoPlayer: no lib/licenses in the standalone"
 echo "NoPlayer: started with $(du -sh "$WORK/NoPlayer/lib" | cut -f1) of VLC in lib/"
 echo "::endgroup::"
 
