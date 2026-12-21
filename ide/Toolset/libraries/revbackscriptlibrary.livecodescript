@@ -132,6 +132,15 @@ global gREVSuppressMessages
 
 local lUpdateDimensionsTimerID, lUpdateAOControlsTimerID, lLastTopStack
 
+-- Sent by the engine when 'do ... as <language>' has nothing to run the
+-- language with. For python the user is told where to set its location.
+on alternateLanguageNotFound pLanguage
+   if pLanguage is among the items of "python,python3" then
+      revIDEPythonNotFound
+   end if
+   pass alternateLanguageNotFound
+end alternateLanguageNotFound
+
 on revEditImage pWhichImage
    revIDEEditImage pWhichImage
 end revEditImage

@@ -2387,6 +2387,242 @@ command revIDEApplyAppearancePreference
 end revIDEApplyAppearancePreference
 
 /**
+The Python interpreter that 'do ... as "python"' runs
+
+Description:
+Returns the "cPythonPath" preference. If that is empty and the engine finds
+Python in one of the default locations, the preference is filled in with it
+first. Returns empty if no interpreter is set and none was found.
+**/
+function revIDEPythonPath
+   local tPath
+   put revIDEGetPreference("cPythonPath") into tPath
+   if tPath is empty then
+      revIDEApplyPythonPathPreference
+      put revIDEGetPreference("cPythonPath") into tPath
+   end if
+   return tPath
+end revIDEPythonPath
+
+/**
+Sets the Python interpreter that 'do ... as "python"' runs
+
+Parameters:
+pPath: The full path of the interpreter, or empty to use the one in a
+default location.
+**/
+command revIDESetPythonPath pPath
+   revIDESetPreference "cPythonPath", word 1 to -1 of pPath
+   revIDEApplyPythonPathPreference
+end revIDESetPythonPath
+
+/**
+Applies the IDE's Python interpreter preference to the engine
+
+Description:
+Sets the engine's alternateLanguagePaths so that python is run with the
+interpreter in the "cPythonPath" preference. If the preference is empty the
+engine is asked where Python is; if it is in one of the default locations the
+preference is filled in with that. The property is used through "do" so this
+library still compiles and runs on engines that do not have it.
+**/
+command revIDEApplyPythonPathPreference
+   local tPath, tPaths
+   put revIDEGetPreference("cPythonPath") into tPath
+   try
+      if tPath is empty then
+         -- the newest of the installed Pythons, or failing that whatever the
+         -- engine itself would run
+         set the itemDelimiter to tab
+         put item 2 of line 1 of revIDEPythonCandidates() into tPath
+         set the itemDelimiter to comma
+         if tPath is empty then
+            do "set the alternateLanguagePaths to empty"
+            do "put the alternateLanguagePaths into tPaths"
+            put tPaths["python"] into tPath
+         end if
+         if tPath is not empty then
+            revIDESetPreference "cPythonPath", tPath
+         end if
+      end if
+      if tPath is not empty then
+         put empty into tPaths
+         put tPath into tPaths["python"]
+         do "set the alternateLanguagePaths to tPaths"
+      end if
+   catch tError
+      -- engine without the alternateLanguagePaths property
+   end try
+end revIDEApplyPythonPathPreference
+
+/**
+The Python interpreters installed in the default locations
+
+Description:
+Returns one line for each Python found in the folders of the PATH and the
+places Python is usually installed into: its version, a tab, and its path.
+The newest version is first. Each candidate is asked for its version, so
+links to the same interpreter are listed once and placeholders that are not
+a working Python (the Microsoft Store aliases on Windows, Apple's
+/usr/bin/python3 without the developer tools) are left out.
+**/
+function revIDEPythonCandidates
+   local tFolders, tNames, tFolder, tName, tPath, tSeenPaths
+   
+   -- where to look
+   if the platform is "Win32" then
+      put "python.exe,python3.exe,py.exe" into tNames
+      put $PATH into tFolders
+      replace ";" with return in tFolders
+      replace "\" with "/" in tFolders
+      local tPrograms
+      put $LOCALAPPDATA & "/Programs/Python" into tPrograms
+      replace "\" with "/" in tPrograms
+      if there is a folder tPrograms then
+         repeat for each line tFolder in folders(tPrograms)
+            if tFolder is not ".." then
+               put return & tPrograms & "/" & tFolder after tFolders
+            end if
+         end repeat
+      end if
+   else
+      put "python3,python" into tNames
+      put $PATH into tFolders
+      replace ":" with return in tFolders
+      if the platform is "MacOS" then
+         local tVersions
+         put "/Library/Frameworks/Python.framework/Versions" into tVersions
+         if there is a folder tVersions then
+            repeat for each line tFolder in folders(tVersions)
+               if tFolder is not ".." and tFolder is not "Current" then
+                  put return & tVersions & "/" & tFolder & "/bin" after tFolders
+               end if
+            end repeat
+         end if
+         put return & "/usr/local/bin" & return & "/opt/homebrew/bin" & return & \
+               "/opt/local/bin" & return & "/usr/bin" after tFolders
+      else
+         put return & "/usr/local/bin" & return & "/usr/bin" & return & "/bin" after tFolders
+      end if
+   end if
+   
+   -- ask each one found for its version and what it really is
+   local tHideConsole, tCommand, tAnswer, tVersion, tReal, tSeenReal, tKey, tList
+   put the hideConsoleWindows into tHideConsole
+   set the hideConsoleWindows to true
+   repeat for each line tFolder in tFolders
+      if tFolder is empty then next repeat
+      if the last char of tFolder is "/" then delete the last char of tFolder
+      repeat for each item tName in tNames
+         put tFolder & "/" & tName into tPath
+         if tSeenPaths[tPath] is not empty then next repeat
+         put true into tSeenPaths[tPath]
+         if there is no file tPath then next repeat
+         if tPath is "/usr/bin/python3" and the platform is "MacOS" then
+            -- a placeholder that asks to install the developer tools when run
+            if there is no file "/var/db/xcode_select_link/usr/bin/python3" and \
+                  there is no file "/Library/Developer/CommandLineTools/usr/bin/python3" then
+               next repeat
+            end if
+         end if
+         
+         if the platform is "Win32" then
+            put tPath into tCommand
+            replace "/" with "\" in tCommand
+            put quote & tCommand & quote into tCommand
+         else
+            put tPath into tCommand
+            replace "'" with "'\''" in tCommand
+            put "'" & tCommand & "'" into tCommand
+         end if
+         put " -c " & quote & "import sys,os;print(sys.version.split()[0]);" & \
+               "print(os.path.realpath(sys.executable))" & quote after tCommand
+         try
+            put shell(tCommand) into tAnswer
+         catch tError
+            next repeat
+         end try
+         if the result is not empty then next repeat
+         put word 1 of line 1 of tAnswer into tVersion
+         put line 2 of tAnswer into tReal
+         if tVersion is empty or tReal is empty then next repeat
+         if tSeenReal[tReal] is not empty then next repeat
+         put true into tSeenReal[tReal]
+         if tName is "py.exe" then
+            -- the launcher: list the Python it starts, not the launcher
+            put tReal into tPath
+            replace "\" with "/" in tPath
+         end if
+         
+         put __revIDEPythonVersionKey(tVersion) into tKey
+         put tKey & tab & tVersion & tab & tPath & return after tList
+      end repeat
+   end repeat
+   set the hideConsoleWindows to tHideConsole
+   
+   delete the last char of tList
+   sort lines of tList descending by word 1 of each
+   local tResult, tLine
+   set the itemDelimiter to tab
+   repeat for each line tLine in tList
+      put item 2 to 3 of tLine & return after tResult
+   end repeat
+   delete the last char of tResult
+   return tResult
+end revIDEPythonCandidates
+
+-- A key that sorts Python versions in order: "3.13.5" -> "003013005".
+-- Anything after the digits of a part ("0a1", "5+") is ignored.
+private function __revIDEPythonVersionKey pVersion
+   local tKey, tPart, tNumber, tChar
+   set the itemDelimiter to "."
+   repeat with i = 1 to 3
+      put item i of pVersion into tPart
+      put empty into tNumber
+      repeat for each char tChar in tPart
+         if tChar is not in "0123456789" then exit repeat
+         put tChar after tNumber
+      end repeat
+      if tNumber is empty then put 0 into tNumber
+      put format("%03d", tNumber) after tKey
+   end repeat
+   return tKey
+end __revIDEPythonVersionKey
+
+local sPythonNotFoundShowing
+
+/**
+Tells the user that Python could not be run and where to set its location
+
+Description:
+Called when a script does 'do ... as "python"' and there is no interpreter:
+either none is set in Preferences and none is in a default location, or the
+one that is set is not there. Offers to open Preferences.
+**/
+command revIDEPythonNotFound
+   if sPythonNotFoundShowing is true then
+      exit revIDEPythonNotFound
+   end if
+   
+   local tPath, tMessage
+   put revIDEGetPreference("cPythonPath") into tPath
+   if tPath is empty then
+      put "Python was not found in any of the default locations." into tMessage
+   else
+      put "There is no Python interpreter at" && quote & tPath & quote & "." into tMessage
+   end if
+   put return & return & "Set the location of the Python interpreter in" && \
+         "Preferences > General." after tMessage
+   
+   put true into sPythonNotFoundShowing
+   answer error tMessage with "Cancel" or "Open Preferences"
+   put false into sPythonNotFoundShowing
+   if it is "Open Preferences" then
+      revIDEOpenPalette "preferences"
+   end if
+end revIDEPythonNotFound
+
+/**
 The folders searched for scheme files
 
 Description:
