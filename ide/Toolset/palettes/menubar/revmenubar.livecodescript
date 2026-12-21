@@ -3038,8 +3038,8 @@ on revMenubarFileMenuPick pWhich
                   ideMessageSend "ideRecentFilesChanged"
                else
                   if tRecentStack ends with ".hyperxtalk_project" then
-                     -- The stored path is the inner JSON file (platform-neutral).
-                     -- Pass it straight to the project loader.
+                     -- The stored path is the project folder; the loader
+                     -- finds the JSON file inside it.
                      revIDELoadFromProject tRecentStack
                   else
                      revIDEOpenStack tRecentStack

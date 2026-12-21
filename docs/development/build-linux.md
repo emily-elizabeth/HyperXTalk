@@ -55,6 +55,25 @@ the IDE, the process will be initiated.  It can also be completed via make:
 
     make build-docs-api
 
+## Standalones with a player, from a build from source
+
+The engine links libvlc, and a player also needs VLC's plugins and FFmpeg. An
+IDE installed from the `.deb` or the AppImage carries a self-contained copy of
+them, which it puts in each Linux standalone. An IDE run from a build from
+source has none until you stage one (once; it needs `patchelf` and the VLC
+packages in step 1 of Packaging below):
+
+    ./packaging/linux/stage-vlc.sh \
+        build-linux-x86_64/hyperxtalk/out/Release/standalone-community \
+        ide/Runtime/Linux/x86-64/vlc
+
+(On arm64: `build-linux-arm64` and `ide/Runtime/Linux/arm64/vlc`.) Without it,
+standalones still build: they get the system's `libvlc`, and the build progress
+notes that a stack with a player will play video only on systems that have VLC
+installed. If VLC isn't installed on the build system either, the IDE warns that
+the standalone will start only on systems that have VLC installed, with or
+without a player.
+
 ## Packaging
 
 `packaging/linux/build-deb.sh` makes a `.deb` of the build: the IDE installs in
@@ -71,7 +90,9 @@ built on, so build it on the distribution you're packaging for (CI uses Ubuntu
    standalones the IDE builds, so they start and play video on systems without
    VLC. `packaging/linux/stage-vlc.sh` copies it from this system into
    `Runtime/Linux/<arch>/vlc`, and stops with an error if `patchelf` or the
-   plugins are missing.
+   plugins are missing. `packaging/linux/copy-licenses.sh` puts the licence
+   texts of those libraries (each package's `copyright` file) beside them, and
+   they are copied into every standalone's `lib/licenses`.
 
 2. For speech recognition, fetch libvosk and its model (once; they stay in
    `prebuilt/`, which git ignores):
