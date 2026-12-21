@@ -62,6 +62,9 @@ constant kPopoverMargin = 8
 constant kPopoverTopMargin = 16
 constant kPopoverScrollStep = 30
 constant kPopoverMaxHeight = 390
+# How long after a popover closes its stack may still be closed again by
+# the system: see __popoverStack.
+constant kPopoverSettle = 1000
 
 local sLayingOut
 local sWellRect
@@ -73,6 +76,7 @@ local sDecorationsA
 constant kDockDecorations = "noshadow"
 local sColumnWidth
 local sPopoverClosedAt
+local sPopoverStack
 local sHiddenForRun
 local sDividerFraction
 local sColumnWanted
@@ -451,6 +455,19 @@ command revIDEDockPlaceBeforeShowing pStackName
    if not revIDEDockManages(pStackName) then exit revIDEDockPlaceBeforeShowing
    if there is not a stack pStackName then exit revIDEDockPlaceBeforeShowing
    if sLayingOut is true then exit revIDEDockPlaceBeforeShowing
+   
+   # A pane hidden for Run mode stays hidden: the inspector is refreshed
+   # each time a stack of the user's comes to the front, but reopening a
+   # hidden palette does not show it. Laid out as if it were about to
+   # appear, the column's divider was opened and closed again each time;
+   # on Windows a window takes the activation as it opens, so the stack
+   # lost it and got it back, which refreshed the inspector again, and the
+   # stack's title bar flashed for as long as it was in Run mode.
+   if pStackName is among the lines of sHiddenForRun \
+         and the mode of stack pStackName is not 0 \
+         and not the visible of stack pStackName then
+      exit revIDEDockPlaceBeforeShowing
+   end if
    
    local tError
    put pStackName into sAboutToShow
@@ -1210,10 +1227,34 @@ private command __dockPlace pStack, pLeft, pTop, pRight, pBottom
       __unlockMessages
    end if
 
-   local tRect
+   local tRect, tOldWidth, tOldHeight
    put pLeft, pTop, pRight, pBottom into tRect
    if the rect of stack pStack is not tRect then
+      put the width of stack pStack into tOldWidth
+      put the height of stack pStack into tOldHeight
       set the rect of stack pStack to tRect
+      # With messages locked the pane is not told that it has a new size,
+      # and lays nothing out again. The inspector opens with messages
+      # locked and the layout runs while it does: a Project Browser that
+      # was the height of the screen got its new, shorter window then and
+      # kept its list at the old height, with the end of it out of sight.
+      #
+      # Not the pane that is about to be shown, though: it lays itself
+      # out as it opens. A new inspector is placed before it has opened,
+      # when it has no behavior yet, and its resizeStack calls a handler
+      # of the behavior: that failed with "can't find handler". And a
+      # pane that fails to lay itself out must not stop the others being
+      # placed.
+      if the lockMessages and pStack is not sAboutToShow \
+            and (the width of stack pStack is not tOldWidth \
+            or the height of stack pStack is not tOldHeight) then
+         local tError
+         try
+            dispatch "resizeStack" to stack pStack with the width of stack pStack, \
+                  the height of stack pStack, tOldWidth, tOldHeight
+         catch tError
+         end try
+      end if
    end if
 end __dockPlace
 
@@ -1950,6 +1991,10 @@ end revIDEDockToolbarRefresh
 private command __refreshToolbar pMenuBar
    if there is not a group kToolbarGroup of pMenuBar then exit __refreshToolbar
 
+   # Without the lock every property set below redraws the toolbar, which
+   # is as wide as the screen: over a tenth of a second on each click of a
+   # tool button, before its popover showed.
+   lock screen
    local tName, tChosen
    repeat for each item tName in "dockPointer,dockBrowse"
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
@@ -1996,6 +2041,7 @@ private command __refreshToolbar pMenuBar
          disable button "panels" of group kToolbarGroup of pMenuBar
          set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 70
       end if
+      __tintDisabledForDarkMode the long id of button "panels" of group kToolbarGroup of pMenuBar
    end if
    
    # The groups of tools add a control to the stack being worked on, so
@@ -2016,7 +2062,9 @@ private command __refreshToolbar pMenuBar
          else
             set the blendLevel of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to 60
          end if
+         __tintDisabledForDarkMode the long id of widget (tName & "_icon") of group kToolbarGroup of pMenuBar, not tHasStack
       end if
+      __tintDisabledForDarkMode the long id of button tName of group kToolbarGroup of pMenuBar
    end repeat
    
    repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
@@ -2032,6 +2080,7 @@ private command __refreshToolbar pMenuBar
       end if
       set the foregroundColor of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to tColor
    end repeat
+   unlock screen
 end __refreshToolbar
 
 private function __toolbarIconColor
@@ -2053,6 +2102,24 @@ private command __tintForDarkMode pObject
       set the colorOverlay of pObject to empty
    end if
 end __tintForDarkMode
+
+# A disabled button's name is drawn in the engine's mid grey, and a blend
+# level on top of that fades name and icon almost into a dark toolbar. In
+# dark mode a disabled item is instead drawn whole, name and icon, in one
+# lighter grey by a colour overlay, with no blend level. pDisabled is given
+# for a widget icon, which is not itself disabled; a button's own state is
+# used otherwise.
+private command __tintDisabledForDarkMode pObject, pDisabled
+   if pDisabled is empty then put the disabled of pObject into pDisabled
+   if pDisabled and the systemAppearance is "dark" then
+      set the blendLevel of pObject to 0
+      set the colorOverlay["color"] of pObject to "150,150,150"
+      set the colorOverlay["blendMode"] of pObject to "normal"
+      set the colorOverlay["opacity"] of pObject to 255
+   else
+      set the colorOverlay of pObject to empty
+   end if
+end __tintDisabledForDarkMode
 
 private function __iconColor
    if the systemAppearance is "dark" then
@@ -2202,10 +2269,44 @@ end __itemTitle
 # Popover
 ################################################################################
 
-private command __closePopover
-   if there is a stack kPopoverStack and the mode of stack kPopoverStack is not 0 then
-      close stack kPopoverStack
+# There are two popover stacks, used in turn. On macOS a popover that has
+# been closed is closed again about half a second later, when the system
+# reports that it has gone, and that second close also takes down the stack
+# if it has been shown again in the meantime: clicking one group's button
+# while another group's popover was open showed the new popover and then
+# lost it. So a popover that has only just closed is left alone, and the
+# next one is shown with the other stack.
+private function __popoverStack
+   if sPopoverStack is empty then put kPopoverStack into sPopoverStack
+   return sPopoverStack
+end __popoverStack
+
+private function __popoverStacks
+   return kPopoverStack & return & kPopoverStack & "2"
+end __popoverStacks
+
+private command __usePopoverStackNotJustClosed
+   local tOther
+   if there is not a stack __popoverStack() then exit __usePopoverStackNotJustClosed
+   if the mode of stack __popoverStack() is 0 \
+         and (sPopoverClosedAt is empty or the milliseconds - sPopoverClosedAt >= kPopoverSettle) then
+      exit __usePopoverStackNotJustClosed
    end if
+   repeat for each line tOther in __popoverStacks()
+      if tOther is not sPopoverStack then
+         put tOther into sPopoverStack
+         exit repeat
+      end if
+   end repeat
+end __usePopoverStackNotJustClosed
+
+private command __closePopover
+   local tStack
+   repeat for each line tStack in __popoverStacks()
+      if there is a stack tStack and the mode of stack tStack is not 0 then
+         close stack tStack
+      end if
+   end repeat
 end __closePopover
 
 /**
@@ -2218,11 +2319,11 @@ end revIDEDockPopoverClosed
 private command __togglePopover pGroup, pAnchor
    local tWasOpen, tWasGroup
    put false into tWasOpen
-   if there is a stack kPopoverStack then
-      put the cDockGroup of stack kPopoverStack into tWasGroup
-      if the mode of stack kPopoverStack is not 0 then
+   if there is a stack __popoverStack() then
+      put the cDockGroup of stack __popoverStack() into tWasGroup
+      if the mode of stack __popoverStack() is not 0 then
          put true into tWasOpen
-         close stack kPopoverStack
+         close stack __popoverStack()
       else if sPopoverClosedAt is not empty and the milliseconds - sPopoverClosedAt < 400 then
          # The click on the button is what just dismissed it.
          put true into tWasOpen
@@ -2232,6 +2333,7 @@ private command __togglePopover pGroup, pAnchor
       exit __togglePopover
    end if
 
+   __usePopoverStackNotJustClosed
    __fillPopover pGroup
    if the result is 0 then
       beep
@@ -2241,7 +2343,7 @@ private command __togglePopover pGroup, pAnchor
    # focus, so give the toolbar the focus first. Without this the popover
    # is positioned against the stack being edited and does not appear.
    go stack revIDEPaletteToStackName("menubar")
-   popover stack kPopoverStack anchored to pAnchor edge "bottom"
+   popover stack __popoverStack() anchored to pAnchor edge "bottom"
 end __togglePopover
 
 # Gets the popover ready to show a group of tools. The result is the number
@@ -2257,14 +2359,15 @@ end __togglePopover
 # (Groups on one card, not a card each: a closed stack's card can only be
 # changed by going to it, which opens the stack as an ordinary window.)
 private command __fillPopover pGroup
-   local tOldDefault, tItemsA, tOrder, tItems
+   local tOldDefault, tItemsA, tOrder, tItems, tStack
    put "items_" & pGroup into tItems
+   put __popoverStack() into tStack
    
-   if sPopoverBuiltA[pGroup]["signature"] is __popoverSignature() \
-         and there is a stack kPopoverStack then
-      if there is a group tItems of stack kPopoverStack then
+   if sPopoverBuiltA[tStack][pGroup]["signature"] is __popoverSignature() \
+         and there is a stack tStack then
+      if there is a group tItems of stack tStack then
          __showPopoverGroup pGroup
-         return sPopoverBuiltA[pGroup]["count"]
+         return sPopoverBuiltA[tStack][pGroup]["count"]
       end if
    end if
    
@@ -2275,21 +2378,21 @@ private command __fillPopover pGroup
    put the defaultStack into tOldDefault
    lock screen
    __lockMessages
-   if there is not a stack kPopoverStack then
+   if there is not a stack tStack then
       reset the templateStack
-      create invisible stack kPopoverStack
+      create invisible stack tStack
       reset the templateStack
-      set the mainStack of stack kPopoverStack to the short name of me
-      set the script of stack kPopoverStack to __popoverStackScript()
+      set the mainStack of stack tStack to the short name of me
+      set the script of stack tStack to __popoverStackScript()
       # Creating a stack opens it as an ordinary window, which is why it
       # is created invisible. It has to be visible to show as a popover,
       # but making it visible while it is still open puts that ordinary
       # window on screen for a moment: the first popover of a session
       # appeared, vanished and appeared again. So close it first.
-      close stack kPopoverStack
-      set the visible of stack kPopoverStack to true
+      close stack tStack
+      set the visible of stack tStack to true
    end if
-   set the defaultStack to kPopoverStack
+   set the defaultStack to tStack
 
    if there is a group tItems then
       delete group tItems
@@ -2414,10 +2517,10 @@ private command __fillPopover pGroup
    set the vScroll of group tItems to 0
    set the script of group tItems to __popoverItemsScript()
    
-   put __popoverSignature() into sPopoverBuiltA[pGroup]["signature"]
-   put tCount into sPopoverBuiltA[pGroup]["count"]
-   put tWidth into sPopoverBuiltA[pGroup]["width"]
-   put tHeight into sPopoverBuiltA[pGroup]["height"]
+   put __popoverSignature() into sPopoverBuiltA[tStack][pGroup]["signature"]
+   put tCount into sPopoverBuiltA[tStack][pGroup]["count"]
+   put tWidth into sPopoverBuiltA[tStack][pGroup]["width"]
+   put tHeight into sPopoverBuiltA[tStack][pGroup]["height"]
    __showPopoverGroup pGroup
 
    __unlockMessages
@@ -2442,16 +2545,17 @@ end __createPopoverCatcher
 # Makes one group of tools the one the popover shows, and sizes the popover
 # to it. Works on the closed stack, so nothing appears on screen.
 private command __showPopoverGroup pGroup
-   local tOther
+   local tOther, tStack
+   put __popoverStack() into tStack
    lock screen
-   repeat for each key tOther in sPopoverBuiltA
-      if there is a group ("items_" & tOther) of stack kPopoverStack then
-         set the visible of group ("items_" & tOther) of stack kPopoverStack to (tOther is pGroup)
+   repeat for each key tOther in sPopoverBuiltA[tStack]
+      if there is a group ("items_" & tOther) of stack tStack then
+         set the visible of group ("items_" & tOther) of stack tStack to (tOther is pGroup)
       end if
    end repeat
-   set the cDockGroup of stack kPopoverStack to pGroup
-   set the width of stack kPopoverStack to sPopoverBuiltA[pGroup]["width"]
-   set the height of stack kPopoverStack to sPopoverBuiltA[pGroup]["height"]
+   set the cDockGroup of stack tStack to pGroup
+   set the width of stack tStack to sPopoverBuiltA[tStack][pGroup]["width"]
+   set the height of stack tStack to sPopoverBuiltA[tStack][pGroup]["height"]
    unlock screen
 end __showPopoverGroup
 
@@ -2469,10 +2573,13 @@ Sent by the toolbar when extensions are installed, removed, or shown or
 hidden in the tools, so that the Widgets group always matches.
 */
 command revIDEDockPopoverInvalidate pGroup
+   local tStack
    if pGroup is empty then
       put empty into sPopoverBuiltA
    else
-      delete variable sPopoverBuiltA[pGroup]
+      repeat for each line tStack in __popoverStacks()
+         delete variable sPopoverBuiltA[tStack][pGroup]
+      end repeat
    end if
 end revIDEDockPopoverInvalidate
 
@@ -2629,7 +2736,7 @@ private command __runToolOption pToolName, pCell
    
    # Remember a colour so that the popover can show it next time.
    if pToolName ends with "color tool" and the colorOverlay["color"] of tIcon is not empty then
-      put the cDockGroup of stack kPopoverStack into tGroup
+      put the cDockGroup of stack __popoverStack() into tGroup
       put the colorOverlay["color"] of tIcon into sOptionColorsA[tGroup][pToolName]
    end if
 end __runToolOption
@@ -2653,6 +2760,37 @@ private command __refreshPaintTool
    end switch
 end __refreshPaintTool
 
+# Where on a card to put a new object: the middle, unless an object is
+# already centred there, in which case a step down and to the right of it,
+# and so on. Without this a second object of the same kind lands exactly on
+# top of the first and looks as if it was never made.
+constant kNewObjectStep = 16
+
+private function __newObjectLoc pCard
+   local tCentre, tLoc, tTaken, tControl, tControlLoc
+   put the loc of pCard into tCentre
+   put tCentre into tLoc
+   repeat forever
+      put false into tTaken
+      repeat with tControl = 1 to the number of controls of pCard
+         put the loc of control tControl of pCard into tControlLoc
+         if abs(item 1 of tControlLoc - item 1 of tLoc) <= 1 \
+               and abs(item 2 of tControlLoc - item 2 of tLoc) <= 1 then
+            put true into tTaken
+            exit repeat
+         end if
+      end repeat
+      if not tTaken then return tLoc
+      add kNewObjectStep to item 1 of tLoc
+      add kNewObjectStep to item 2 of tLoc
+      # Run out of card: the middle will have to do.
+      if item 1 of tLoc > the width of pCard - kNewObjectStep \
+            or item 2 of tLoc > the height of pCard - kNewObjectStep then
+         return tCentre
+      end if
+   end repeat
+end __newObjectLoc
+
 # Adds a new object of the given type to the middle of the stack being
 # edited and selects it, as a double-click in the Tools palette does.
 private command __createObject pTypeID
@@ -2663,7 +2801,7 @@ private command __createObject pTypeID
 
    local tObject
    lock screen
-   revIDECreateObject pTypeID, the long id of the topStack, the loc of this card of the topStack
+   revIDECreateObject pTypeID, the long id of the topStack, __newObjectLoc(the long id of this card of the topStack)
    put the result into tObject
    choose pointer tool
    if tObject is not false and tObject is not empty then

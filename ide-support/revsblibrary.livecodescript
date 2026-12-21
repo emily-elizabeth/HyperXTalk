@@ -3594,9 +3594,16 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
       -- subdirectory and wrap the real binary in a shell launcher that sets
       -- LD_LIBRARY_PATH before exec-ing it — the same pattern AppImages use.
       --
-      -- Prefer the VLC tree pre-staged in the Runtime folder by build-appimage.sh
-      -- (contains libvlc, libvlccore, all VLC support libs, FFmpeg libs and their
-      -- transitive deps).  Fall back to system paths in dev builds.
+      -- Prefer the VLC tree pre-staged in Runtime/Linux/<arch>/vlc by
+      -- packaging/linux/stage-vlc.sh (run by build-deb.sh) or build-appimage.sh:
+      --   lib/         libvlc, libvlccore and what they need: always copied
+      --   plugin-lib/  what the plugins need (FFmpeg, codecs...): copied with
+      --                the plugins
+      --   plugins/     VLC's plugins: copied when the stack has a player
+      -- lib/ and plugin-lib/ each hold a licenses folder with the licence
+      -- texts of those libraries, which is copied with them, so every
+      -- standalone has them in lib/licenses.
+      -- Fall back to the system's VLC in dev builds.
 
       -- pPlatform is the target, e.g. "Linux x64" or "Linux arm64".
       local tLinuxVLC, tLinuxArchDir, tLinuxMultiarch
@@ -3619,7 +3626,14 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
          -- libvlc in turn needs libvlccore + all bundled FFmpeg/codec libs at load
          -- time.  Copy the plugin tree only when the project uses a player control.
          get shell("cp -a " & QUOTE & tLinuxVLC & "/lib/." & QUOTE & " " & QUOTE & tLibDest & "/" & QUOTE)
+         if the result is not empty then
+            revStandaloneAddWarning "Couldn't copy the self-contained VLC from " & tLinuxVLC & \
+                  "/lib: the " & pPlatform & " standalone may not start. " & it
+         end if
          if pCopyPlugins then
+            if there is a folder (tLinuxVLC & "/plugin-lib") then
+               get shell("cp -a " & QUOTE & tLinuxVLC & "/plugin-lib/." & QUOTE & " " & QUOTE & tLibDest & "/" & QUOTE)
+            end if
             -- create folder only creates the final component; create the parent first.
             create folder (pStandaloneDir & "/vlc-plugins")
             create folder (pStandaloneDir & "/vlc-plugins/plugins")
@@ -3627,7 +3641,8 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
             delete file (pStandaloneDir & "/vlc-plugins/plugins/plugins.dat")
          end if
       else
-         -- Dev build: copy the two core libs (minimum needed to load libvlc at startup).
+         -- Dev build (an IDE run from a source tree): copy the system's two
+         -- core libs, the minimum the engine needs to start.
          local tSysLib
          repeat for each item tDir in "/usr/lib/" & tLinuxMultiarch & ",/usr/lib,/usr/local/lib"
             if there is a file (tDir & "/libvlc.so.5") then
@@ -3636,13 +3651,29 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
             end if
          end repeat
          if tSysLib is empty then
-            revStandaloneProgress "VLC not found — skipping VLC bundle."
+            -- The engine links libvlc.so.5, so with none to copy the
+            -- standalone starts only where VLC is installed, whether or not
+            -- the stack has a player.
+            revStandaloneAddWarning "VLC isn't installed on this system and there is no self-contained VLC in " & \
+                  tLinuxVLC & ": the " & pPlatform & " standalone will start only on systems that have" & \
+                  " VLC installed. Install VLC (libvlc5 on Debian/Ubuntu) and build again, or see" & \
+                  " docs/development/build-linux.md to stage a self-contained one."
             exit revSBCopyVLCToStandalone
          end if
-         get shell("cp -fL " & QUOTE & tSysLib & "/libvlc.so.5" & QUOTE & " " & QUOTE & tLibDest & "/" & QUOTE)
-         get shell("cp -fL " & QUOTE & tSysLib & "/libvlccore.so.9" & QUOTE & " " & QUOTE & tLibDest & "/" & QUOTE)
-         -- Copy plugins only when the project uses a player control.
+         repeat for each item tLib in "libvlc.so.5,libvlccore.so.9"
+            get shell("cp -fL " & QUOTE & tSysLib & "/" & tLib & QUOTE & " " & QUOTE & tLibDest & "/" & QUOTE)
+            if the result is not empty then
+               revStandaloneAddWarning "Couldn't copy " & tSysLib & "/" & tLib & \
+                     ": the " & pPlatform & " standalone may not start. " & it
+            end if
+         end repeat
+         -- Copy plugins only when the project uses a player control. FFmpeg
+         -- and the other libraries the plugins load aren't copied here, so
+         -- its video plays only where VLC is installed: say so, in the
+         -- progress rather than as a warning.
          if pCopyPlugins then
+            revStandaloneProgress "No self-contained VLC in " & tLinuxVLC & ": video will play only" & \
+                  " on systems that have VLC installed (see docs/development/build-linux.md)."
             local tSysPlugins
             repeat for each item tDir in "/usr/lib/" & tLinuxMultiarch & "/vlc,/usr/lib/vlc,/usr/local/lib/vlc"
                if there is a folder (tDir & "/plugins") then
@@ -3661,7 +3692,7 @@ command revSBCopyVLCToStandalone pPlatform, pStandaloneDir, pEnginePath, pCopyPl
 
       -- RPATH ($ORIGIN/lib) is set on the deployed output binary by
       -- revSaveAsLinuxStandalone after the deploy step, using the patchelf
-      -- binary bundled in the AppImage at usr/bin/patchelf.
+      -- binary bundled with the IDE (in the .deb and the AppImage).
 
       revStandaloneProgress "VLC runtime bundled."
    end if

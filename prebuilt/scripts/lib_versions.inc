@@ -30,6 +30,12 @@ function readVersion {
 		eval ${LIBNAME}_BUILDVERSION='"${BUILDVERSION}"'
 	fi
 
+	# grab the SHA-256 of the source tarball if it exists
+	if [ -f "${script_dir}/../versions/${LIBNAME_LC}_sha256" ] ; then
+		local SHA256=$(head --lines=1 "${script_dir}/../versions/${LIBNAME_LC}_sha256")
+		eval ${LIBNAME}_SHA256='"${SHA256}"'
+	fi
+
 	# grab the checksum file if it exists
 	if [ -f "${script_dir}/../versions/${LIBNAME_LC}_checksum" ] ; then
 		local CHECKSUM=$(head --lines=1 "${script_dir}/../versions/${LIBNAME_LC}_checksum")

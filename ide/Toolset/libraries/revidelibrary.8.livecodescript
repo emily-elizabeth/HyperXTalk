@@ -960,7 +960,7 @@ function __readStructureOfStackForDataView @pData, pParent, pLevel, pIndex
    --   put tChildCardIDs into pData[tStackIndex]["children"]
    
    --put the number of cards of the target into pData[tStackIndex]["childCount"]
-   put the number of cards of the target & the number of lines in the substacks of the target into pData[tStackIndex]["childCount"]
+   put the number of cards of the target + the number of lines in the substacks of the target into pData[tStackIndex]["childCount"]
    put false into pData[tStackIndex]["expanded"]
    put "container" into pData[tStackIndex]["style"]
    put "stack" into pData[tStackIndex]["type"]
@@ -2224,9 +2224,9 @@ function revIDEStacksForDataView pIndex
          ## No nothing this is the correct order
       else 
          repeat with x = the number of lines in tMainStacks down to 1
-            put line x of tMainStacks & return after tInvertedMainStacks
+            put line x of tMainStacks & cr after tInvertedMainStacks
          end repeat
-         delete the last line of tMainStacks
+			delete char -1 of tInvertedMainStacks
          put tInvertedMainStacks into tMainStacks
       end if
    end if
@@ -2364,55 +2364,6 @@ end revIDEAPI
 function revIDELocalisedString
 end revIDELocalisedString
 
-/*
-Sets a preference.
-
-pPreferenceName (String): The name of the preference to set
-pValue (Any): The value to set the preference to
-tags: preferences
-Example: set revIDEGetPreference("text size") to 12
-Returns (Any): The value of the preference
-*/
-on revIDESetPreference pPreferenceName, pValue
-   if the pPreferenceName of stack "revpreferences" is not pValue then
-      set the pPreferenceName of stack "revpreferences" to pValue
-      revInternal__SavePreferences
-      ideMessageSend "idePreferenceChanged:" & pPreferenceName,pValue
-   end if
-end revIDESetPreference
-
-command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
-   local tProps
-   put the customproperties[pSetName] of stack "revpreferences" into tProps
-   put pValue into tProps[pPreferenceName]
-   set the customproperties[pSetName] of stack "revpreferences" to tProps
-   revInternal__SavePreferences
-   local tParams
-   put pSetName into tParams[1]
-   put pPreferenceName into tParams[2]
-   put pValue into tParams[3]
-   ideMessageSendWithParameters "idePreferenceOfSetChanged", "", tParams
-end revIDESetPreferenceOfSet
-
-command revIDEDeletePreferenceSet pSetName
-   local tSets, tLineOffset
-   put the custompropertysets of stack "revpreferences" into tSets
-   put lineOffset(pSetName, tSets) into tLineOffset
-   if tLineOffset is not 0 then
-      delete line tLineOffset of tSets
-      set the customPropertySets of stack "revpreferences" to tSets
-      revInternal__SavePreferences
-   end if
-end revIDEDeletePreferenceSet
-
-/*
-Gets a preference.
-
-pPreferenceName (String): The name of the preference
-tags: preferences
-Example: set the textsize of field 1 to revIDEGetPreference("text size")
-Returns (Any): The value of the preference
-*/
 /**
 Applies the IDE's Appearance preference to the engine
 
@@ -2957,60 +2908,6 @@ command revIDEApplyThemePreference
    put tDark into sIDEThemes["dark"]
    __ideThemeRefreshPalettes
 end revIDEApplyThemePreference
-
-function revIDEGetPreference pPreferenceName
-   local tValue
-   
-   __DevPreference pPreferenceName, tValue
-   
-   if tValue is empty and there is a stack "revPreferences" then
-      put the pPreferenceName of stack "revPreferences" into tValue
-   end if
-   
-   if pPreferenceName is "cScriptEditor,editor,font" and \
-         tValue is empty and \
-         "Source Code Pro" is among the lines of the fontNames then
-      return "Source Code Pro"
-   end if
-   
-   return tValue
-end revIDEGetPreference
-
-function revIDEGetPreferenceOfSet pSetName, pPreferenceName
-   local tProps
-   put the customproperties[pSetName] of stack "revpreferences" into tProps
-   return tProps[pPreferenceName]
-end revIDEGetPreferenceOfSet
-
-command __DevPreference pPreferenceName, @rValue
-   if not revEnvironmentIsInstalled() then
-      switch pPreferenceName
-         case "cScriptEditor,editor,commentchar"
-            put "--" into rValue
-            break
-         case "cScriptEditor,editor,tabdepth"
-            put 3 into rValue
-            break
-      end switch
-
-   end if
-end __DevPreference
-
-function revIDEPreferences
-   return the customproperties of stack "revpreferences"
-end revIDEPreferences
-
-function revIDEPreferenceNames
-   local tPreferenceNames
-   repeat for each key tKey in (the customproperties of stack "revpreferences")
-      if tPreferenceNames is empty then
-         put tKey into tPreferenceNames
-      else
-         put return & tKey after tPreferenceNames
-      end if
-   end repeat
-   return tPreferenceNames
-end revIDEPreferenceNames
 
 /*
 The IDE has a repository of icon images which are used for ui elements in the IDE. The revIDEIconID function converts a "name-size" tag into a LiveCode ID suitable for direct use.
@@ -4002,10 +3899,10 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
       if pObjectTypeID begins with "com.livecode.interface.classic.DataGrid" then
          -- data grid library expects a rect rather than a loc
          local tCreateRect
-         put round(the cTabButtonWidth of stack "revPreferences" / 2), round(the cTabButtonHeight of stack "revPreferences" / 2) into tCreateRect
-         put item 1 of tCreateRect + the cTabButtonWidth of stack "revPreferences" into item 3 of tCreateRect
-         put item 2 of tCreateRect + the cTabButtonHeight of stack "revPreferences" into item 4 of tCreateRect
-         
+         put round(revIDEGetPreference ("cTabButtonWidth") / 2), round(revIDEGetPreference ("cTabButtonHeight") / 2) into tCreateRect
+         put item 1 of tCreateRect + revIDEGetPreference ("cTabButtonWidth") into item 3 of tCreateRect
+         put item 2 of tCreateRect + revIDEGetPreference ("cTabButtonHeight") into item 4 of tCreateRect
+        
          local lDataGrid
          put true into lDataGrid -- select data grid at end not single control
          
@@ -4373,7 +4270,7 @@ on revIDEEditScriptOfObject pObject
    global gREVMessageDispatch
    repeat for each line tPlugin in gREVMessageDispatch["revEditScript"]
       try
-         send "revEditScript tObject" to this card of stack tPlugin
+         dispatch "revEditScript" to this card of stack tPlugin with tObject
       end try
    end repeat
 
@@ -4381,7 +4278,7 @@ on revIDEEditScriptOfObject pObject
    local tExistingEditor
    put revScriptEditor(tObject) into tExistingEditor
    if tExistingEditor is not empty then
-      send "revSESetCurrentObject tObject" to stack tExistingEditor
+      dispatch "revSESetCurrentObject" to stack tExistingEditor with tObject
       toplevel stack tExistingEditor
       exit revIDEEditScriptOfObject
    end if
@@ -4400,7 +4297,7 @@ on revIDEEditScriptOfObject pObject
    local tUseTabsString
    put "useTabs" into tUseTabsString
 
-   send "revSEGetPreference tUseTabsString" to revScriptEditorMain()
+   dispatch "revSEGetPreference" to revScriptEditorMain() with tUseTabsString
    put the result into tUseTabs
 
    if tUseTabs then
@@ -4593,7 +4490,7 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
                set the top of it to round(tOffset)
                add the height of it + tPerSpace to tOffset
             end if
-            send "revCacheGeometry true" to it
+			dispatch "revCacheGeometry" to it with true
          end repeat
          break
       case "Across card"
@@ -4625,7 +4522,7 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
                set the top of it to round(tOffset)
                add the height of it + tPerSpace to tOffset
             end if
-            send "revCacheGeometry true" to it
+            dispatch "revCacheGeometry" to it with true
          end repeat
          break
       case "Edge to edge"
@@ -4639,7 +4536,7 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
             else             
                set the top of tNextObj to the bottom of tPrevObj
             end if
-            send "revCacheGeometry true" to tNextObj
+            dispatch "revCacheGeometry" to tNextObj with true
          end repeat
          break
    end switch
@@ -5722,7 +5619,8 @@ on revIDEGoToDictionaryEntry pLibrary, pTag, pType
       revIDEGenerateDictionaryHTML "api", pLibrary, pTag, pType
       launch url ("file:" & revIDEGetDictionaryUrl("api"))
    else
-      send "goToEntry pLibrary, pTag, pType" to stack revIDEPaletteToStackName("dictionary") 
+      --send "goToEntry pLibrary, pTag, pType" to stack revIDEPaletteToStackName("dictionary") 
+      dispatch "goToEntry" to stack revIDEPaletteToStackName("dictionary") with pLibrary, pTag, pType
    end if
    revIDEMessageSend "ideOpenPalette", "dictionary"
 end revIDEGoToDictionaryEntry
@@ -6411,7 +6309,7 @@ command AddDataGridToStack pStack, pRect, pDataGridControl, pTemplateGroupSource
       -- set the parentscript of button "TrackDragDrop" of theDataGridGroup to the long id of button id 1006 of stack kResourceStack
 
       set the dgProps["record template"] of theDataGridGroup to pTemplateGroupSource
-      send "ResetControl" to theDataGridGroup
+      dispatch "ResetControl" to theDataGridGroup
    end if
 
    put theDataGridGroup into rGroupId
@@ -7261,7 +7159,7 @@ command revIDENewDataGridColumnBehavior pObject
    set the defaultStack to tDefault
    unlock messages
    
-   send "resetList" to pObject
+   dispatch "resetList" to pObject
 end revIDENewDataGridColumnBehavior
 
 on revIDESetTableProperty pObject, pProperty, pValue
@@ -7559,7 +7457,7 @@ end revIDESetImageFilename
 #############
 
 on revIDEStandaloneSettingsForStack pStackID
-   send "revStandaloneSettings" && quote & the short name of pStackID & quote to stack "revStandaloneSettings"
+   dispatch "revStandaloneSettings" to stack "revStandaloneSettings" with the short name of pStackID
 end revIDEStandaloneSettingsForStack
 
 private function __standaloneSettingsInfoFilename
@@ -7606,10 +7504,10 @@ end revIDEStandaloneSettingsOfExtension
 
 private function __revIDEStandaloneSettingsOfStackForExtension pStack, pInfoA, pExtension
    local tSettings
-   if pExtension is not empty then
-      put the cRevStandaloneSettings[pExtension] of pStack into tSettings
-   else
+   if pExtension is empty then
       put the customProperties["cRevStandaloneSettings"] of pStack into tSettings
+   else
+      put the cRevStandaloneSettings[pExtension] of pStack into tSettings
    end if
    
    local tPropsA, tPropName
@@ -8803,7 +8701,7 @@ on revIDESaveStack pStackID
    # Old style message handling. Queue of stacks to save are being notified to save
    global gREVMessageDispatch
    repeat for each line tStack in gREVMessageDispatch["revSaveStackRequest"]
-      send "revSaveStackRequest" to this card of stack tStack
+      dispatch "revSaveStackRequest" to this card of stack tStack
    end repeat
    
    # If this stack was loaded from a project file, redirect to the project saver.
@@ -8913,7 +8811,7 @@ on revIDESaveStack pStackID
    
    local tOldStackFileType
    put the stackFileType into tOldStackFileType
-   if the cPreserveStackCreator of stack "revPreferences" is true then
+	if revIDEGetPreference ("cPreserveStackCreator") is true then
       local tOldFolder
       put the folder into tOldFolder
       
@@ -9063,7 +8961,7 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    
    global gREVMessageDispatch
    repeat for each line tStack in gREVMessageDispatch["revSaveStackRequest"]
-      send "revSaveStackRequest" to this cd of stack tStack
+      dispatch "revSaveStackRequest" to this cd of stack tStack
    end repeat
    
    local tDefaultStackBackup
@@ -9378,7 +9276,7 @@ on revIDESaveAsProject pStackID, pFolderPath
    set the topleft of field 1 of stack "revSaving" to 0,0
    set the width of stack "revSaving" to the right of field 1 of stack "revSaving"
    set the height of stack "revSaving" to the height of field 1 of stack "revSaving"
-   send "revCheckSaveStackRect" to card 1 of stack "revSaving"
+   dispatch "revCheckSaveStackRect" to card 1 of stack "revSaving"
    
    -- Build the full object tree as a LiveCode array
    local tTree
@@ -10504,8 +10402,43 @@ private function revIDEProjectNodeName pNode
    return tName
 end revIDEProjectNodeName
 
+/*
+A project is a folder "Name.hyperxtalk_project" holding "Name.json". These two
+turn either path into the other, so callers (the recent files list, drag and
+drop, the Open dialog) may hold whichever they were given.
+*/
+function revIDEProjectMainFile pFolderPath
+   local tLeaf
+   set the itemDelimiter to "/"
+   put the last item of pFolderPath into tLeaf
+   return pFolderPath & "/" & char 1 to (length(tLeaf) - length(".hyperxtalk_project")) of tLeaf & ".json"
+end revIDEProjectMainFile
+
+# Returns the project folder that pPath stands for (the folder itself, or the
+# JSON file directly inside one), or empty if pPath is not part of a project.
+function revIDEProjectFolderForPath pPath
+   if pPath ends with ".hyperxtalk_project" then
+      # On Windows and Linux a path with this ending may be a plain file
+      if there is a file pPath then return empty
+      return pPath
+   end if
+   if pPath ends with ".json" then
+      local tFolder
+      set the itemDelimiter to "/"
+      put item 1 to -2 of pPath into tFolder
+      if tFolder ends with ".hyperxtalk_project" and revIDEProjectMainFile(tFolder) is pPath then
+         return tFolder
+      end if
+   end if
+   return empty
+end revIDEProjectFolderForPath
+
 on revIDELoadFromProject pFilePath
    local tFolderPath, tSavedItemDelim
+   # Accept the project folder as well as the JSON file inside it
+   if revIDEProjectFolderForPath(pFilePath) is pFilePath then
+      put revIDEProjectMainFile(pFilePath) into pFilePath
+   end if
    put the itemDelimiter into tSavedItemDelim
    set the itemDelimiter to "/"
    put item 1 to -2 of pFilePath into tFolderPath
@@ -10729,16 +10662,19 @@ on revIDELoadFromProject pFilePath
       -- than prompt for a new .hyperxtalk file. tFolderPath is the package folder
       -- (parent of the inner JSON file), which is what revIDESaveAsProject expects.
       set the cRevProjectFilePath of stack tNewStackName to tFolderPath
-      revIDEAddRecentStack pFilePath
+      revIDEAddRecentStack tFolderPath
       unlock screen
       lock error dialogs
       go card 1 of stack tNewStackName
-      send "preOpenStack" to card 1 of stack tNewStackName
-      send "preOpenCard" to card 1 of stack tNewStackName
+      dispatch "preOpenStack" to card 1 of stack tNewStackName
+      dispatch "preOpenCard" to card 1 of stack tNewStackName
+
+--      send "preOpenStack" to card 1 of stack tNewStackName
+--      send "preOpenCard" to card 1 of stack tNewStackName
       set the visible of stack tNewStackName to true
       go stack tNewStackName
-      send "openStack" to card 1 of stack tNewStackName
-      send "openCard" to card 1 of stack tNewStackName
+      dispatch "openStack" to card 1 of stack tNewStackName
+      dispatch "openCard" to card 1 of stack tNewStackName
       unlock error dialogs
    else
       unlock screen
@@ -11823,21 +11759,21 @@ on revIDEUndo
             if there is a tObject then
                set the width of tObject to item -1 of tLine
             end if
-            send "revCacheGeometry true" to tObject
+            dispatch "revCacheGeometry" to tObject with true
          end repeat
       else if line -1 of gREVUndoList is "height" then
          delete last line of gREVUndoList
          repeat for each line l in gREVUndoList
             put item 1 to -2 of l into tObject
             if there is a tObject then set the height of tObject to item -1 of l
-            send "revCacheGeometry true" to tObject
+            dispatch "revCacheGeometry" to tObject with true
          end repeat
       else if line -1 of gREVUndoList is "rect" then
          delete last line of gREVUndoList
          repeat for each line l in gREVUndoList
             put item 1 to -5 of l into tObject
             if there is a tObject then set the rect of tObject to item -4 to -1 of l
-            send "revCacheGeometry true" to tObject
+            dispatch "revCacheGeometry" to tObject with true
          end repeat
       end if
       put empty into gREVUndoList
@@ -11845,7 +11781,7 @@ on revIDEUndo
       # Otherwise just use engine undo, and cache all the selected object rects
       undo
       repeat for each line l in the selObj
-         send "revCacheGeometry true" to l
+         dispatch "revCacheGeometry" to l with true
       end repeat
    end if
 
@@ -12326,6 +12262,19 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
          else set textColor of tTarget to pValue
          break
       case "align"
+         // Top, Middle and Bottom set the vertical alignment, which belongs to
+         // the field as a whole
+         if pValue is among the items of "top,middle,bottom" then
+            if pValue is "middle" then put "center" into pValue
+            if word 1 of the name of pSelectedObject is "field" then
+               set the verticalTextAlign of pSelectedObject to pValue
+            end if
+            break
+         end if
+         
+         // The engine's name for full justification is "justify"
+         if pValue is "full" then put "justify" into pValue
+         
          // If there is a selection we want to sent the alignment of the paragraph(s) in question
          if pSelectedChunk is not empty then
             local tStartChar, tEndChar, tStartPara, tEndPara, tParaFirstChar, tParaLastChar
@@ -12565,6 +12514,10 @@ on revIDEToggle pProperty
          end if
          # No need to send toggle message as idePreferenceChanged will be sent
          exit revIDEToggle
+      case "Guides"
+         # The alignment guides of the hxtGuides extension: on unless turned off
+         revIDESetPreference "cGuides", (revIDEGetPreference("cGuides") is false)
+         exit revIDEToggle
    end switch
    # Invisible objects
    # Ruler
@@ -12718,9 +12671,9 @@ on revIDEErrorDialog pExecutionError, pScriptError
    end if
    set the errorObject of stack "revErrorDisplay" to tObject
    if the mode of stack "revErrorDisplay" is not 0 then
-      send "openStack" to stack "revErrorDisplay"
-      send "preOpenCard" to stack "revErrorDisplay"
-      send "opencard" to stack "revErrorDisplay"
+      dispatch "openStack" to stack "revErrorDisplay"
+      dispatch "preOpenCard" to stack "revErrorDisplay"
+      dispatch "opencard" to stack "revErrorDisplay"
    else
       modeless "revErrorDisplay"
    end if
@@ -12970,7 +12923,7 @@ on revIDESendMessageToObject pMessage, pTarget
       end if
    end repeat
 
-   send pMessage to pTarget 
+   dispatch pMessage to pTarget 
    
    # Restore frontscripts
    repeat for each line tScript in tRemoveFrontList
@@ -13378,7 +13331,7 @@ command revIDESuspendDevelopmentTools
    revIDESetPreference "cREVScriptDebugMode",false
    
    # OK-2008-05-23 : Suspend any script editors.
-   send "revSESuspendEditors" to revScriptEditorMain()
+   dispatch "revSESuspendEditors" to revScriptEditorMain()
    
    -- Remove front and back scripts that pertain to the IDE
    -- If the shift-key is down, we remove *all* 'rev' front and back scripts, including
@@ -13529,7 +13482,7 @@ command revIDERestoreDevelopmentTools
    revIDESetPreference "cREVScriptDebugMode", gREVRestore["scriptdebugmode"]
    
    # OK-2008-05-23 : Restore any script editors.
-   send "revSERestoreEditors" to revScriptEditorMain()
+   dispatch "revSERestoreEditors" to revScriptEditorMain()
    
    unlock messages
 end revIDERestoreDevelopmentTools
@@ -13738,8 +13691,10 @@ end revIDERecentStacks
 Adds an entry to the recent file paths
 */
 on revIDEAddRecentStack pFilePath
-   # Validate parameters
-   if there is not a file pFilePath then exit revIDEAddRecentStack
+   # Validate parameters. A project is listed by its folder, not by the JSON
+   # file inside it, which is not something the user can open as a stack.
+   put __recentStackPath(pFilePath) into pFilePath
+   if pFilePath is empty then exit revIDEAddRecentStack
    
    # Get recent paths preferences 
    local tRecentPaths
@@ -13764,6 +13719,22 @@ on revIDEAddRecentStack pFilePath
    -- and flush the queue on unlock ide messages.. resulting in just one version of the message being sent. 
    ideMessageSend "ideRecentFilesChanged"
 end revIDEAddRecentStack
+
+/*
+Returns the path under which pFilePath belongs in the recent files list, or
+empty if there is nothing there to open. A project (or the JSON file inside
+one) gives its ".hyperxtalk_project" folder.
+*/
+private function __recentStackPath pFilePath
+   local tProjectFolder
+   put revIDEProjectFolderForPath(pFilePath) into tProjectFolder
+   if tProjectFolder is not empty then
+      if there is a file revIDEProjectMainFile(tProjectFolder) then return tProjectFolder
+      return empty
+   end if
+   if there is a file pFilePath then return pFilePath
+   return empty
+end __recentStackPath
 
 /*
 Trims the recent files to the user's preferred number
@@ -13835,8 +13806,9 @@ function revIDECleanRecentStackList pRecentStackList
    local tCleanList
    
    repeat for each line tRecentStack in pRecentStackList
-      # Ignore broken links
-      if there is not a file tRecentStack then next repeat
+      # Ignore broken links (and list a project by its folder)
+      put __recentStackPath(tRecentStack) into tRecentStack
+      if tRecentStack is empty then next repeat
       # Ignore duplicates
       if tRecentStack is among the lines of tCleanList then next repeat
       
@@ -15149,7 +15121,7 @@ function revIDERGBToNamedColor pColor
 end revIDERGBToNamedColor
 
 on ideCorePropertyInspectorRefreshPropertyLabels
-   revIDESetPreference "idePropertyInspector_labels", the cLanguageNames of cd 1 of stack "revPreferences"
+   revIDESetPreference "idePropertyInspector_labels", revIDEGetPreference ("cLanguageNames")
 end ideCorePropertyInspectorRefreshPropertyLabels
 
 ##################################################
@@ -15636,6 +15608,13 @@ command revUpdateRecentFiles pStack
       exit revUpdateRecentFiles
    end if
 
+   # A stack saved as (or loaded from) a project is listed by its project
+   # folder; its filename, if it has one, is the stack file it came from.
+   if the cRevProjectFilePath of stack pStack is not empty then
+      revIDEAddRecentStack the cRevProjectFilePath of stack pStack
+      exit revUpdateRecentFiles
+   end if
+
    if the effective filename of stack pStack is empty then
       exit revUpdateRecentFiles
    end if
@@ -15665,7 +15644,7 @@ command revIDEShareStack pStackID
       # If login was successful
       if revOnlineSession() is not empty then
          revGoOnline
-         send "rvoShareThisStack tStackPath" to stack "revonline"
+         dispatch "rvoShareThisStack" to stack "revonline" with tStackPath
       end if
    end if
    break
@@ -16056,8 +16035,7 @@ end revIDEObjectsAreSelectable
 on revIDEFindMoreWidgets
    lock screen
    revIDEOpenPalette "extension manager"
-   send "showExtensionStore" to \ 
-         stack revIDEPaletteToStackName("extension manager")
+   dispatch "showExtensionStore" to stack revIDEPaletteToStackName("extension manager")
    unlock screen
 end revIDEFindMoreWidgets
 

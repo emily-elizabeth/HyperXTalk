@@ -149,7 +149,9 @@ private on setupTextMenu
    put  "-" & return after tText
    put "&Align" & return after tText
    put "!i:text.alignleft " before line -1 of tText
-   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" after tText
+   put "!u"  & tab & "Left" & return & "!u" & tab & "Center" & return & "!u" & tab & "Right" & return & "!u" & tab & "Full" & return after tText
+   put tab & "-" & return after tText
+   put "!u"  & tab & "Top" & return & "!u" & tab & "Middle" & return & "!u" & tab & "Bottom" after tText
    
    # Cache the text menu text in non-disabled state
    put tText into sTextMenuText
@@ -934,6 +936,18 @@ end updateButtonHilite
 
 private command setToolbarButtonState pName, pValue
    set the enabled of button pName of group "toolbar" of me to pValue
+   # Dark mode: the engine's grey for a disabled name, and the disabled
+   # icons, are hard to see on the dark toolbar. A disabled dark-mode
+   # button is drawn whole in one lighter grey by a colour overlay.
+   if pName ends with "-DM" then
+      if pValue then
+         set the colorOverlay of button pName of group "toolbar" of me to empty
+      else
+         set the colorOverlay["color"] of button pName of group "toolbar" of me to "150,150,150"
+         set the colorOverlay["blendMode"] of button pName of group "toolbar" of me to "normal"
+         set the colorOverlay["opacity"] of button pName of group "toolbar" of me to 255
+      end if
+   end if
 end setToolbarButtonState
 
 local sToolbarHighlight
@@ -2147,38 +2161,40 @@ private function revMenubarViewMenu pContext
    global gREVPalettes, gREVShowStacks
    
    local tView
-   put enableMenuItem("Go &First/1", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go &First/1", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.backward.to.line " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Pre&v/2", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Pre&v/2", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.backward " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Ne&xt/3", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Ne&xt/3", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.forward " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go &Last/4", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go &Last/4", the mode of the topStack is 1) & cr after tView
    put "!i:chevron.right.to.line " before line -1 of tView  -- added RK 7.4.26
-   put enableMenuItem("Go Recent/5", the mode of the topStack is 1) & return after tView
+   put enableMenuItem("Go Recent/5", the mode of the topStack is 1) & cr after tView
    put "!i:clock " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Toolbar Text", the cToolbarText of stack "revPreferences") & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Toolbar Text", revIDEGetPreference ("cToolbarText")) & cr after tView
    put "!i:textformat " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Toolbar Icons", the cToolbarIcons of stack "revPreferences") & return after tView
+   put toggleMenuItem("Toolbar Icons", revIDEGetPreference ("cToolbarIcons")) & cr after tView
    put "!i:square.grid.2x2 " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Palettes", gREVPalettes is empty) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Palettes", gREVPalettes is empty) & cr after tView
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & return after tView
+   put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & cr after tView
    put "!i:rectangle.split.3x1 " before line -1 of tView
    put "-" & return after tView
-   put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & return after tView
+   put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & cr after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Grid", the grid) & return after tView
+   put toggleMenuItem("Grid", the grid) & cr after tView
    put "!i:grid " before line -1 of tView  -- added RK 7.4.26
-   put toggleMenuItem("Backdrop", the backdrop is not "none") & return after tView
+   put toggleMenuItem("Guides", revIDEGetPreference("cGuides") is not false) & cr after tView
+   put "!i:align.horizontal.left " before line -1 of tView
+   put toggleMenuItem("Backdrop", the backdrop is not "none") & cr after tView
    put "!i:photo " before line -1 of tView  -- added RK 7.4.26
-   --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & return after tView
-   put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & return after tView
+   --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & cr after tView
+   put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & cr after tView
    put "!i:list.bullet.rectangle " before line -1 of tView  -- added RK 7.4.26
-   put "-" & return after tView
-   put toggleMenuItem("Show &Invisible Objects" , the showInvisibles) & return after tView
+   put "-" & cr after tView
+   put toggleMenuItem("Show &Invisible Objects" , the showInvisibles) & cr after tView
    put "!i:eye.slash " before line -1 of tView  -- added RK 7.4.26
    
    return modifyMenu("View", tView)
@@ -2304,10 +2320,10 @@ function revMenubarSendContextMenu pObject, pIndent
    end repeat
    
    local tHandlerList, tText
-   put revListMenuHandlers(pObject, the cSort of stack "revPreferences", pIndent + 1) into tHandlerList
+   put revListMenuHandlers(pObject, revIDEGetPreference ("cSort"), pIndent + 1) into tHandlerList
    put tIndent & enableMenuItem("Send Message", tHandlerList is not tIndent & tab) after tText
    if tHandlerList is not tIndent & tab then
-      put return & tHandlerList after tText
+      put cr & tHandlerList after tText
    end if
    return tText
 end revMenubarSendContextMenu
@@ -3022,8 +3038,8 @@ on revMenubarFileMenuPick pWhich
                   ideMessageSend "ideRecentFilesChanged"
                else
                   if tRecentStack ends with ".hyperxtalk_project" then
-                     -- The stored path is the inner JSON file (platform-neutral).
-                     -- Pass it straight to the project loader.
+                     -- The stored path is the project folder; the loader
+                     -- finds the JSON file inside it.
                      revIDELoadFromProject tRecentStack
                   else
                      revIDEOpenStack tRecentStack
@@ -3377,6 +3393,7 @@ on revMenubarViewMenuPick pWhich
       case "Rulers"
       case "Backdrop"
       case "Grid"
+      case "Guides"
          revIDEToggle pWhich
          break
       case "Go First"
@@ -3477,15 +3494,25 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
          set the visible of image (tItem & tDividerCounter) of group "Toolbar" of me to tModeIsLight
          set the visible of image (tItem & tDividerCounter & "-DM") of group "Toolbar" of me to tModeIsDark
          add 1 to tDividerCounter
+      else if tItem is "Inspector" and revIDEDockIsOn() and not revIDEDockIsDetached("revPropertyInspector") then
+         # Docked layout: layoutMenu hides this button in both modes, as
+         # the Inspectors button takes its place. Leave it hidden.
+         next repeat
       else
          set the visible of button tItem of group "Toolbar" of me to tModeIsLight
          set the visible of button (tItem & "-DM") of group "Toolbar" of me to tModeIsDark
       end if
    end repeat
+   # The tints of disabled buttons, and the icon colours of the docked
+   # layout's own buttons, depend on the mode: apply them again now, not
+   # at the next click on the toolbar.
+   updateButtonState
+   revIDEDockToolbarRefresh
 end systemAppearanceChanged
 
 
 private function isColorDark pColor
+   local tRed, tGreen, tBlue, tLuminance
    -- pColor: any LC color string "R,G,B" (0-255)
    -- Returns true if the colour reads as dark
    put item 1 of pColor into tRed

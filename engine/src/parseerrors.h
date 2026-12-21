@@ -16,6 +16,10 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #ifndef __MC_PARSE_ERRORS__
 #define __MC_PARSE_ERRORS__
+// Scripts see these errors by number, and LiveCode libraries test for
+// specific numbers. Add new errors at the end, just before the closing
+// brace, so no existing error changes number. Never insert, remove or
+// reorder entries.
 enum Parse_errors
 {
 PE_UNDEFINED=0,
@@ -45,8 +49,6 @@ PE_ATAN_BADPARAM, // "atan: bad parameter"
 PE_AVERAGE_BADPARAM, // "average: bad parameter"
 PE_BASE64DECODE_BADPARAM, // "base64Decode: bad parameter"
 PE_BASE64ENCODE_BADPARAM, // "base64Encode: bad parameter"
-PE_QUOTEDPRINTABLEDECODE_BADPARAM, // "quotedPrintableDecode: bad parameter"
-PE_QUOTEDPRINTABLEENCODE_BADPARAM, // "quotedPrintableEncode: bad parameter"
 PE_BASECONVERT_BADPARAM, // "baseConvert: bad parameter"
 PE_BINARYD_BADPARAM, // "binaryDecode: bad expression"
 PE_BINARYE_BADPARAM, // "binaryEncode: bad expression"
@@ -628,6 +630,8 @@ PE_SETWAKEWORD_BADWORD, // "setWakeWord: bad word expression"
 PE_SETWAKEWORD_BADTIMEOUT, // "setWakeWord: bad timeout expression"
 PE_MATCHALL_BADPARAM, // "matchAll: bad parameters"
 PE_SPLITTEXT_BADPARAM, // "splitText: bad parameters"
+PE_QUOTEDPRINTABLEDECODE_BADPARAM, // "quotedPrintableDecode: bad parameter"
+PE_QUOTEDPRINTABLEENCODE_BADPARAM, // "quotedPrintableEncode: bad parameter"
 };
 
 extern const char *MCparsingerrors;

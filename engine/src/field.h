@@ -256,6 +256,7 @@ private:
     MCInterfaceFieldCursorMovement cursor_movement;
     MCInterfaceKeyboardType keyboard_type : 4;
     MCInterfaceReturnKeyType return_key_type : 4;
+    MCInterfaceFieldVerticalAlign vertical_align : 2;
 
     bool m_password_field : 1;
     // When true, renders a show/hide eye icon in the field's right margin.
@@ -421,6 +422,11 @@ public:
 	int32_t getlayoutwidth(void) const;
 	int32_t getcontentx(void) const;
 	int32_t getcontenty(void) const;
+	// The distance the content is moved down by the verticalTextAlign.
+	int32_t getvalignoffset(void) const;
+	// Whether the given card y-coordinate is below the text or, when the text
+	// has been moved down by the verticalTextAlign, above it.
+	bool isoutsidetext(int32_t y) const;
 	int32_t gettexty(void) const;
 	int32_t getfirstindent(void) const;
 	int32_t getfixedheight(void) const { return fixedheight; }
@@ -825,6 +831,8 @@ public:
     void GetPageHeights(MCExecContext& ctxt, uindex_t& r_count, uinteger_t*& r_heights);
     void GetPageRanges(MCExecContext& ctxt, MCInterfaceFieldRanges& r_ranges);
     
+    void GetVerticalTextAlign(MCExecContext& ctxt, intenum_t& r_align);
+    void SetVerticalTextAlign(MCExecContext& ctxt, intenum_t p_align);
     void GetKeyboardType(MCExecContext& ctxt, intenum_t& r_type);
     void SetKeyboardType(MCExecContext& ctxt, intenum_t p_type);
     void GetReturnKeyType(MCExecContext& ctxt, intenum_t& r_type);

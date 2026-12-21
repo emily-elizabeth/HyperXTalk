@@ -117,8 +117,39 @@ To build a single target, use the gyp-generated makefile directly, e.g.:
 ## 8. Packaging (optional)
 
 `packaging/linux/build-deb.sh` produces a `.deb` that uses the system WebKit and
-VLC. By default it packages `build-linux-<arch>/hyperxtalk/out/Release`, installs
-to `/opt/hyperxtalk`, and adds a `/usr/bin/hyperxtalk` launcher.
+VLC. By default it packages `build-linux-arm64/hyperxtalk/out/Release`, installs
+to `/opt/hyperxtalk`, and adds a `/usr/bin/hyperxtalk` launcher. Built on
+Trixie, it installs on Trixie-based Raspberry Pi OS and Debian 13 (not
+Bookworm).
+
+1. Install the packaging tools, and VLC's plugins:
+
+       sudo apt install -y dpkg-dev rsync patchelf vlc-plugin-base vlc-plugin-video-output
+
+   The package carries a self-contained copy of VLC and FFmpeg for the
+   standalones the IDE builds, so they start and play video on systems without
+   VLC. `packaging/linux/stage-vlc.sh` copies it from the Pi into
+   `Runtime/Linux/arm64/vlc`, and stops with an error if `patchelf` or the
+   plugins are missing.
+
+2. For speech recognition, fetch libvosk and its model (once; they stay in
+   `prebuilt/`, which git ignores):
+
+       ./packaging/linux/fetch-vosk.sh
+
+   It downloads libvosk 0.3.45 and the small English model
+   (`vosk-model-small-en-us-0.15`) and checks both against pinned SHA-256
+   hashes. Without them the package is built without speech recognition;
+   `REQUIRE_VOSK=1` before `build-deb.sh` makes that an error instead, as CI
+   does.
+
+3. Build the package:
+
+       ./packaging/linux/build-deb.sh
+
+   It's written to `build-linux-arm64/hyperxtalk/out/`. Install it with:
+
+       sudo apt install ./build-linux-arm64/hyperxtalk/out/hyperxtalk_*_arm64.deb
 
 ## Troubleshooting
 
