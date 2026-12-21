@@ -1631,6 +1631,9 @@ enum Properties {
     P_SELECTED_COLOR,
 
     P_REV_LICENSE_LIMITS,
+    // HXT: where the interpreters of the alternate languages that run as a
+    // separate process (python, ruby, ...) are; an array keyed by language.
+    P_ALTERNATE_LANGUAGE_PATHS,
 	P_REV_CRASH_REPORT_SETTINGS, // DEVELOPMENT only
 	P_REV_AVAILABLE_HANDLERS, // DEVELOPMENT only
 	P_MESSAGE_BOX_LAST_OBJECT,

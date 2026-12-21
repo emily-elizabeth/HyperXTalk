@@ -123,6 +123,7 @@ static MCPropertyInfo kMCPropertyInfoTable[] =
 	
     DEFINE_RW_ARRAY_PROPERTY(P_REV_LIBRARY_MAPPING, String, Engine, RevLibraryMappingByKey)
 	DEFINE_RW_PROPERTY(P_REV_LICENSE_LIMITS, Array, License, RevLicenseLimits)
+	DEFINE_RW_PROPERTY(P_ALTERNATE_LANGUAGE_PATHS, Array, Scripting, AlternateLanguagePaths)
 	DEFINE_RW_PROPERTY(P_REV_RUNTIME_BEHAVIOUR, UInt16, Legacy, RevRuntimeBehaviour)
 	DEFINE_RW_PROPERTY(P_HC_IMPORT_STAT, String, Legacy, HcImportStat)
 	DEFINE_RW_PROPERTY(P_SCRIPT_TEXT_FONT, String, Legacy, ScriptTextFont)
@@ -897,6 +898,7 @@ Parse_stat MCProperty::parse(MCScriptPoint &sp, Boolean the)
 
 	case P_MESSAGE_BOX_LAST_OBJECT:
 	case P_REV_LICENSE_LIMITS: // DEVELOPMENT only
+	case P_ALTERNATE_LANGUAGE_PATHS:
 
 	// MW-2010-06-04: Add support for dock menu and status icon separation.
 	case P_ICON_MENU:

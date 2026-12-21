@@ -8,13 +8,20 @@ Summary: Evaluate a script written in another programming language
 
 Introduced: 1.0.0
 
-OS: mac, windows
+OS: mac, windows, linux
 
 Example:
 do field "Statements" as "AppleScript"
 
 Example:
 do "document.location" as "JavaScript"
+
+Example:
+local tScript
+put "import sys" & return into tScript
+put "print('Hello from Python', sys.version_info.major)" after tScript
+do tScript as "python"
+answer the result
 
 Parameters:
 script (string): A script written in a non-XTalk programming
@@ -55,9 +62,29 @@ The behavior of the <do as alternateLanguage> command is
   environment.  Put return values in a global `result` variable
   instead of using `WScript.Echo`.
 
-On other platforms, the <alternateLanguage> is not supported, and
-the <do as alternateLanguage> command will set the <result> to
-"alternate language not found".
+- On macOS, Windows and Linux, the <alternateLanguage> can also be
+  python, ruby, perl, R, go or lua, if that language's interpreter is
+  installed. The <script> is written to a temporary file as UTF-8 and
+  the interpreter is run on it as a separate process, in the
+  <defaultFolder>. Everything the <script> prints, including any error
+  messages, is placed into the <result>, and the command does not
+  return until the interpreter has finished. "python3" is accepted as
+  another name for python.
+
+  On macOS and Windows the interpreter is the one set for the language
+  in the <alternateLanguagePaths>. If none has been set it is looked for in
+  the folders of the PATH environment variable and, on macOS, the
+  usual install folders (the python.org and R frameworks,
+  /usr/local/bin, Homebrew and MacPorts, in that order), because an application started from
+  the Finder is not given the PATH of the user's shell. Apple's
+  /usr/bin/python3 is used only if Xcode or the Command Line Tools are
+  installed. On Windows python is found as python.exe, python3.exe or
+  the py launcher.
+
+If the <alternateLanguage> is not available, the
+<do as alternateLanguage> command sends the
+<alternateLanguageNotFound> <message> to the <object> whose script
+contains it and sets the <result> to "alternate language not found".
 
 >*Important:* Any <file path> used in the <script> must be in the
 > native format of the current system. In particular this means that
@@ -68,4 +95,6 @@ the <do as alternateLanguage> command will set the <result> to
 References: alternateLanguages (function), result (function),
 platform (function), command (glossary), file path (glossary),
 as (keyword),
-do (command)
+do (command), defaultFolder (property),
+alternateLanguagePaths (property), alternateLanguageNotFound (message),
+message (glossary), object (glossary)

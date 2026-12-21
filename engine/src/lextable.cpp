@@ -607,6 +607,7 @@ const LT factor_table[] =
         {"allowinterrupts", TT_PROPERTY, P_ALLOW_INTERRUPTS},
         {"allowkeyinfield", TT_PROPERTY, P_ALLOW_KEY_IN_FIELD},
         {"alphadata", TT_PROPERTY, P_ALPHA_DATA},
+        {"alternatelanguagepaths", TT_PROPERTY, P_ALTERNATE_LANGUAGE_PATHS},
         {"alternatelanguages", TT_FUNCTION, F_ALTERNATE_LANGUAGES},
         {"altid", TT_PROPERTY, P_ALT_ID},
         {"altkey", TT_FUNCTION, F_OPTION_KEY},

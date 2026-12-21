@@ -1,0 +1,51 @@
+Name: alternateLanguageNotFound
+
+Type: message
+
+Syntax: alternateLanguageNotFound <pLanguage>
+
+Summary:
+Sent to the <object> whose <script> used the
+<do as alternateLanguage> <command> when the language is not available.
+
+Introduced: 0.9.17
+
+OS: mac, windows, linux
+
+Platforms: desktop, server
+
+Example:
+on alternateLanguageNotFound pLanguage
+   if pLanguage is "python" then
+      answer "This stack needs Python. Please install it from python.org."
+   else
+      pass alternateLanguageNotFound
+   end if
+end alternateLanguageNotFound
+
+Parameters:
+pLanguage (string): The language that was asked for.
+
+Description:
+Handle the <alternateLanguageNotFound> <message> to tell the user what
+to do when a language your application needs is not installed, or to
+set the <alternateLanguagePaths> so that it can be found.
+
+The <message> is sent when the <do as alternateLanguage> <command>
+cannot run its script because there is nothing to run the language
+with: the language is not one that the <alternateLanguages> lists, or
+(for python and the other languages run as a separate process) its
+interpreter is not in a default location and not at the path set in the
+<alternateLanguagePaths>. Whether or not the <message> is handled, the
+<command> sets the <result> to "alternate language not found".
+
+The <alternateLanguageNotFound> <message> is used by the HyperXTalk
+<development environment>, which offers to open Preferences so that the
+location of Python can be set. If you <handle> this <message>, <pass>
+it at the end of the <handler> if you want that to happen.
+
+References: do as alternateLanguage (command),
+alternateLanguages (function), alternateLanguagePaths (property),
+result (function), pass (control structure), message (glossary),
+handle (glossary), handler (glossary), object (glossary),
+script (glossary), development environment (glossary)

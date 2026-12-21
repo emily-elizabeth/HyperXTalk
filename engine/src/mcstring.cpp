@@ -423,6 +423,7 @@ MCNameRef MCM_keyboard_deactivated;
 MCNameRef MCM_library_stack;
 MCNameRef MCM_link_clicked;
 MCNameRef MCM_load_url;
+MCNameRef MCM_alternate_language_not_found;
 MCNameRef MCM_main_stack_changed;
 MCNameRef MCM_main_stacks_changed;
 
@@ -879,6 +880,7 @@ const struct { const char *cstring; MCNameRef *name_var; } kInitialNames[] =
 	{ "libraryStack", &MCM_library_stack },
 	{ "linkClicked", &MCM_link_clicked },
 	{ "loadURL", &MCM_load_url },
+	{ "alternateLanguageNotFound", &MCM_alternate_language_not_found },
 	{ "mainStackChanged", &MCM_main_stack_changed },
 	{ "_mainStacksChanged", &MCM_main_stacks_changed },
 	{ "menuPick", &MCM_menu_pick },
