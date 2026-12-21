@@ -133,11 +133,10 @@ global gREVSuppressMessages
 local lUpdateDimensionsTimerID, lUpdateAOControlsTimerID, lLastTopStack
 
 -- Sent by the engine when 'do ... as <language>' has nothing to run the
--- language with. For python the user is told where to set its location.
+-- language with. The user is told that it is not installed and, for the
+-- languages whose interpreter is set in Preferences, where to set it.
 on alternateLanguageNotFound pLanguage
-   if pLanguage is among the items of "python,python3" then
-      revIDEPythonNotFound
-   end if
+   revIDEAlternateLanguageNotFound pLanguage
    pass alternateLanguageNotFound
 end alternateLanguageNotFound
 

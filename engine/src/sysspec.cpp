@@ -448,6 +448,10 @@ static const MCSProcessLanguage s_process_languages[] =
 	{ "R", "R", "Rscript", nil, ".R" },
 	{ "go", "go", "go", "run", ".go" },
 	{ "lua", "lua", "lua", nil, ".lua" },
+#if defined(_LINUX)
+	// macOS and Windows have javascript built in; on Linux it is run with node.
+	{ "javascript", "javascript", "node", nil, ".js" },
+#endif
 };
 
 static bool MCS_processlanguage_is_listed(const MCSProcessLanguage& p_language)

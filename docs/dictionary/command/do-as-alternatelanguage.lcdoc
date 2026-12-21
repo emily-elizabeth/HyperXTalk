@@ -71,8 +71,8 @@ The behavior of the <do as alternateLanguage> command is
   return until the interpreter has finished. "python3" is accepted as
   another name for python.
 
-  On macOS and Windows the interpreter is the one set for the language
-  in the <alternateLanguagePaths>. If none has been set it is looked for in
+  The interpreter is the one set for the language in the
+  <alternateLanguagePaths>. If none has been set it is looked for in
   the folders of the PATH environment variable and, on macOS, the
   usual install folders (the python.org and R frameworks,
   /usr/local/bin, Homebrew and MacPorts, in that order), because an application started from

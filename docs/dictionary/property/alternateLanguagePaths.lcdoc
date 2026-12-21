@@ -10,7 +10,7 @@ for python and the other languages that are run as a separate process.
 
 Introduced: 0.9.17
 
-OS: mac, windows
+OS: mac, windows, linux
 
 Platforms: desktop, server
 
@@ -28,8 +28,8 @@ if tPaths["python"] is empty then
 end if
 
 Value (array):
-An array whose keys are language names (python, ruby, perl, R, go, lua)
-and whose values are the full <file path|paths> of their interpreters.
+An array whose keys are language names (python, ruby, perl, R, go, lua,
+and on Linux javascript) and whose values are the full <file path|paths> of their interpreters.
 By default, the <alternateLanguagePaths> <property> has not been set
 and each interpreter is looked for in the default locations.
 
@@ -52,8 +52,8 @@ look anywhere else for it. Set the <alternateLanguagePaths> to empty to
 go back to the default locations for every language.
 
 The setting lasts until the application quits. The HyperXTalk
-<development environment> sets the path for python from the Python
-setting in its Preferences.
+<development environment> sets the paths from the Languages pane of its
+Preferences.
 
 References: do as alternateLanguage (command),
 alternateLanguages (function), alternateLanguageNotFound (message),

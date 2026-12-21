@@ -40,8 +40,9 @@ interpreter is not in a default location and not at the path set in the
 <command> sets the <result> to "alternate language not found".
 
 The <alternateLanguageNotFound> <message> is used by the HyperXTalk
-<development environment>, which offers to open Preferences so that the
-location of Python can be set. If you <handle> this <message>, <pass>
+<development environment>, which says that the language is not
+installed and, for the languages that have a setting there, offers to
+open Preferences so that its location can be set. If you <handle> this <message>, <pass>
 it at the end of the <handler> if you want that to happen.
 
 References: do as alternateLanguage (command),
