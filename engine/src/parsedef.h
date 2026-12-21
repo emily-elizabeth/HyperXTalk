@@ -1840,6 +1840,11 @@ enum Properties {
     // OXT-Beyond: the server's sessionCookieSecure and sessionCookieSameSite
     P_SESSION_COOKIE_SECURE,
     P_SESSION_COOKIE_SAME_SITE,
+
+    // OXT-Beyond: the server's sessionStrictMode, read by name in
+    // MCProperty::parse (no token, so the name stays free); at the end, so
+    // that no other value moves
+    P_SESSION_STRICT_MODE,
     __P_LAST,
 };
 

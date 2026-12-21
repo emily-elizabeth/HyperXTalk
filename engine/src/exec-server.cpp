@@ -324,9 +324,11 @@ void MCServerSetSessionId(MCExecContext& ctxt, MCStringRef p_value)
 #ifdef _SERVER
 extern bool MCsessioncookiesecure;
 extern intenum_t MCsessioncookiesamesite;
+extern bool MCsessionstrictmode;
 #else
 static bool MCsessioncookiesecure = false;
 static intenum_t MCsessioncookiesamesite = 0;
+static bool MCsessionstrictmode = false;
 #endif
 
 void MCServerGetSessionCookieSecure(MCExecContext& ctxt, bool& r_value)
@@ -347,4 +349,16 @@ void MCServerGetSessionCookieSameSite(MCExecContext& ctxt, intenum_t& r_value)
 void MCServerSetSessionCookieSameSite(MCExecContext& ctxt, intenum_t p_value)
 {
 	MCsessioncookiesamesite = p_value;
+}
+
+// OXT-Beyond: the sessionStrictMode (MCSessionStart), read and set as the
+// two above are.
+void MCServerGetSessionStrictMode(MCExecContext& ctxt, bool& r_value)
+{
+	r_value = MCsessionstrictmode;
+}
+
+void MCServerSetSessionStrictMode(MCExecContext& ctxt, bool p_value)
+{
+	MCsessionstrictmode = p_value;
 }

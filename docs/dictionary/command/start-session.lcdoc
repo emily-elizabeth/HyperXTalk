@@ -50,4 +50,4 @@ using the <sessionLifetime> <property>.
 References: stop session (command), delete session (command), 
 $_SESSION (keyword), sessionSavePath (property),
 sessionLifetime (property), sessionName (property),
-sessionId (property), property (glossary)
+sessionId (property), sessionStrictMode (property), property (glossary)

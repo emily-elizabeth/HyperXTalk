@@ -3816,6 +3816,8 @@ void MCServerGetSessionCookieSecure(MCExecContext& ctxt, bool& r_value);
 void MCServerSetSessionCookieSecure(MCExecContext& ctxt, bool p_value);
 void MCServerGetSessionCookieSameSite(MCExecContext& ctxt, intenum_t& r_value);
 void MCServerSetSessionCookieSameSite(MCExecContext& ctxt, intenum_t p_value);
+void MCServerGetSessionStrictMode(MCExecContext& ctxt, bool& r_value);
+void MCServerSetSessionStrictMode(MCExecContext& ctxt, bool p_value);
 
 ///////////
 

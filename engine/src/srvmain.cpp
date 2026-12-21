@@ -110,6 +110,11 @@ uint32_t MCsessionlifetime = 60 * 24;
 bool MCsessioncookiesecure = false;
 intenum_t MCsessioncookiesamesite = 0; // kMCServerCookieSameSiteNone (srvmain.h)
 
+// OXT-Beyond: whether start session takes the id a request's cookie names
+// only for a session there is for it (MCSessionStart). Off unless a script
+// sets it, so that sessions are LiveCode's until then.
+bool MCsessionstrictmode = false;
+
 ////////////////////////////////////////////////////////////////////////////////
 
 /*

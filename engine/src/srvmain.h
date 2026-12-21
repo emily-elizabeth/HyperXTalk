@@ -36,6 +36,8 @@ extern uint32_t MCsessionlifetime;
 // OXT-Beyond: the sessionCookieSecure and the sessionCookieSameSite
 extern bool MCsessioncookiesecure;
 extern intenum_t MCsessioncookiesamesite;
+// OXT-Beyond: the sessionStrictMode
+extern bool MCsessionstrictmode;
 
 // OXT-Beyond: the values of the sessionCookieSameSite (the SameSite attribute
 // of the session cookie); None leaves the attribute out, as before.

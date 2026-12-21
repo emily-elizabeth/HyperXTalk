@@ -32,7 +32,10 @@ typedef struct
 	char *		data;
 } MCSession, *MCSessionRef;
 
-bool MCSessionStart(MCStringRef p_session_id, MCSessionRef &r_session);
+// OXT-Beyond: p_known_only (the sessionStrictMode, when the id came from the
+// request's cookie): an id that names no session that has not expired, for
+// this address, gets a new id instead of a session of its own
+bool MCSessionStart(MCStringRef p_session_id, bool p_known_only, MCSessionRef &r_session);
 
 bool MCSessionCommit(MCSessionRef p_session);
 void MCSessionDiscard(MCSessionRef p_session);

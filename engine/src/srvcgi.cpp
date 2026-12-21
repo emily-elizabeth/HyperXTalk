@@ -1916,18 +1916,23 @@ bool MCServerStartSession(MCExecContext &ctxt)
 
 	MCAutoStringRef t_session_id;
 	MCAutoStringRef t_cookie_id;
+	// OXT-Beyond: an id the request's cookie names is the browser's, and in
+	// the sessionStrictMode it is taken only for a session there is; an id
+	// the script set (the sessionID) is the script's, and is taken as before
+	bool t_known_only = false;
 
 	if (MCsessionid == nil)
 	{
         t_success = MCServerGetSessionIdFromCookie(ctxt, &t_cookie_id);
 		t_session_id = *t_cookie_id;
+		t_known_only = MCsessionstrictmode;
 	}
 	else
         /* UNCHECKED */ MCStringCopy(MCsessionid, &t_session_id);
 	
 	if (t_success)
 	{
-		t_success = MCSessionStart(*t_session_id, s_current_session);
+		t_success = MCSessionStart(*t_session_id, t_known_only, s_current_session);
 	}
 	
 	MCVariable *t_session_var = NULL;
