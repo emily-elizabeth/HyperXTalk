@@ -2177,16 +2177,6 @@ void MCWebKitGTKBrowser::on_script_message(WebKitUserContentManager * /*p_mgr*/,
         return;
     }
 
-    // A page can post any name to the liveCode message handler, so call the
-    //   handler only if it is one the javaScriptHandlers list gave the page
-    //   (as SyncJavaScriptHandlers splits the list), as on macOS.
-    if (!MCBrowserHandlerListContains(t_browser->m_js_handlers, t_handler_name, "\n\r", true))
-    {
-        MCCStringFree(t_handler_name);
-        wk.fn_g_free(t_json);
-        return;
-    }
-
     // Pass an empty argument list for now.
     // Full JSON array parsing of the args can be added here if needed.
     MCBrowserListRef t_args = nil;

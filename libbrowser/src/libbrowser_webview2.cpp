@@ -821,15 +821,6 @@ void MCWebView2Browser::DispatchWebMessage(const wchar_t *p_msg)
     }
     MCBrowserMemoryDeallocate(t_name_wide);
 
-    // A page can post any message, so call the handler only if it is one the
-    //   javaScriptHandlers list gave the page (as UpdateHandlerShim splits the
-    //   list), as on macOS.
-    if (!MCBrowserHandlerListContains(m_handler_list, t_handler_utf8, "\n\r,", false))
-    {
-        MCBrowserMemoryDeallocate(t_handler_utf8);
-        return;
-    }
-
     // Build MCBrowserListRef from the typed arg parts (parts[2..n_parts-1]).
     int t_arg_count = n_parts - 2;
     MCBrowserListRef t_params = nullptr;
