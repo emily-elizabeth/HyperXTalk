@@ -2041,6 +2041,7 @@ private command __refreshToolbar pMenuBar
          disable button "panels" of group kToolbarGroup of pMenuBar
          set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 70
       end if
+      __tintDisabledForDarkMode the long id of button "panels" of group kToolbarGroup of pMenuBar
    end if
    
    # The groups of tools add a control to the stack being worked on, so
@@ -2061,7 +2062,9 @@ private command __refreshToolbar pMenuBar
          else
             set the blendLevel of widget (tName & "_icon") of group kToolbarGroup of pMenuBar to 60
          end if
+         __tintDisabledForDarkMode the long id of widget (tName & "_icon") of group kToolbarGroup of pMenuBar, not tHasStack
       end if
+      __tintDisabledForDarkMode the long id of button tName of group kToolbarGroup of pMenuBar
    end repeat
    
    repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
@@ -2099,6 +2102,24 @@ private command __tintForDarkMode pObject
       set the colorOverlay of pObject to empty
    end if
 end __tintForDarkMode
+
+# A disabled button's name is drawn in the engine's mid grey, and a blend
+# level on top of that fades name and icon almost into a dark toolbar. In
+# dark mode a disabled item is instead drawn whole, name and icon, in one
+# lighter grey by a colour overlay, with no blend level. pDisabled is given
+# for a widget icon, which is not itself disabled; a button's own state is
+# used otherwise.
+private command __tintDisabledForDarkMode pObject, pDisabled
+   if pDisabled is empty then put the disabled of pObject into pDisabled
+   if pDisabled and the systemAppearance is "dark" then
+      set the blendLevel of pObject to 0
+      set the colorOverlay["color"] of pObject to "150,150,150"
+      set the colorOverlay["blendMode"] of pObject to "normal"
+      set the colorOverlay["opacity"] of pObject to 255
+   else
+      set the colorOverlay of pObject to empty
+   end if
+end __tintDisabledForDarkMode
 
 private function __iconColor
    if the systemAppearance is "dark" then
