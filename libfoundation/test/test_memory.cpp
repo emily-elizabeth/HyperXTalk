@@ -92,3 +92,88 @@ TEST(memory, sizes)
     EXPECT_EQ(sizeof(__MCProperList), 24);
 #endif
 }
+
+/* OXT-Beyond: MCAutoMallocPointer owns memory from the C heap, as
+ * MCMemoryNew, MCMemoryNewArray and the string converters give it, and
+ * frees it with MCMemoryDeallocate. MCAutoPointer<T> frees with delete,
+ * which is undefined for that memory; the ASan lane runs with ASan's
+ * alloc_dealloc_mismatch check on, so a mismatch fails it. */
+
+TEST(memory, auto_malloc_pointer_starts_empty)
+{
+    MCAutoMallocPointer<char> t_none;
+    EXPECT_TRUE(*t_none == nullptr);
+    EXPECT_FALSE(t_none);
+    EXPECT_TRUE(t_none.Get() == nullptr);
+    EXPECT_TRUE(t_none.Release() == nullptr);
+
+    /* Freeing nothing is fine */
+    t_none.Reset();
+    EXPECT_TRUE(*t_none == nullptr);
+}
+
+TEST(memory, auto_malloc_pointer_holds_a_converted_string)
+{
+    MCAutoMallocPointer<char> t_cstring;
+    ASSERT_TRUE(MCStringConvertToCString(MCSTR("legacy"), &t_cstring));
+    ASSERT_TRUE(t_cstring);
+    EXPECT_STREQ(*t_cstring, "legacy");
+
+    /* Reset frees the string and takes the block it is given */
+    char *t_block = nullptr;
+    ASSERT_TRUE(MCMemoryNewArray(4, t_block));
+    t_cstring.Reset(t_block);
+    EXPECT_TRUE(*t_cstring == t_block);
+
+    MCAutoMallocPointer<char> t_utf8;
+    uindex_t t_length = 0;
+    ASSERT_TRUE(MCStringConvertToUTF8(MCSTR("abc"), &t_utf8, t_length));
+    EXPECT_EQ(t_length, 3u);
+    EXPECT_STREQ(*t_utf8, "abc");
+}
+
+TEST(memory, auto_malloc_pointer_moves_and_gives_up_its_block)
+{
+    MCAutoMallocPointer<byte_t> t_first;
+    ASSERT_TRUE(MCMemoryNewArray(16, &t_first));
+    byte_t *t_block = *t_first;
+
+    MCAutoMallocPointer<byte_t> t_second(std::move(t_first));
+    EXPECT_TRUE(*t_first == nullptr);
+    EXPECT_TRUE(*t_second == t_block);
+
+    MCAutoMallocPointer<byte_t> t_third;
+    t_third = std::move(t_second);
+    EXPECT_TRUE(*t_second == nullptr);
+    EXPECT_TRUE(*t_third == t_block);
+
+    byte_t *t_taken = nullptr;
+    t_third.Take(t_taken);
+    EXPECT_TRUE(t_taken == t_block);
+    EXPECT_FALSE(t_third);
+    MCMemoryDeleteArray(t_taken);
+
+    byte_t *t_released = nullptr;
+    ASSERT_TRUE(MCMemoryNewArray(8, t_released));
+    MCAutoMallocPointer<byte_t> t_fourth(t_released);
+    EXPECT_TRUE(t_fourth.Release() == t_released);
+    EXPECT_TRUE(*t_fourth == nullptr);
+    MCMemoryDeleteArray(t_released);
+}
+
+struct auto_malloc_pointer_record_t
+{
+    int count;
+    double value;
+};
+
+TEST(memory, auto_malloc_pointer_holds_a_record)
+{
+    MCAutoMallocPointer<auto_malloc_pointer_record_t> t_record;
+    ASSERT_TRUE(MCMemoryNew(&t_record));
+
+    /* MCMemoryNew clears what it gives */
+    EXPECT_EQ(t_record->count, 0);
+    t_record->value = 2.5;
+    EXPECT_EQ((*t_record)->value, 2.5);
+}

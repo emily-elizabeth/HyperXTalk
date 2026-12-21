@@ -51,6 +51,45 @@ TEST(name, index_equal_string)
     }
 }
 
+// OXT-Beyond: the name of a number of every length, positive and negative,
+// reads as the number does. __MCNameIndexToNativeChars counts the digits,
+// then writes them, from one magnitude, which is negated as an unsigned
+// value (its old negation of INT32_MIN was undefined behaviour, 2026-12-05).
+TEST(name, index_every_length)
+{
+    int64_t t_power = 1;
+    for (int t_digits = 1; t_digits <= 10; t_digits++, t_power *= 10)
+    {
+        const int64_t t_values[] = { t_power - 1, t_power, t_power + 1 };
+        for (int64_t t_value : t_values)
+        {
+            const int64_t t_signed_values[] = { t_value, -t_value };
+            for (int64_t t_signed : t_signed_values)
+            {
+                if (t_signed > INT32_MAX || t_signed < INT32_MIN)
+                    continue;
+                char t_chars[32];
+                snprintf(t_chars, sizeof(t_chars), "%lld", (long long)t_signed);
+
+                MCNewAutoNameRef t_name;
+                ASSERT_TRUE(MCNameCreateWithIndex(index_t(t_signed), &t_name));
+                EXPECT_TRUE(MCStringIsEqualToCString(MCNameGetString(*t_name), t_chars, kMCStringOptionCompareExact)) << t_chars;
+            }
+        }
+    }
+
+    const index_t t_ends[] = { INT32_MIN, INT32_MIN + 1, INT32_MAX };
+    for (index_t t_end : t_ends)
+    {
+        char t_chars[32];
+        snprintf(t_chars, sizeof(t_chars), "%d", int(t_end));
+
+        MCNewAutoNameRef t_name;
+        ASSERT_TRUE(MCNameCreateWithIndex(t_end, &t_name));
+        EXPECT_TRUE(MCStringIsEqualToCString(MCNameGetString(*t_name), t_chars, kMCStringOptionCompareExact)) << t_chars;
+    }
+}
+
 TEST(name, distinct_string)
 {
     static constexpr const char *s_test_names[] =
@@ -119,5 +158,29 @@ TEST(name, equiv_string)
     {
         fprintf(stderr, "%s, %s\n", MCStringGetCString(MCNameGetString(*t_names[i * 2])), MCStringGetCString(MCNameGetString(*t_names[i * 2 + 1])));
         ASSERT_TRUE(MCNameIsEqualToCaseless(*t_names[i * 2], *t_names[i * 2 + 1]));
+    }
+}
+
+TEST(name, index_kept_range)
+//
+// The names of 0 to 4095 are kept once made by index (HyperXTalk pull
+// request #628): asking again gives the same name, which is the name of the
+// number's text, and the edges of the kept range behave as the rest.
+//
+{
+    static const index_t s_indices[] = { 0, 1, 9, 10, 4094, 4095, 4096, 4097, -1, 65536 };
+    for (index_t t_index : s_indices)
+    {
+        MCNewAutoNameRef t_first, t_second, t_text;
+        ASSERT_TRUE(MCNameCreateWithIndex(t_index, &t_first));
+        ASSERT_TRUE(MCNameCreateWithIndex(t_index, &t_second));
+        char t_chars[16];
+        snprintf(t_chars, sizeof(t_chars), "%d", (int)t_index);
+        MCAutoStringRef t_string;
+        ASSERT_TRUE(MCStringCreateWithCString(t_chars, &t_string));
+        ASSERT_TRUE(MCNameCreate(*t_string, &t_text));
+        EXPECT_EQ(*t_first, *t_second) << t_index;
+        EXPECT_EQ(*t_first, *t_text) << t_index;
+        EXPECT_TRUE(MCStringIsEqualToCString(MCNameGetString(*t_first), t_chars, kMCStringOptionCompareExact)) << t_index;
     }
 }

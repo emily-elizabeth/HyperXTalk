@@ -827,7 +827,7 @@ IO_stat MCDispatch::trytoreadscriptonlystackofsize(MCStringRef p_openpath,
                                                    MCStack* &r_stack,
                                                    const char* &r_result)
 {
-    MCAutoPointer<byte_t> t_bytes = new byte_t[p_size];
+    MCAutoPointer<byte_t[]> t_bytes = new byte_t[p_size];
     if (IO_read(*t_bytes, p_size, x_stream) == IO_ERROR)
     {
         return checkloadstat(IO_ERROR);

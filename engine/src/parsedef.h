@@ -1836,6 +1836,10 @@ enum Properties {
     P_JUMP_LIST_TASKS,
     P_JUMP_LIST_CATEGORY,
 
+
+    // OXT-Beyond: the server's sessionCookieSecure and sessionCookieSameSite
+    P_SESSION_COOKIE_SECURE,
+    P_SESSION_COOKIE_SAME_SITE,
     __P_LAST,
 };
 

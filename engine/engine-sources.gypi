@@ -1135,6 +1135,10 @@
 			'test/test_new.cpp',
 			'test/test_rgb.cpp',
             'test/test_path.cpp',
+			'test/test_ctype.cpp',
+			'test/test_irle.cpp',
+			'test/test_stackfile.cpp',
+			'test/test_numbertext.cpp',
 		],
 	},
 	

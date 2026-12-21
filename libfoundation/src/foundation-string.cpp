@@ -1915,38 +1915,37 @@ bool MCStringMapCodepointIndices(MCStringRef self, MCRange p_in_range, MCRange &
     uindex_t t_cp_counter = 0;
     uindex_t t_codeunit_pos = 0;
     MCRange t_units = MCRangeMake(0, 0);
-    // If we are scanning the whole string, the end comes when all the codeunits have been processed
-    // Otherwise, we have an amount of codepoints to read, not codeunits
-    while (t_codeunit_pos < p_in_range . offset + p_in_range . length)
+    // OXT-Beyond: the range is in codepoints, so the walk counts codepoints
+    // (t_cp_counter) to find where it starts and ends. It used to compare
+    // the code unit position with the codepoint range, so once a surrogate
+    // pair had gone by it stopped early: codepoint 3 of "a", an emoji and
+    // "b" was empty, and a codepoint after a second emoji came out as half
+    // of one. Up to the first surrogate pair the two counts are the same,
+    // so a range that ends before one maps as it always did.
+    while (t_codeunit_pos < char_count)
     {
+        if (t_cp_counter >= p_in_range . offset &&
+            t_cp_counter - p_in_range . offset >= p_in_range . length)
+            break;
+
         // Is this a single code unit or a valid surrogate pair?
         uindex_t t_length;
         if (MCStringIsValidSurrogatePair(self, t_codeunit_pos))
             t_length = 2;
         else
             t_length = 1;
-            
+
         // Update the appropriate field of the output
-        if (t_codeunit_pos < p_in_range.offset)
+        if (t_cp_counter < p_in_range . offset)
             t_units.offset += t_length;
-        else if (t_cp_counter < p_in_range.offset + p_in_range.length)
+        else
             t_units.length += t_length;
-        
-        // Make sure we haven't exceeded the length of the string
-        if (t_units.offset > char_count)
-        {
-            t_units = MCRangeMake(char_count, 0);
-            break;
-        }
-        if ((t_units.offset + t_units.length) > char_count)
-        {
-            t_units.length = char_count - t_units.offset;
-            break;
-        }
-        
+
         ++t_cp_counter;
         t_codeunit_pos += t_length;
     }
+    // A range that starts past the last codepoint is the empty range at the
+    // end of the string (the walk has added every code unit to the offset).
     
     // All done
     r_out_range = t_units;
@@ -6179,7 +6178,37 @@ static bool __MCStringNativize(MCStringRef self, uindex_t & r_char_count)
 	{
 		return false;
 	}
-    
+
+    // OXT-Beyond: the normalised copy is NATIVE when every character of it
+    // maps to a native one (MCStringCreateWithChars nativises what it
+    // makes): "e" and a combining acute compose to a native "é". Its
+    // characters are then the result. The loop below used to read such a
+    // copy's bytes as 16-bit characters, past its end, and step through
+    // the breaks of self rather than the copy's, so textEncode, binary
+    // data made from the text and a native field's text came out as
+    // garbage and stray bytes, different from run to run.
+    if (MCStringIsNative(*t_norm))
+    {
+        uindex_t t_norm_length;
+        t_norm_length = (*t_norm) -> char_count;
+        if (t_norm_length + 1 > chars . Size() &&
+            !chars . Resize(t_norm_length + 1))
+            return false;
+        MCMemoryCopy(chars . Ptr(), (*t_norm) -> native_chars, t_norm_length);
+
+        uindex_t t_ignored;
+        MCMemoryDeleteArray(self -> chars);
+        chars.Take(self -> native_chars, t_ignored);
+        self -> native_chars[t_norm_length] = '\0';
+
+        __MCStringChanged(self, true, true, true);
+        self -> flags &= ~kMCStringFlagIsNotNative;
+        self -> char_count = t_norm_length;
+
+        r_char_count = t_norm_length;
+        return true;
+    }
+
     // Nativisation is done on a char (grapheme) basis so we need to know the
     // number of graphemes in the string
     MCRange t_cu_range, t_char_range;
@@ -6189,24 +6218,30 @@ static bool __MCStringNativize(MCStringRef self, uindex_t & r_char_count)
 	{
 		return false;
 	}
-    
+    // (normalising can lengthen a string, so the result may need more room
+    // than self had)
+    if (t_char_range . length + 1 > chars . Size() &&
+        !chars . Resize(t_char_range . length + 1))
+        return false;
+
     t_cu_range = MCRangeMake(0, (*t_norm) -> char_count);
-    // Go through the graphemes of the string
+    // Go through the graphemes of the normalised string: its indices, not
+    // self's, are the ones its characters are read at.
     uindex_t t_current = 0, t_next;
     for (uindex_t i = 0; i < t_char_range . length; i++)
     {
         // If we've reached the end, set the next boundary manually
-        t_next = MCStringGraphemeBreakIteratorAdvance(self, t_current);
+        t_next = MCStringGraphemeBreakIteratorAdvance(*t_norm, t_current);
         if (t_next == kMCLocaleBreakIteratorDone)
-            t_next = self -> char_count;
-        
+            t_next = (*t_norm) -> char_count;
+
         // All nativisable characters are 1 codeunit in length.
         if (t_next != t_current + 1
             || !MCUnicodeCharMapToNative((*t_norm) -> chars[t_current], chars[i]))
         {
             chars[i] = '?';
         }
-        
+
         // Advance
         t_current = t_next;
     }

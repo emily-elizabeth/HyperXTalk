@@ -579,7 +579,10 @@ void XML_NewDocumentFromFile(char *args[], int nargs, char **retstring,
 		}
 		free(tfile);
 		free(t_native_path);
-		delete[] t_resolved_path; /* Allocated with new[] */
+		// OXT-Beyond: os_path_resolve's path is freed with free on every
+		//   platform (support.h); this delete[] matched only Linux's, which
+		//   new[] made, and the two other frees of it in this file are free.
+		free(t_resolved_path);
 		
 	}
 	*retstring = (result != NULL ? result : (char *)calloc(1,1));

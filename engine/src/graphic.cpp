@@ -128,22 +128,24 @@ MCGraphic::MCGraphic(const MCGraphic &gref) : MCControl(gref)
 	nrealpoints = gref.nrealpoints;
 	nmarkerpoints = gref.nmarkerpoints;
 	markerlsize = gref.markerlsize;
-	if (gref.dashes != NULL)
-	{
-		dashes = new (nothrow) uint1[ndashes];
-		memcpy(dashes, gref.dashes, ndashes);
-	}
-	else
-		dashes = NULL;
+	// OXT-Beyond: a graphic's dashes and points are C heap memory, as the
+	//   dashes, points and markerPoints properties make them (MCAutoArray),
+	//   so the copy and the load make them the same way and every free of
+	//   them is MCMemoryDeleteArray. (They were made with new[] here and in
+	//   the load, and freed with delete, delete[] and free in turn.)
+	dashes = NULL;
+	if (gref.dashes != NULL &&
+	    !MCMemoryAllocateCopy(gref.dashes, ndashes, dashes))
+		ndashes = 0;
 	points = NULL;
-	if (gref.realpoints != NULL)
-		realpoints = new (nothrow) MCPoint[nrealpoints];
-	else
-		realpoints = NULL;
-	if (gref.markerpoints != NULL)
-		markerpoints = new (nothrow) MCPoint[nmarkerpoints];
-	else
-		markerpoints = NULL;
+	realpoints = NULL;
+	if (gref.realpoints != NULL &&
+	    !MCMemoryNewArray(nrealpoints, realpoints))
+		nrealpoints = 0;
+	markerpoints = NULL;
+	if (gref.markerpoints != NULL &&
+	    !MCMemoryNewArray(nmarkerpoints, markerpoints))
+		nmarkerpoints = 0;
 	uint2 i;
 	for (i = 0 ; i < nrealpoints ; i++)
 		realpoints[i] = gref.realpoints[i];
@@ -202,11 +204,12 @@ void MCGraphic::initialise(void)
 
 void MCGraphic::finalise(void)
 {
-	delete[] dashes; /* Allocated with new[] */
-	delete[] points; /* Allocated with new[] */
-	delete[] realpoints; /* Allocated with new[] */
-	delete markerpoints;
-	delete oldpoints;
+	// OXT-Beyond: C heap memory, as the copy constructor says.
+	MCMemoryDeleteArray(dashes);
+	MCMemoryDeleteArray(points);
+	MCMemoryDeleteArray(realpoints);
+	MCMemoryDeleteArray(markerpoints);
+	MCMemoryDeleteArray(oldpoints);
 	MCValueRelease(label);
 
 	if (m_fill_gradient != NULL)
@@ -244,7 +247,8 @@ Boolean MCGraphic::mfocus(int2 x, int2 y)
 	if ((state & CS_SIZE || state & CS_MOVE) && points != NULL
 	        && getstyleint(flags) != F_G_RECTANGLE)
 	{
-		delete points;
+		// OXT-Beyond: C heap memory, as the copy constructor says.
+		MCMemoryDeleteArray(points);
 		points = NULL;
 		npoints = 0;
 	}
@@ -252,7 +256,8 @@ Boolean MCGraphic::mfocus(int2 x, int2 y)
 	        && (getstyleint(flags) == F_CURVE || getstyleint(flags) == F_POLYGON
 	            || getstyleint(flags) == F_LINE))
 	{
-		realpoints = new (nothrow) MCPoint[MCscreen->getmaxpoints()];
+		// OXT-Beyond: C heap memory, as the copy constructor says.
+		/* UNCHECKED */ MCMemoryNewArray(MCscreen->getmaxpoints(), realpoints);
 		MCU_snap(rect.x);
 		MCU_snap(rect.y);
 		startx = rect.x;
@@ -448,7 +453,8 @@ void MCGraphic::applyrect(const MCRectangle &nrect)
 			MCRectangle trect = reduce_minrect(nrect);
 			if (oldpoints == NULL)
 			{
-				oldpoints = new (nothrow) MCPoint[nrealpoints];
+				// OXT-Beyond: C heap memory, as the copy constructor says.
+				/* UNCHECKED */ MCMemoryNewArray(nrealpoints, oldpoints);
 				uint2 i = nrealpoints;
 				while (i--)
 					oldpoints[i] = realpoints[i];
@@ -1013,7 +1019,8 @@ void MCGraphic::delpoints()
 {
 	if (points != NULL)
 	{
-		delete points;
+		// OXT-Beyond: C heap memory, as the copy constructor says.
+		MCMemoryDeleteArray(points);
 		points = NULL;
 		npoints = 0;
 	}
@@ -1063,7 +1070,11 @@ bool MCGraphic::closepolygon(MCPoint *&pts, uint2 &npts)
         
         if (t_count)
 		{
-			MCPoint *newpts = new (nothrow) MCPoint[npts+t_count] ;
+			// OXT-Beyond: C heap memory, as the copy constructor says: pts
+			//   is a graphic's points, or a list the points properties made.
+			MCPoint *newpts = nil;
+			if (!MCMemoryNewArray(npts + t_count, newpts))
+				return false;
 			startpt = pts ;
 			MCPoint *currentpt = newpts ;
 			*(currentpt++) = pts[0] ;
@@ -1088,10 +1099,10 @@ bool MCGraphic::closepolygon(MCPoint *&pts, uint2 &npts)
 			if (t_has_trailing_break)
                 currentpt -> x = currentpt -> y = MININT2;
             
-			delete pts;
+			MCMemoryDeleteArray(pts);
 			pts = newpts;
 			npts += t_count ;
-			delete oldpoints;
+			MCMemoryDeleteArray(oldpoints);
 			oldpoints = NULL;
 		}
 	}
@@ -1466,7 +1477,8 @@ void MCGraphic::setpoint(uint4 i, int2 x, int2 y, bool redraw)
 
 		if (oldpoints != NULL)
 		{
-			delete oldpoints;
+			// OXT-Beyond: C heap memory, as the copy constructor says.
+			MCMemoryDeleteArray(oldpoints);
 			oldpoints = NULL;
 		}
 
@@ -1919,7 +1931,12 @@ IO_stat MCGraphic::load(IO_handle stream, uint32_t version)
 			return checkloadstat(stat);
 		if (nmarkerpoints != 0)
 		{
-			markerpoints = new (nothrow) MCPoint[nmarkerpoints];
+			// OXT-Beyond: C heap memory, as the copy constructor says.
+			if (!MCMemoryNewArray(nmarkerpoints, markerpoints))
+			{
+				nmarkerpoints = 0;
+				return checkloadstat(IO_ERROR);
+			}
 			for (i = 0 ; i < nmarkerpoints ; i++)
 			{
 				if ((stat = IO_read_int2(&markerpoints[i].x, stream)) != IO_NORMAL)
@@ -1936,7 +1953,12 @@ IO_stat MCGraphic::load(IO_handle stream, uint32_t version)
 			return checkloadstat(stat);
 		if (nrealpoints != 0)
 		{
-			realpoints = new (nothrow) MCPoint[nrealpoints];
+			// OXT-Beyond: C heap memory, as the copy constructor says.
+			if (!MCMemoryNewArray(nrealpoints, realpoints))
+			{
+				nrealpoints = 0;
+				return checkloadstat(IO_ERROR);
+			}
 			for (i = 0 ; i < nrealpoints ; i++)
 			{
 				if ((stat = IO_read_int2(&realpoints[i].x, stream)) != IO_NORMAL)
@@ -1958,7 +1980,12 @@ IO_stat MCGraphic::load(IO_handle stream, uint32_t version)
 		if (ndashes != 0)
 		{
 			flags |= F_DASHES;
-			dashes = new (nothrow) uint1[ndashes];
+			// OXT-Beyond: C heap memory, as the copy constructor says.
+			if (!MCMemoryNewArray(ndashes, dashes))
+			{
+				ndashes = 0;
+				return checkloadstat(IO_ERROR);
+			}
 			for (i = 0 ; i < ndashes ; i++)
 				if ((stat = IO_read_uint1(&dashes[i], stream)) != IO_NORMAL)
 					return checkloadstat(stat);
@@ -1969,7 +1996,7 @@ IO_stat MCGraphic::load(IO_handle stream, uint32_t version)
 					t_allzero = false;
 			if (t_allzero)
 			{
-				delete [] dashes;
+				MCMemoryDeleteArray(dashes);
 				dashes = NULL;
 				ndashes = 0;
 			}

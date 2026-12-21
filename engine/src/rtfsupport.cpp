@@ -196,7 +196,9 @@ RTFFontTable::~RTFFontTable(void)
 			free(m_entries[i] . name);
 	}
 	
-	delete m_entries;
+	// OXT-Beyond: Extend makes the entries with realloc, so they are freed
+	//   with free, not delete.
+	free(m_entries);
 }
 
 RTFStatus RTFFontTable::Define(uint4 p_index, char *p_name, uint4 p_charset)

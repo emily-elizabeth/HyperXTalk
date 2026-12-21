@@ -1640,7 +1640,7 @@ MCPrinterResult MCCustomPrinter::DoBeginPrint(MCStringRef p_document, MCPrinterD
 	
 	if (t_result == PRINTER_RESULT_SUCCESS)
     {
-        MCAutoPointer<char> t_doc;
+        MCAutoMallocPointer<char> t_doc;
         /* UNCHECKED */ MCStringConvertToCString(p_document, &t_doc);
         t_result = t_printer_device -> Start(*t_doc, m_device_options);
     }

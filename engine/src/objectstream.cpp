@@ -58,6 +58,18 @@ IO_stat MCObjectInputStream::Mark(void)
 	return IO_NORMAL;
 }
 
+// OXT-Beyond: m_bound - m_frontier bytes are read from the file but not yet
+//   from this stream; the file is at their end.
+uint64_t MCObjectInputStream::GetFileRemaining(void)
+{
+	uint64_t t_left;
+	t_left = IO_bytes_left(m_stream);
+	if (t_left == UINT64_MAX)
+		return UINT64_MAX;
+
+	return t_left + (m_bound - m_frontier);
+}
+
 IO_stat MCObjectInputStream::Skip(uint32_t p_length)
 {
 	// Take into account the current frontier
@@ -264,7 +276,14 @@ IO_stat MCObjectInputStream::ReadStringRefNew(MCStringRef &r_value, bool p_suppo
 	uint32_t t_length;
 	if (ReadU32(t_length) != IO_NORMAL)
 		return IO_ERROR;
-	
+
+	// OXT-Beyond: The string is in the block this stream reads, which the
+	//   engine wrote whole, so one longer than what is left of the block is
+	//   damage: refused before a buffer of it (up to 4 GiB, filled with
+	//   zeros) is made for a read that could not fill it.
+	if (uint64_t(t_length) > uint64_t(m_bound - m_frontier) + m_remaining)
+		return IO_ERROR;
+
 	MCAutoArray<char> t_bytes;
 	if (!t_bytes.New(t_length))
 		return IO_ERROR;
@@ -499,13 +518,13 @@ IO_stat MCObjectOutputStream::WriteStringRefNew(MCStringRef p_value, bool p_supp
 		IO_stat t_stat;
 		uint32_t t_length;
 		t_length = MCStringGetLength(p_value);
-		MCAutoPointer<char> t_value;
+		MCAutoMallocPointer<char> t_value;
 		/* UNCHECKED */ MCStringConvertToCString(p_value, &t_value);
 		t_stat = Write(*t_value, t_length + 1);
 		return t_stat;
 	}
 	
-	MCAutoPointer<char> t_utf8_string;
+	MCAutoMallocPointer<char> t_utf8_string;
 	uindex_t t_utf8_string_length;
 	if (!MCStringConvertToUTF8(p_value, &t_utf8_string, t_utf8_string_length))
 		return IO_ERROR;

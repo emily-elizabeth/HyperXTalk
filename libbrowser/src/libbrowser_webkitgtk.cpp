@@ -489,27 +489,46 @@ static void hxt_install_stderr_filter(void)
     // Publish atomically (single pointer assignment is safe on all our targets).
     s_stderr_filter = filter;
 }
-// ─────────────────────────────────────────────────────────────────────────────
-// Library constructor: install the stderr pipe filter at the very moment
-// libbrowser.so is loaded (via dlopen), BEFORE any GTK/GDK code has run.
-// The engine's native-layer-x11 code generates GDK warnings from GTK socket
-// operations independently of WebKit, so we must be in place before that.
-__attribute__((constructor))
-static void hxt_library_init(void)
+
+// Takes the filter away again: what is still in the pipe is written out,
+// and stderr is the real one once more. Called when the last browser's
+// library is finalized, so that nothing is left in a pipe no one drains.
+static void hxt_remove_stderr_filter(void)
 {
-    hxt_install_stderr_filter();
+    HXTStderrFilter *f = s_stderr_filter;
+    if (!f)
+        return;
+
+    hxt_drain_stderr_pipe();
+    // A last line with no newline yet is written as it is.
+    if (f->line_len > 0)
+        (void)write(f->orig_stderr_fd, f->line, f->line_len);
+
+    s_stderr_filter = nullptr;
+    dup2(f->orig_stderr_fd, STDERR_FILENO);
+    close(f->orig_stderr_fd);
+    close(f->read_fd);
+    delete f;
 }
-// ─────────────────────────────────────────────────────────────────────────────
+
+// The filter is installed only while a browser is in use
+// (MCWebKitGTKLibraryInitialize), because only then does a runloop action
+// drain the pipe. It used to be installed by a library constructor, for
+// every engine as it started: an engine that never made a browser (a
+// standalone with no browser widget, an engine run with -ui, a command
+// line tool) then wrote all of its stderr into a pipe nothing read. A
+// script's "write ... to stderr" never appeared, a crash's "exiting on
+// signal" message was lost with the engine, and once the pipe's 64 KiB
+// were full every later write to stderr failed.
 
 static bool LoadWebKit(void)
 {
     if (s_webkit_loaded)
         return true;
 
-    // The stderr filter is already installed by hxt_library_init() above.
-    // Call again here as a no-op guard in case the constructor didn't fire
-    // (e.g. static linking scenarios).
-    hxt_install_stderr_filter();
+    // The stderr filter is installed with the runloop action that drains it
+    // (MCWebKitGTKLibraryInitialize), not here: a factory can exist with no
+    // browser, and so with nothing draining the pipe.
 
     // Install the log writer on the engine's statically-linked GLib before any
     // WebKit initialisation so that warnings during startup are filtered.
@@ -2392,6 +2411,7 @@ static void MCWebKitGTKLibraryInitialize()
 {
     if (!s_runloop_added)
     {
+        hxt_install_stderr_filter();
         MCBrowserAddRunloopAction(MCLinuxWebKitGTKRunloopAction, nil);
         s_runloop_added = true;
     }
@@ -2403,6 +2423,7 @@ static void MCWebKitGTKLibraryFinalize()
     {
         MCBrowserRemoveRunloopAction(MCLinuxWebKitGTKRunloopAction, nil);
         s_runloop_added = false;
+        hxt_remove_stderr_filter();
     }
 }
 

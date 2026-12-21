@@ -252,7 +252,7 @@ static MCStringRef to_mcstringref(intptr_t p_string)
 
 static NameRef nameref_from_mcstringref(MCStringRef p_string)
 {
-    MCAutoPointer<char> t_utf8_string;
+    MCAutoMallocPointer<char> t_utf8_string;
     MCStringConvertToUTF8String(p_string, &t_utf8_string);
     
     NameRef t_name;

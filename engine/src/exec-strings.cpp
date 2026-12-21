@@ -2472,7 +2472,7 @@ void MCStringsEvalIsAscii(MCExecContext& ctxt, MCValueRef p_value, bool& r_resul
         return;
     }
 
-    MCAutoPointer<char> temp;
+    MCAutoMallocPointer<char> temp;
     /* UNCHECKED */ MCStringConvertToCString(*t_string, &temp);
     const char *t_cstring;
     t_cstring = *temp;

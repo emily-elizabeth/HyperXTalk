@@ -97,10 +97,18 @@ char *strclone(const char *one)
 	return two;
 }
 
+// OXT-Beyond: the path os_path_resolve returns is the caller's to free with
+//   free (support.h), as on Mac and Windows, and every external here frees it
+//   so. It was made with new[] here (strclone), which free then freed with
+//   the wrong function (AddressSanitizer reported it in revZip), and the
+//   steps in between freed new[] memory with delete.
 char *get_current_directory()
 {
-	char *dptr = new (nothrow) char[PATH_MAX + 2];
-	getcwd(dptr, PATH_MAX);
+	char *dptr = (char *)malloc(PATH_MAX + 2);
+	if (dptr == NULL)
+		return NULL;
+	if (getcwd(dptr, PATH_MAX) == NULL)
+		dptr[0] = '\0';
 	return dptr;
 }
 
@@ -113,7 +121,9 @@ char *os_path_resolve(const char *p_native_path)
 #if !defined(TARGET_SUBPLATFORM_ANDROID) && !defined(TARGET_SUBPLATFORM_IPHONE)
 	if (p_native_path[0] == '~')
 	{
-		char *tpath = strclone(p_native_path);
+		char *tpath = strdup(p_native_path);
+		if (tpath == NULL)
+			return NULL;
 		char *tptr = strchr(tpath, '/');
 		if (tptr == NULL)
 		{
@@ -129,36 +139,51 @@ char *os_path_resolve(const char *p_native_path)
 		else
 			pw = getpwnam(tpath + 1);
 		if (pw == NULL)
+		{
+			free(tpath);
 			return NULL;
-		tildepath = new (nothrow) char[strlen(pw->pw_dir) + strlen(tptr) + 2];
+		}
+		tildepath = (char *)malloc(strlen(pw->pw_dir) + strlen(tptr) + 2);
+		if (tildepath == NULL)
+		{
+			free(tpath);
+			return NULL;
+		}
 		strcpy(tildepath, pw->pw_dir);
 		if (*tptr)
 		{
 			strcat(tildepath, "/");
 			strcat(tildepath, tptr);
 		}
-		delete tpath;
+		free(tpath);
 	}
 	else
 #endif
-		tildepath = strclone(p_native_path);
+		tildepath = strdup(p_native_path);
+	if (tildepath == NULL)
+		return NULL;
 
 	struct stat buf;
 	if (lstat(tildepath, &buf) != 0 || !S_ISLNK(buf.st_mode))
 		return tildepath;
 	int4 size;
-	char *newname = new (nothrow) char[PATH_MAX + 2];
-	if ((size = readlink(tildepath, newname, PATH_MAX)) < 0)
+	char *newname = (char *)malloc(PATH_MAX + 2);
+	if (newname == NULL || (size = readlink(tildepath, newname, PATH_MAX)) < 0)
 	{
-		delete tildepath;
-		delete newname;
+		free(tildepath);
+		free(newname);
 		return NULL;
 	}
-	delete tildepath;
+	free(tildepath);
 	newname[size] = '\0';
 	if (newname[0] != '/')
 	{
-		char *fullpath = new (nothrow) char[strlen(p_native_path) + strlen(newname) + 2];
+		char *fullpath = (char *)malloc(strlen(p_native_path) + strlen(newname) + 2);
+		if (fullpath == NULL)
+		{
+			free(newname);
+			return NULL;
+		}
 		strcpy(fullpath, p_native_path);
 		char *sptr = strrchr(fullpath, '/');
 		if (sptr == NULL)
@@ -166,9 +191,9 @@ char *os_path_resolve(const char *p_native_path)
 		else
 			sptr++;
 		strcpy(sptr, newname);
-		delete newname;
+		free(newname);
 		newname = os_path_resolve(fullpath);
-		delete fullpath;
+		free(fullpath);
 	}
 	return newname;
 }

@@ -1928,7 +1928,7 @@ void MCEngineDoEvalUuid(MCExecContext& ctxt, MCStringRef p_namespace_id, MCStrin
 {
     MCUuid t_namespace, t_uuid;
     // Attempt to convert it to a uuid.
-    MCAutoPointer<char> t_namespace_id;
+    MCAutoMallocPointer<char> t_namespace_id;
     /* UNCHECKED */ MCStringConvertToCString(p_namespace_id, &t_namespace_id);
     
     if (!MCUuidFromCString(*t_namespace_id, t_namespace))

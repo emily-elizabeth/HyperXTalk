@@ -267,7 +267,7 @@ void MCU_setnumberformat(MCStringRef d, uint2 &fw,
                          uint2 &trailing, uint2 &force)
 {
 	fw = MCStringGetLength(d);
-    MCAutoPointer<char> temp_d;
+    MCAutoMallocPointer<char> temp_d;
     /* UNCHECKED */ MCStringConvertToCString(d, &temp_d);
 	const char *sptr = *temp_d;
 	const char *eptr = sptr;
@@ -1402,7 +1402,7 @@ Boolean MCU_parsepoints(MCPoint *&points, uindex_t &noldpoints, MCStringRef data
 	Boolean allvalid = True;
 	uindex_t npoints = 0;
 	uint4 l = MCStringGetLength(data);
-    MCAutoPointer<char> t_data;
+    MCAutoMallocPointer<char> t_data;
     /* UNCHECKED */ MCStringConvertToCString(data, &t_data);
 	const char *sptr = *t_data;
 	while (l)
@@ -1421,8 +1421,13 @@ Boolean MCU_parsepoints(MCPoint *&points, uindex_t &noldpoints, MCStringRef data
 			i1 = i2 = MININT2;
 			allvalid = False;
 		}
-		if (npoints + 1 > noldpoints)
-			MCU_realloc((char **)&points, npoints, npoints + 1, sizeof(MCPoint));
+		// OXT-Beyond: the points are freed by MCMemoryDeleteArray (by the
+		//   caller, or by its MCAutoArray), so they are made by
+		//   MCMemoryResizeArray, not by MCU_realloc (new[]). (A point that
+		//   cannot be added ends the list there.)
+		if (npoints + 1 > noldpoints &&
+		    !MCMemoryResizeArray(npoints + 1, points, noldpoints))
+			break;
 		points[npoints].x = i1;
 		points[npoints++].y = i2;
         // At this point we have skipped any CRs, so if the previous two chars
@@ -1431,8 +1436,9 @@ Boolean MCU_parsepoints(MCPoint *&points, uindex_t &noldpoints, MCStringRef data
         // a trailing 'non-point'.
 		if (sptr - *t_data >= 2 && *(sptr - 1) == '\n' && *(sptr - 2) == '\n')
 		{
-			if (npoints + 1 > noldpoints)
-				MCU_realloc((char **)&points, npoints, npoints + 1, sizeof(MCPoint));
+			if (npoints + 1 > noldpoints &&
+			    !MCMemoryResizeArray(npoints + 1, points, noldpoints))
+				break;
 			points[npoints].x = MININT2;
 			points[npoints++].y = MININT2;
 			allvalid = False;
@@ -1449,7 +1455,7 @@ Boolean MCU_parsepoint(MCPoint &point, MCStringRef data)
     if (!MCStringCanBeNative(data))
         return false;
     
-    MCAutoPointer<char> t_data;
+    MCAutoMallocPointer<char> t_data;
     /* UNCHECKED */ MCStringConvertToCString(data, &t_data);
     const char *sptr = *t_data;
     uint4 l = MCStringGetLength(data);

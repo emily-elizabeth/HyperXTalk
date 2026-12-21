@@ -486,7 +486,7 @@ bool MCS_host_and_port_to_sockaddr(MCStringRef p_host, MCNumberRef p_port, struc
     if (MCValueIsEmpty(p_host) || MCValueIsEmpty(p_port))
         return false;
     
-    MCAutoPointer<char> t_host;
+    MCAutoMallocPointer<char> t_host;
     if (!MCStringConvertToCString(p_host, &t_host))
         return false;
     

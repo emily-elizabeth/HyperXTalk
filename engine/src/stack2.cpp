@@ -76,7 +76,7 @@ Boolean MCStack::setscript_from_commandline(MCStringRef newscript)
 {
 	MCValueAssign(_script, newscript);
 	parsescript(False);
-    MCAutoPointer<char> t_mccmd;
+    MCAutoMallocPointer<char> t_mccmd;
     /* UNCHECKED */ MCStringConvertToCString(MCcmd, &t_mccmd);
 	if (hlist == NULL)
 	{

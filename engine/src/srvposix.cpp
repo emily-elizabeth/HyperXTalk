@@ -116,3 +116,12 @@ bool MCSystemLockFile(IO_handle p_file, bool p_shared, bool p_wait)
 	
 	return 0 == flock(t_fd, t_op);
 }
+
+// OXT-Beyond: a session file or the session index: its owner alone reads
+// and writes it. A file another user owns stays as it is.
+void MCSystemMakeFilePrivate(IO_handle p_file)
+{
+	int t_fd = fileno((FILE*)p_file->GetFilePointer());
+	if (t_fd >= 0)
+		fchmod(t_fd, S_IRUSR | S_IWUSR);
+}

@@ -45,7 +45,11 @@ static inline uint32_t MCImageDepth(uint32_t p_color_count)
 {
 	uint32_t t_depth = 1;
 	// skip depths not a power of 2
-	while (p_color_count > (1 << t_depth))
+	// OXT-Beyond: stop at 32. For a count above 65536 the depth went on
+	// doubling past 32, where the shift below is undefined, and the loop
+	// never ended (seen on x86-64): a BMP whose header gave such a count
+	// hung the engine. Every count that ended before ends the same way.
+	while (t_depth < 32 && p_color_count > (1U << t_depth))
 		t_depth <<= 1;
 	return t_depth;
 }
@@ -535,13 +539,26 @@ bool bmp_read_dib_header(IO_handle p_stream, uindex_t &x_bytes_read, MCBitmapHea
 	return t_success;
 }
 
-bool bmp_read_color_table(IO_handle p_stream, uindex_t &x_bytes_read, uint32_t p_color_count, bool p_is_os2, uint32_t *&r_color_table)
+bool bmp_read_color_table(IO_handle p_stream, uindex_t &x_bytes_read, uint32_t p_color_count, uint32_t p_depth, bool p_is_os2, uint32_t *&r_color_table)
 {
 	bool t_success = true;
+
+	// OXT-Beyond: the colour count comes from the file. Above 65536 colours
+	// (a table for 16 bits a pixel, more than a BMP of 8 bits or fewer can
+	// use) the table size below overflowed, and finding the depth for it
+	// hung the engine, so no such file loaded: refuse it.
+	if (p_color_count > 65536)
+		return false;
 
 	uint32_t *t_color_table = nil;
 	// color table may be larger than color count in case of invalid image data
 	uindex_t t_table_size = 1 << MCBMPDepth(p_color_count);
+	// OXT-Beyond: and as large as the indices a pixel of the bitmap's depth
+	// can hold. A BMP of 8 bits a pixel with two colours had a table of two,
+	// and a pixel of 200 was read from past its end; a colour the file does
+	// not give is 0 (transparent) now, as the table is cleared.
+	if (p_depth <= 8 && t_table_size < (1U << p_depth))
+		t_table_size = 1U << p_depth;
 	t_success = MCMemoryNewArray(t_table_size, t_color_table);
 
 	uint32_t *t_dst_ptr = t_color_table;
@@ -1047,9 +1064,15 @@ bool MCBitmapStructImageLoader::LoadFrames(MCBitmapFrame *&r_frames, uint32_t &r
 			if (m_header.color_count == 0)
 				m_header.color_count = 1 << m_header.bits_per_pixel;
 			
-			t_success = bmp_read_color_table(t_stream, t_bytes_read, m_header.color_count, m_is_os2, t_color_table);
+			t_success = bmp_read_color_table(t_stream, t_bytes_read, m_header.color_count, m_header.bits_per_pixel, m_is_os2, t_color_table);
 		}
 	}
+
+	// OXT-Beyond: a BMP of more than 8 bits a pixel has no colour table, so
+	// an RLE one has no colours: none of its pixels is set, as when its
+	// header gives no colour count. With a count, they were looked up in the
+	// table that was not there, and the engine crashed.
+	uint32_t t_rle_color_count = t_color_table != nil ? m_header.color_count : 0;
 
 	uint32_t t_stride = 0;
 	t_stride = MCBMPStride(m_header.width, m_header.bits_per_pixel);
@@ -1059,6 +1082,14 @@ bool MCBitmapStructImageLoader::LoadFrames(MCBitmapFrame *&r_frames, uint32_t &r
 
 	if (t_success)
 		t_success = MCImageBitmapCreate(m_header.width, m_header.height, t_frame->image);
+
+	// OXT-Beyond: an RLE bitmap need not set every pixel (a delta or an
+	// early end of line skips some, and with no colours none is set), and the
+	// new bitmap's memory is not cleared: such pixels showed whatever it
+	// held before. They are 0 now, which a large bitmap's fresh memory held
+	// anyway.
+	if (t_success && (m_header.compression == BMP_COMPRESSION_RLE8 || m_header.compression == BMP_COMPRESSION_RLE4))
+		MCMemoryClear(t_frame->image->data, t_frame->image->height * t_frame->image->stride);
 
 	if (t_success)
 	{
@@ -1070,12 +1101,12 @@ bool MCBitmapStructImageLoader::LoadFrames(MCBitmapFrame *&r_frames, uint32_t &r
 				
 				// IM-2013-08-16: [[ Bugfix 10278 ]] Add support for reading RLE compressed BMP images
 			case BMP_COMPRESSION_RLE8:
-				t_success = bmp_read_rle8_image(t_stream, t_bytes_read, t_frame->image, t_color_table, m_header.color_count, m_is_topdown);
+				t_success = bmp_read_rle8_image(t_stream, t_bytes_read, t_frame->image, t_color_table, t_rle_color_count, m_is_topdown);
 				break;
 				
 				// IM-2013-08-16: [[ Bugfix 10278 ]] Add support for reading RLE compressed BMP images
 			case BMP_COMPRESSION_RLE4:
-				t_success = bmp_read_rle4_image(t_stream, t_bytes_read, t_frame->image, t_color_table, m_header.color_count, m_is_topdown);
+				t_success = bmp_read_rle4_image(t_stream, t_bytes_read, t_frame->image, t_color_table, t_rle_color_count, m_is_topdown);
 				break;
 				
 			case BMP_COMPRESSION_BITFIELDS:

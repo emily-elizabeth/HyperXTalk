@@ -408,6 +408,10 @@ static MCPropertyInfo kMCPropertyInfoTable[] =
 	DEFINE_RO_PROPERTY(P_SYSTEM_WINDOW_COLOR, String, Interface, SystemWindowColor)
 	DEFINE_RO_PROPERTY(P_SYSTEM_TEXT_COLOR, String, Interface, SystemTextColor)
 	DEFINE_RO_PROPERTY(P_SYSTEM_THEME_NAME, String, Interface, SystemThemeName)
+	
+	// OXT-Beyond: the session cookie's Secure and SameSite attributes
+	DEFINE_RW_PROPERTY(P_SESSION_COOKIE_SECURE, Bool, Server, SessionCookieSecure)
+	DEFINE_RW_ENUM_PROPERTY(P_SESSION_COOKIE_SAME_SITE, ServerSessionCookieSameSite, Server, SessionCookieSameSite)
 };
 
 static bool MCPropertyInfoTableLookup(Properties p_which, Boolean p_effective, const MCPropertyInfo*& r_info, bool p_is_array_prop)
@@ -915,6 +919,8 @@ Parse_stat MCProperty::parse(MCScriptPoint &sp, Boolean the)
 	case P_SESSION_LIFETIME:
 	case P_SESSION_COOKIE_NAME:
 	case P_SESSION_ID:
+	case P_SESSION_COOKIE_SECURE:
+	case P_SESSION_COOKIE_SAME_SITE:
 	
 	case P_SCRIPT_EXECUTION_ERRORS:
 	case P_SCRIPT_PARSING_ERRORS:

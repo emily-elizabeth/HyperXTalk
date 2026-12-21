@@ -447,7 +447,7 @@ static uint32_t rtrim(const char *p, uint32_t len)
 MCParagraph *MCField::importmarkdowntext(MCStringRef p_text)
 {
     // Work in UTF-8 throughout.
-    MCAutoPointer<char> t_utf8;
+    MCAutoMallocPointer<char> t_utf8;
     uindex_t t_utf8_len;
     if (!MCStringConvertToUTF8(p_text, &t_utf8, t_utf8_len))
         return nil;

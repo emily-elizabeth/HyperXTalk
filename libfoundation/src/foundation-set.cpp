@@ -364,6 +364,8 @@ bool __MCSetInitialize(void)
 void __MCSetFinalize(void)
 {
 	MCValueRelease(kMCEmptySet);
+	// OXT-Beyond: forgotten, as kMCEmptyArray is (__MCArrayFinalize)
+	kMCEmptySet = nil;
 }
 
 void __MCSetDestroy(__MCSet *self)

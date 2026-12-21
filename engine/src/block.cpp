@@ -424,9 +424,19 @@ IO_stat MCBlock::save(IO_handle stream, uint4 p_part, uint32_t p_version)
 	}
 
     // SN-2014-12-04: [[ Bug 14149 ]] Add the F_HAS_TAB flag, for legacy saving
+    // OXT-Beyond: the block's segment is only there while its paragraph is
+    //   laid out. Once the paragraph's segments are deleted (a field of a
+    //   card that is not open, for one), this read the freed segment, and
+    //   the flag was whatever the allocator had left in it; the paragraph
+    //   now says whether it had more than one segment when it was laid out.
     if (p_version < kMCStackFileFormatVersion_7_0)
     {
-        if (segment && segment != segment -> next())
+        bool t_several_segments;
+        if (parent -> getsegments() != nil)
+            t_several_segments = segment != nil && segment != segment -> next();
+        else
+            t_several_segments = parent -> hadseveralsegments();
+        if (t_several_segments)
             flags |= F_HAS_TAB;
     }
 	

@@ -103,6 +103,20 @@ extern IO_stat IO_write_int2(int2 dest, IO_handle stream);
 extern IO_stat IO_write_uint1(uint1 dest, IO_handle stream);
 extern IO_stat IO_write_int1(int1 dest, IO_handle stream);
 
+// OXT-Beyond: The bytes left in the file that a stream reads, past its read
+//   head; UINT64_MAX when the stream cannot say (a custom stream, which
+//   gives no size, or one with no place).
+extern uint64_t IO_bytes_left(IO_handle stream);
+
+// OXT-Beyond: Whether a string or data of p_length bytes, the length a file
+//   gives, is longer than what is left of the file, so that a read of it
+//   would fail. A file the engine wrote has every byte of it, so this is
+//   damage: it is refused before a buffer of that length (up to 4 GiB,
+//   which a reader may also fill with zeros) is made for a read that could
+//   not fill it. Only a length over kIOLongRead is checked.
+static const uint32_t kIOLongRead = 65536;
+extern bool IO_too_long_to_read(uint32_t p_length, IO_handle stream);
+
 // MW-2012-03-04: [[ StackFile5500 ]] Read/Write an unsigned integer using either
 //   2 or 4 bytes: 2 if the value is < 16384; otherwise 4.
 extern IO_stat IO_read_uint2or4(uint4 *dest, IO_handle stream);
