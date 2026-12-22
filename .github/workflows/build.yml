@@ -96,8 +96,9 @@ jobs:
     name: Linux x86_64
     # Pinned: ubuntu-latest is now Ubuntu 26.04, which has no libpcre3-dev, so
     # the package list below no longer installs there. 24.04 is what this job
-    # was written for, and its older glibc keeps the AppImage running on more
-    # distributions.
+    # was written for. The .deb's dependencies come from this system's package
+    # names, so it targets Ubuntu 24.04 and newer (and distributions based on
+    # them).
     runs-on: ubuntu-24.04
 
     steps:
@@ -106,6 +107,10 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # The runner image lists Microsoft's package repository, which we
+          # don't use; when that server refuses requests, apt-get update
+          # fails the job. Drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential python3 python3-pip pkg-config \
@@ -116,12 +121,12 @@ jobs:
             libx11-dev libxext-dev libxrender-dev \
             libxinerama-dev libxrandr-dev libxcb1-dev libxv-dev libdbus-1-dev libcups2-dev \
             libgif-dev libpcre3-dev zlib1g-dev \
-            libvlc-dev \
+            libvlc-dev vlc-plugin-base vlc-plugin-video-output \
+            libwebkit2gtk-4.1-0 \
             flex bison gawk \
             libmysqlclient-dev libpq-dev \
             default-jdk \
-            fuse libfuse2 \
-            imagemagick patchelf
+            dpkg-dev rsync imagemagick patchelf
 
       - name: Prepare cairo-features.h for Linux
         run: |
@@ -155,18 +160,66 @@ jobs:
         env:
           BUILDTYPE: ${{ inputs.build_type || 'Release' }}
 
-      - name: Build AppImage
+      # libvosk and the small English model, for speech recognition (Ubuntu
+      # has no libvosk package). The script pins both downloads by SHA-256.
+      - name: Restore Vosk downloads
+        uses: actions/cache@v4
+        with:
+          path: prebuilt/vosk-download
+          key: vosk-x86_64-${{ hashFiles('packaging/linux/fetch-vosk.sh') }}
+
+      - name: Fetch Vosk (libvosk + model)
+        run: ./packaging/linux/fetch-vosk.sh x86_64
+
+      - name: Build .deb
+        env:
+          REQUIRE_VOSK: "1"     # fail rather than ship without speech recognition
         run: |
-          chmod +x packaging/linux/build-appimage.sh
+          mkdir -p dist
+          ./packaging/linux/build-deb.sh \
+            "build-linux-x86_64/hyperxtalk/out/${{ inputs.build_type || 'Release' }}" \
+            dist
+          ls -l dist
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-deb
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+      # The AppImage too, for distributions the .deb doesn't install on. It
+      # carries its own VLC, FFmpeg and WebKit (libwebkit2gtk-4.1-0, installed
+      # above so that build-appimage.sh finds it).
+      # appimagetool (a pinned release) is itself an AppImage:
+      # APPIMAGE_EXTRACT_AND_RUN lets it run without FUSE.
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
           ./packaging/linux/build-appimage.sh \
             build-linux-x86_64/hyperxtalk \
             "${{ inputs.build_type || 'Release' }}"
+
+      # Standalones built from the AppImage get its Runtime/Linux/x86-64/vlc.
+      # Both packages stage it with stage-vlc.sh from this same system, so it
+      # must match the .deb's file for file: then test-linux-deb's check of
+      # standalones without VLC covers the AppImage's too.
+      - name: Check the AppImage's VLC for standalones matches the .deb's
+        run: |
+          rm -rf check-vlc && mkdir check-vlc && cd check-vlc
+          dpkg-deb -x ../dist/hyperxtalk_*_amd64.deb deb
+          ../build-linux-x86_64/hyperxtalk/HyperXTalk-*.AppImage --appimage-extract >/dev/null
+          diff -rq deb/opt/hyperxtalk/Runtime/Linux/x86-64/vlc squashfs-root/usr/bin/Runtime/Linux/x86-64/vlc
+          echo "The same $(find deb/opt/hyperxtalk/Runtime/Linux/x86-64/vlc -type f | wc -l) files in both."
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
         with:
           name: HyperXTalk-Linux-x86_64-AppImage
           path: build-linux-x86_64/hyperxtalk/HyperXTalk-*.AppImage
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload raw build artifact
@@ -201,6 +254,10 @@ jobs:
       # crashes the engine.
       - name: Install runtime dependencies
         run: |
+          # The runner image lists Microsoft's package repository, which we
+          # don't use; when that server refuses requests, apt-get update
+          # fails the job. Drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev gdb
@@ -224,6 +281,346 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: engine-tests-linux-x86_64
+          path: engine-tests.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Linux x86_64 package check
+  #
+  # In a clean Ubuntu 24.04 container, the system the .deb was built for:
+  # first packaging/linux/check-standalone-player.sh, which shows that
+  # standalones made from it start, and play video, on a system without VLC
+  # or FFmpeg; then packaging/linux/check-deb.sh installs it: the Depends
+  # resolve, no installed program misses a library, the installed engine
+  # starts headless, and speech recognition loads.
+  # ─────────────────────────────────────────────────────────────────────────────
+  test-linux-deb:
+    name: Linux x86_64 package
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-deb
+          path: deb
+
+      # First, before the .deb (which depends on the system's libvlc) is
+      # installed: standalones made from it, with and without a player, on
+      # a system with no VLC or FFmpeg.
+      - name: Standalones run without VLC installed
+        run: ./packaging/linux/check-standalone-player.sh deb/hyperxtalk_*_amd64.deb
+
+      - name: Install and check the .deb
+        run: ./packaging/linux/check-deb.sh deb/hyperxtalk_*_amd64.deb
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Documentation site
+  #
+  # Builds the Dictionary and the Guides as a static web site with
+  # tools/docs/build_docs_site.livecodescript, run headless by the Linux build
+  # above: the same pages the IDE shows, made by the same parser. Every run
+  # keeps the site as an artifact, so a pull request that breaks the docs
+  # fails here.
+  #
+  # The site is published to GitHub Pages only from main (or a run started by
+  # hand), and only where the repository variable PUBLISH_DOCS_SITE is "true".
+  # Pages has to be switched on first, with "GitHub Actions" as its source
+  # (Settings > Pages).
+  # ─────────────────────────────────────────────────────────────────────────────
+  docs-site:
+    name: Documentation site
+    needs: build-linux
+    runs-on: ubuntu-24.04     # the same system as the build
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The libraries the engine links against.
+      - name: Install runtime dependencies
+        run: |
+          # The runner image lists Microsoft's package repository, which we
+          # don't use; when that server refuses requests, apt-get update
+          # fails the job. Drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev
+
+      - name: Download the Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-${{ inputs.build_type || 'Release' }}
+          path: linux-x86_64-bin
+
+      # Artifacts don't keep the executable bit.
+      - name: Make the build's programs executable
+        run: find linux-x86_64-bin -type f -exec chmod +x {} +
+
+      - name: Build the site
+        timeout-minutes: 10
+        run: |
+          linux-x86_64-bin/standalone-community -ui \
+            tools/docs/build_docs_site.livecodescript \
+            "$PWD" "$PWD/linux-x86_64-bin" "$PWD/docs-site"
+
+      # The engine can leave without an error and without the files.
+      - name: Check the site
+        run: |
+          for f in index.html api.html guide.html data/built_api.js data/built_guide.js html_viewer/js/dictionary_functions.js; do
+            test -s "docs-site/$f" || { echo "::error::docs-site/$f is missing or empty"; exit 1; }
+          done
+          du -sh docs-site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs-site
+
+  publish-docs-site:
+    name: Publish documentation site
+    if: >-
+      vars.PUBLISH_DOCS_SITE == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: docs-site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Linux arm64 / Raspberry Pi
+  #
+  # Built natively on GitHub's arm64 runner, inside a Debian 13 "Trixie"
+  # container — the same base as current 64-bit Raspberry Pi OS — so the .deb
+  # installs on a Pi 4, Pi 5 or Pi 500 with the system's own libraries. Follows
+  # docs/development/build-linux-raspberry-pi.md. (The cross-compiling approach in the
+  # nostatic.org blog post needs a CMake project and a target sysroot with
+  # GTK, WebKit, VLC etc., so a native build is the simpler fit for GYP here.)
+  # ─────────────────────────────────────────────────────────────────────────────
+  build-linux-arm64:
+    name: Linux arm64 (Raspberry Pi)
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 180
+
+    steps:
+      # git has to be in the container before checkout, or actions/checkout
+      # falls back to a tarball with no .git directory.
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git curl wget zip unzip xz-utils file \
+            build-essential automake autoconf libtool cmake nasm \
+            meson ninja-build gawk flex bison python3 python3-pil pkg-config \
+            dpkg-dev imagemagick rsync \
+            libssl-dev libcurl4-openssl-dev libidn2-dev libbrotli-dev zlib1g-dev \
+            libx11-dev libxext-dev libxrender-dev libxft-dev libxinerama-dev \
+            libxrandr-dev libxcb1-dev libxv-dev libxcursor-dev libdbus-1-dev \
+            libfreetype-dev libfontconfig1-dev libpopt-dev liblcms2-dev \
+            libgtk2.0-dev libgtk-3-dev libglib2.0-dev libpango1.0-dev \
+            libgdk-pixbuf-2.0-dev libcairo2-dev \
+            libpng-dev libjpeg-dev libgif-dev \
+            libcups2-dev libvlc-dev vlc-plugin-base vlc-plugin-video-output patchelf \
+            libpq-dev default-libmysqlclient-dev \
+            default-jdk-headless
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The workspace is owned by the runner user, not the container's root.
+      - name: Mark the workspace as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # openssl, curl and ICU have no downloadable arm64 prebuilts and ICU alone
+      # takes a good while, so keep them between runs until their versions or
+      # build scripts change. prebuilt/include is tracked in git and a cache
+      # hit overwrites the checkout's copy, so its headers are in the key too:
+      # a change to one of them must reach the compile.
+      - name: Restore prebuilt libraries
+        id: prebuilt-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            prebuilt/lib/linux/arm64
+            prebuilt/include
+            prebuilt/share
+            prebuilt/bin
+          key: prebuilt-linux-arm64-trixie-${{ hashFiles('prebuilt/versions/*', 'prebuilt/build-libraries.sh', 'prebuilt/scripts/build-openssl.sh', 'prebuilt/scripts/build-curl.sh', 'prebuilt/scripts/build-icu.sh', 'prebuilt/scripts/*.inc', 'prebuilt/include/**') }}
+
+      - name: Build prebuilt libraries (openssl, curl, ICU)
+        if: steps.prebuilt-cache.outputs.cache-hit != 'true'
+        working-directory: prebuilt
+        run: ./build-libraries.sh linux arm64
+
+      - name: Prepare cairo-features.h for Linux
+        run: |
+          # The committed cairo-features.h was generated for macOS (Quartz backend).
+          # Overwrite it with the Linux/FreeType backend feature set.
+          cat > thirdparty/libcairo/src/cairo-features.h << 'EOF2'
+          /* Hand-crafted for Linux / GCC — replaces the macOS meson output. */
+          #pragma once
+          #define CAIRO_FEATURES_H
+          #define CAIRO_HAS_FC_FONT 1
+          #define CAIRO_HAS_FT_FONT 1
+          #define CAIRO_HAS_IMAGE_SURFACE 1
+          #define CAIRO_HAS_MIME_SURFACE 1
+          #define CAIRO_HAS_OBSERVER_SURFACE 1
+          #define CAIRO_HAS_PDF_SURFACE 1
+          #define CAIRO_HAS_PNG_FUNCTIONS 1
+          #define CAIRO_HAS_PS_SURFACE 1
+          #define CAIRO_HAS_RECORDING_SURFACE 1
+          #define CAIRO_HAS_SCRIPT_SURFACE 1
+          #define CAIRO_HAS_SVG_SURFACE 1
+          #define CAIRO_HAS_USER_FONT 1
+          #define CAIRO_HAS_XLIB_SURFACE 1
+          #define CAIRO_HAS_XLIB_XRENDER_SURFACE 1
+          EOF2
+
+      # Use the explicit -arm64 targets: the suffix-less ones rely on arch
+      # detection in Makefile.common, which doesn't recognise aarch64 yet.
+      - name: Configure (GYP → Makefiles)
+        run: make config-linux-arm64
+
+      - name: Compile
+        run: make compile-linux-arm64 -j"$(nproc)"
+        env:
+          BUILDTYPE: ${{ inputs.build_type || 'Release' }}
+
+      # libvosk and the small English model, for speech recognition. Debian
+      # has no libvosk package, so the .deb carries its own. The script pins
+      # both downloads by SHA-256; the zips are kept between runs.
+      - name: Restore Vosk downloads
+        uses: actions/cache@v4
+        with:
+          path: prebuilt/vosk-download
+          key: vosk-arm64-${{ hashFiles('packaging/linux/fetch-vosk.sh') }}
+
+      - name: Fetch Vosk (libvosk + model)
+        run: ./packaging/linux/fetch-vosk.sh arm64
+
+      - name: Build .deb
+        env:
+          REQUIRE_VOSK: "1"     # fail rather than ship without speech recognition
+        run: |
+          mkdir -p dist
+          chmod +x packaging/linux/build-deb.sh
+          ./packaging/linux/build-deb.sh \
+            "build-linux-arm64/hyperxtalk/out/${{ inputs.build_type || 'Release' }}" \
+            dist
+          ls -l dist
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperXTalk-Linux-arm64-deb
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload raw build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperXTalk-Linux-arm64-${{ inputs.build_type || 'Release' }}
+          path: linux-arm64-bin/
+          retention-days: 30
+          if-no-files-found: error     # test-linux-arm64 runs the tests on it
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Linux arm64 package check and engine tests
+  #
+  # First the .deb, in a clean Debian 13 container, with the same two
+  # checks as test-linux-deb: standalones made from it run, and play video,
+  # without VLC installed (check-standalone-player.sh), and the package
+  # installs and works as a Pi user gets it (check-deb.sh).
+  #
+  # Then the engine test suites, against the raw build, as test-linux runs
+  # them for x86_64. Failures on every Linux are already listed in
+  # tools/ci/engine-tests-baseline-linux.txt; the ones only arm64 has go in
+  # tools/ci/engine-tests-baseline-linux-arm64.txt.
+  # ─────────────────────────────────────────────────────────────────────────────
+  test-linux-arm64:
+    name: Linux arm64 package and tests
+    needs: build-linux-arm64
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 90
+
+    steps:
+      # Nothing is installed in the container yet, so this checks out a
+      # tarball (no .git), which is all the tests need.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-arm64-deb
+          path: deb
+
+      - name: Download the raw build
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-arm64-${{ inputs.build_type || 'Release' }}
+          path: linux-arm64-bin
+
+      # The same checks as test-linux-deb, in the system the arm64 package
+      # is built for.
+      - name: Standalones run without VLC installed
+        run: ./packaging/linux/check-standalone-player.sh deb/hyperxtalk_*_arm64.deb
+
+      - name: Install and check the .deb
+        run: ./packaging/linux/check-deb.sh deb/hyperxtalk_*_arm64.deb
+
+      # The .deb (with its Recommends) has already brought in the runtime
+      # libraries the engine links against; the tests also need Python, a
+      # JDK for the Java tests, gdb for a stack trace if one crashes, and
+      # lsof, which one of the socket tests runs.
+      - name: Install test dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: apt-get install -y --no-install-recommends python3 default-jdk-headless gdb lsof
+
+      # Artifacts don't keep the executable bit.
+      - name: Make the build's programs executable
+        run: find linux-arm64-bin -type f -exec chmod +x {} +
+
+      # A failure that isn't in the baselines fails the check, as on x86_64.
+      - name: Engine tests
+        timeout-minutes: 60
+        # GitHub sets HOME to /github/home in a container, but the job runs
+        # as root, whose home is /root: the tests that compare "~" with
+        # $HOME need the two to agree.
+        env:
+          HOME: /root
+        run: python3 tools/ci/run_engine_tests.py --bin linux-arm64-bin --arch arm64 --jobs 4 --log engine-tests.log
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-tests-linux-arm64
           path: engine-tests.log
           retention-days: 14
           if-no-files-found: ignore
@@ -463,7 +860,8 @@ jobs:
   release:
     name: Create Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-macos, build-linux, build-windows]
+    # The package checks too, so a .deb that doesn't install never ships.
+    needs: [build-macos, build-linux, test-linux-deb, build-linux-arm64, test-linux-arm64, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -481,16 +879,35 @@ jobs:
           if [ -d "HyperXTalk-macOS-ARM64-Release" ]; then
             (cd HyperXTalk-macOS-ARM64-Release && zip -r ../HyperXTalk-macOS-ARM64.zip .)
           fi
-          # The AppImage is already a single file
-          cp HyperXTalk-Linux-x86_64-AppImage/*.AppImage . 2>/dev/null || true
+          # The Linux .debs (x86_64 and arm64 / Raspberry Pi) and the x86_64
+          # AppImage are single files. All required: their build jobs are in needs.
+          cp HyperXTalk-Linux-x86_64-deb/*.deb .
+          cp HyperXTalk-Linux-arm64-deb/*.deb .
+          cp HyperXTalk-Linux-x86_64-AppImage/*.AppImage .
           # The Windows build is already packaged as a portable ZIP.
           cp HyperXTalk-Windows-x86_64-Release/HyperXTalk-Windows-x86_64-Portable.zip .
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        # Pinned to a commit: it runs with contents: write.
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
         with:
           generate_release_notes: true
+          body: |
+            **Linux x86_64 (`hyperxtalk_*_amd64.deb`):** for Ubuntu 24.04 or newer,
+            and distributions based on it. Install with
+            `sudo apt install ./hyperxtalk_*_amd64.deb`. Includes speech
+            recognition (Vosk, with its small English model).
+
+            **Linux x86_64 AppImage (`HyperXTalk-*-x86_64.AppImage`):** for other
+            distributions, with glibc 2.39 or newer (Ubuntu 24.04, Debian 13,
+            Fedora 40 and later). Make it executable and run it.
+
+            **Raspberry Pi (`hyperxtalk_*_arm64.deb`):** for 64-bit Raspberry Pi OS
+            based on Debian 13 "Trixie" (or Debian 13 arm64) on a Pi 4, Pi 5 or
+            Pi 500. It will not install on the older Bookworm-based Raspberry Pi OS.
+            It includes speech recognition (Vosk, with its small English model).
           files: |
             artifacts/HyperXTalk-macOS-ARM64.zip
+            artifacts/*.deb
             artifacts/HyperXTalk-*.AppImage
             artifacts/HyperXTalk-Windows-x86_64-Portable.zip

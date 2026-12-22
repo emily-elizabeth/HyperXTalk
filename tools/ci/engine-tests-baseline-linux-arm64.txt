@@ -1,0 +1,8 @@
+# Engine test suite (tools/ci/run_engine_tests.py): tests known to fail on
+# Linux arm64 only, on top of engine-tests-baseline-linux.txt (every Linux)
+# and engine-tests-baseline.txt (every platform).
+# One "<suite>: <test>" per line; "? " before it: fails only sometimes;
+# text after " #" is a comment.
+#
+# Empty: arm64 has no failures of its own. When the test-linux-arm64 job
+# reports a new one that is expected, copy it here from its job summary.

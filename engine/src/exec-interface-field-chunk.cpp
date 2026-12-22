@@ -815,6 +815,10 @@ struct MCFieldLayoutSettings
     bool need_layout;
     bool all;
     MCField* field;
+
+    // True if the field was the active field and its selection was taken
+    // off before the layout, so it has to be put back afterwards.
+    bool reselect;
 };
 
 typedef struct MCFieldLayoutSettings MCFieldLayoutSettings;
@@ -834,6 +838,7 @@ MCParagraph* PrepareLayoutSettings(bool all, MCField *p_field, uint32_t p_part_i
     t_layout_settings . redraw_field = false;
     t_layout_settings . all = all;
     t_layout_settings . field = p_field;
+    t_layout_settings . reselect = false;
 
     MCParagraph *t_top_paragraph;
 
@@ -867,6 +872,12 @@ MCParagraph* PrepareLayoutSettings(bool all, MCField *p_field, uint32_t p_part_i
             {
                 p_field -> selectedmark(False, t_layout_settings . ssi, t_layout_settings . sei, False);
                 p_field -> unselect(False, True);
+
+                // If the field does not have the keyboard focus (a menu in
+                // another window has it, say), unselect also stops it being
+                // the active field. Remember that the selection must be
+                // restored, or it would be lost.
+                t_layout_settings . reselect = true;
             }
             p_field -> curparagraph = p_field -> focusedparagraph = p_field -> paragraphs;
             p_field -> firstparagraph = p_field -> lastparagraph = NULL;
@@ -917,7 +928,7 @@ void FinishLayout(MCFieldLayoutSettings &x_layout_settings)
         if (x_layout_settings . all)
         {
             x_layout_settings . field -> Relayout(false, x_layout_settings .savex - x_layout_settings . field -> textx, x_layout_settings . savey - x_layout_settings . field -> texty);
-            if (MCactivefield == x_layout_settings . field)
+            if (x_layout_settings . reselect)
                 x_layout_settings . field -> seltext(x_layout_settings . ssi, x_layout_settings . sei, False);
         }
         else

@@ -123,8 +123,8 @@ command revIDEDeploySetTarget pTarget
    delete item itemOffset(tPlatform, sDeployPlatforms) of sDeployPlatforms
    put tPlatform, sDeployPlatforms into sDeployPlatforms
    put pTarget into sDeployTargets[tPlatform]
-   set the cDeployPlatforms of stack "revPreferences" to sDeployPlatforms
-   set the cDeployTargets of stack "revPreferences" to sDeployTargets
+   revIDESetPreference "cDeployPlatforms", sDeployPlatforms
+   revIDESetPreference "cDeployTargets", sDeployTargets
 end revIDEDeploySetTarget
 
 -- This method returns the current target of the 'Deploy' action.
@@ -196,14 +196,14 @@ command revIDEDeployInitialize
    end repeat
    
    local tDeployPlatforms, tDeployTargets
-   put the cDeployPlatforms of stack "revPreferences" into tDeployPlatforms
-   put the cDeployTargets of stack "revPreferences" into tDeployTargets
+   put revIDEGetPreference ("cDeployPlatforms") into tDeployPlatforms
+   put revIDEGetPreference ("cDeployTargets") into tDeployTargets
    if tDeployPlatforms is not empty then
       put tDeployPlatforms into sDeployPlatforms
       put tDeployTargets into sDeployTargets
-   else if the cSimulatorFamily of stack "revPreferences" is not empty then
+   else if revIDEGetPreference ("cSimulatorFamily") is not empty then
       put "ios," into sDeployPlatforms
-      put the cSimulatorFamily of stack "revPreferences" && "Simulator" && the cSimulatorVersion of stack "revPreferences" into sDeployTargets["ios"] 
+      put revIDEGetPreference ("cSimulatorFamily") && "Simulator" && revIDEGetPreference ("cSimulatorVersion") into sDeployTargets["ios"] 
    end if
 end revIDEDeployInitialize
 

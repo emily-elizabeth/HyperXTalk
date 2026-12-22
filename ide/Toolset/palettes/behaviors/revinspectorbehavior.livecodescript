@@ -209,6 +209,25 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    put item 2 of tContentRect + tMargin into tTop
    put tTop into item 2 of tContentRect
    
+   # Docked layout: the object header takes the top of the pane, above the
+   # rows, which scroll beneath it.
+   if there is a group "objectHeader" of me then
+      local tShowHeader, tHeaderHeight
+      put inspectorHeaderWanted() into tShowHeader
+      lock messages
+      set the visible of group "objectHeader" of me to tShowHeader
+      if tShowHeader then
+         put the height of field "objectHeader" of group "objectHeader" of me into tHeaderHeight
+         set the rect of group "objectHeader" of me to \
+               tLeft, tTop, the width of me - tMargin, tTop + tHeaderHeight
+         set the rect of field "objectHeader" of group "objectHeader" of me to \
+               tLeft, tTop, the width of me - tMargin, tTop + tHeaderHeight
+         add tHeaderHeight + tPadding to tTop
+         put tTop into item 2 of tContentRect
+      end if
+      unlock messages
+   end if
+   
    # Loop through the editors and get the minimum width of the labels and editors
    # To work out an initial row width
    local tMinRowWidth, tMinEditorsWidth, tRowWidth, tMinLabelWidth, tRowGroup
@@ -292,21 +311,29 @@ on inspectorLayoutGroups pGroupList, pForceHeight
       put tInspectorHeight + tMargin into tStackHeight
    end if
    
-   if tCanExpand then
+   local tScreenRect, tNewStackHeight
+   if revIDEDockIsOn() and revIDEDockManages(the short name of me) then
+      # Docked layout: the inspector fills the pane it has been given.
+      # Sizing itself to what it shows here, only for the docked layout
+      # to stretch it back to the pane a moment later, made it flicker
+      # in place as it first appeared.
       set the maxheight of me to 65535
    else
-      set the maxheight of me to tStackHeight
-   end if
-   
-   -- Make stack smaller rather than go offscreen
-   local tScreenRect, tNewStackHeight
-   put revIDEStackScreenRect(the long id of me, true) into tScreenRect
-   
-   if sManualHeightOfStack is not empty then
-      put min(sManualHeightOfStack, tStackHeight) into tNewStackHeight
-      set the height of this stack to min(tNewStackHeight, item 4 of tScreenRect - tStackTop)
-   else
-      set the height of this stack to min(tStackHeight, item 4 of tScreenRect - tStackTop)
+      if tCanExpand then
+         set the maxheight of me to 65535
+      else
+         set the maxheight of me to tStackHeight
+      end if
+      
+      -- Make stack smaller rather than go offscreen
+      put revIDEStackScreenRect(the long id of me, true) into tScreenRect
+      
+      if sManualHeightOfStack is not empty then
+         put min(sManualHeightOfStack, tStackHeight) into tNewStackHeight
+         set the height of this stack to min(tNewStackHeight, item 4 of tScreenRect - tStackTop)
+      else
+         set the height of this stack to min(tStackHeight, item 4 of tScreenRect - tStackTop)
+      end if
    end if
    set the left of me to tStackLeft
    set the top of me to tStackTop
@@ -435,8 +462,58 @@ private on inspectorGenerate
       inspectorNoObject
    else
       inspectorGenerateGroups tPropertyData["grouplist"]
+      if sSelectedSectionIndex is 1 then
+         inspectorHeaderGenerate
+      end if
    end if
 end inspectorGenerate
+
+# Docked layout: a docked inspector has no title bar, which is where a
+# floating one says what it is showing (the kind of object, its name and its
+# id). So the first section (Basic) starts with a line that says the same.
+# It is made with the rows and shown by the layout only while the inspector
+# is docked, so docking and detaching the pane need no rebuild.
+private command inspectorHeaderGenerate
+   lock messages
+   set the visible of the templateGroup to false
+   create group "objectHeader"
+   set the lockLoc of it to true
+   set the margins of it to 0
+   create field "objectHeader" in group "objectHeader"
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the showFocusBorder of it to false
+   set the threeD of it to false
+   set the lockText of it to true
+   set the traversalOn of it to false
+   set the dontWrap of it to true
+   set the themeClass of it to "label"
+   set the textAlign of it to "left"
+   set the textStyle of it to "bold"
+   set the textSize of it to 11
+   set the height of it to 20
+   reset the templateGroup
+   unlock messages
+   inspectorHeaderUpdate
+end inspectorHeaderGenerate
+
+private function inspectorHeaderWanted
+   if not revIDEDockIsOn() then return false
+   if not revIDEDockManages(the short name of me) then return false
+   # A further, locked inspector floats with its title bar
+   return "title" is not among the items of the decorations of me \
+         and the decorations of me is not "default"
+end inspectorHeaderWanted
+
+# Sent by the inspector when it has set its title
+on inspectorHeaderUpdate
+   if there is not a field "objectHeader" of me then exit inspectorHeaderUpdate
+   lock messages
+   set the text of field "objectHeader" of me to the title of me
+   # The pane may be too narrow for a long name
+   set the toolTip of field "objectHeader" of me to the title of me
+   unlock messages
+end inspectorHeaderUpdate
 
 on tabKey
    if the controlKey is down then
@@ -672,7 +749,21 @@ on updateFocusedEditor
    end if
 end updateFocusedEditor
 
-on inspectorFill
+# The values the editors were last filled with
+local sFilledDataA
+
+# With pOnlyIfChanged the editors are left alone when none of the values on
+# show has changed. The inspector is told of every change to the object it
+# shows, including ones it does not display, such as the scroll of a field
+# while it is being scrolled: refilling for those stalls the IDE.
+on inspectorFill pOnlyIfChanged
+   local tProperties
+   put the displayData of me into tProperties
+   if pOnlyIfChanged is true and tProperties is sFilledDataA then
+      exit inspectorFill
+   end if
+   put tProperties into sFilledDataA
+   
    lock screen
    
    # Store the selected chunk if:
@@ -687,9 +778,6 @@ on inspectorFill
          end if
       end if
    end if
-   
-   local tProperties
-   put the displayData of me into tProperties
    
    inspectorFillGroups tProperties
    
@@ -823,11 +911,11 @@ on systemAppearanceChanged pMode, pWindowColor, pTextColor
       if tThemeColor is a color then put tThemeColor into tFgColor
    end try
 
-   set the cInspectorBackgroundColor of stack "revPreferences" to tBgColor
+   revIDESetPreference "cInspectorBackgroundColor", tBgColor
    set the backgroundColor of this stack to tBgColor
    set the backgroundColor of this card to tBgColor
    set the foregroundColor of this stack to tFgColor
-
+   
    -- Let revPaletteBehavior recolour the frame widgets (icons) as well.
    pass systemAppearanceChanged
 end systemAppearanceChanged

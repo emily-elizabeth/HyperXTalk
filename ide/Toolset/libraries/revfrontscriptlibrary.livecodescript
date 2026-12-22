@@ -350,7 +350,11 @@ on closeStack
    put tStack into tStacks
    if the substacks of stack tStack is not empty
    then put cr & the substacks of stack tStack after tStacks
-   send "revCheckStackOpen tStack,tStacks" to me in 1 second
+   # The stack's long id has to be taken now: if the stack is removed from
+   # memory by closing, there is nothing left to ask for it afterwards.
+   local tStackID
+   put the long id of stack tStack into tStackID
+   send "revCheckStackOpen tStack,tStacks,tStackID" to me in 1 second
 
    --update recent files
    local tTargetStack
@@ -384,7 +388,7 @@ on closeStack
    if not gREVShutDown then
       if there is a gREVTargetStack and not (the destroyStack of gREVTargetStack) and the short name of gREVTargetStack is among the lines of revFilterstacksList(the short name of gREVtargetStack) then
          local tStackslist
-         if the cASKDestroy of stack "revPreferences" is among the items of "ask,remove" then
+         if revIDEGetPreference ("cASKDestroy") is among the items of "ask,remove" then
             put the mainStack of gREVTargetStack & cr & the substacks of stack (the mainStack of gREVTargetStack) into tStackslist
 
             local tAllClosed
@@ -415,9 +419,9 @@ on closeStack
                put the effective fileName of gREVTargetStack into tFileName
 
                # TH - 7689 improved wording of warning message
-               if tFileName is empty and the cASKDestroy of stack "revPreferences" is "ask" then
+				if tFileName is empty and revIDEGetPreference ("cASKDestroy") is "ask" then
                   answer question "You have closed the last stack in this file.  Since it has not yet been saved if you proceed you will be unable to recover it.  Do you want to remove all stacks in this file from memory?  (You can turn this warning off in Preferences under the Edit menu.)" with "No" or "Yes"
-               else if the cASKDestroy of stack "revPreferences" is "ask" then
+					else if revIDEGetPreference ("cASKDestroy") is "ask" then
                   answer question "You have closed the last stack in file" && tFilename & ".  Do you want to remove all stacks in this file from memory?  (You can turn this warning off in Preferences under the Edit menu.)" with "No" or "Yes"
                end if
 
@@ -450,10 +454,23 @@ on revDeleteStack pWhichStacks
    end repeat
 end revDeleteStack
 
-on revCheckStackOpen pStack, pStacks
+on revCheckStackOpen pStack, pStacks, pStackID
    if there is a stack "revApplicationOverview" then
       if the mode of stack "revApplicationOverview" is not 0 and there is not a stack pStack
       then send "revAODeleteStack pStack, pStacks" to stack "revApplicationOverview"
+   end if
+   
+   # A stack closed with its close box and removed from memory (destroyStack)
+   # sends no deleteStack message, so nothing told the Project Browser, which
+   # went on listing it. Say so here, once the stack is known to be gone.
+   # Its "edited" flag is kept by name, so clear that too, or the next new
+   # stack of the same name starts out marked as edited.
+   if pStackID is not empty and there is not a stack pStack then
+      local tName
+      repeat for each line tName in pStacks
+         revIDESetUnedited tName
+      end repeat
+      dispatch "ideMessageSend" to stack "revIDELibrary" with "ideStackDeleted", pStackID
    end if
 end revCheckStackOpen
 
@@ -670,13 +687,13 @@ local lSeenErrors, lEmptyFile
 
 on revVerboseDebug pWhat
    global gREVVerboseDebug
-   set the cVerboseDebug of stack "revPreferences" to pWhat
+	revIDESetPreference "cVerboseDebug", pWhat
 
    -- setting this 'cause its going to crash, so save now
    -- MM-2011-03-13: [[ Bug 10073]] Make sure the stack file version is maintained at 2.7 for backwards compatability reasons
   revInternal__SavePreferences
 
-   set the cVerboseDebug of stack "revPreferences" to pWhat
+	revIDESetPreference "cVerboseDebug", pWhat
    set the messageMessages to pWhat
    put pWhat into gREVVerboseDebug
    if pWhat then

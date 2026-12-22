@@ -89,6 +89,8 @@
 				'script-libraries/photonjson/photonjson.livecodescript',
 				'script-libraries/tsnet/tsnet.livecodescript',
 				'script-libraries/splitter/splitter.livecodescript',
+				'script-libraries/datepicker/datepicker.livecodescript',
+				'script-libraries/hxtguides/hxtguides.livecodescript',
 			],
 			'conditions':
 			[
@@ -170,6 +172,7 @@
 				'libraries/ini/ini.lcb',
 				'libraries/timezone/timezone.lcb',
 				'libraries/net/net.lcb',
+				'libraries/pdf/pdf.lcb',
 
 #				'libraries/macstatusmenu/macstatusmenu.lcb',
 #				'libraries/macoswindowresizeanimation/macoswindowresizeanimation.lcb',
@@ -204,6 +207,7 @@
 				'widgets/gradientrampeditor/gradientrampeditor.lcb',
 				'widgets/tile/tile.lcb',
 				'widgets/spinner/spinner.lcb',
+				'widgets/pdfviewer/pdfviewer.lcb',
 			],
 
 			'conditions':

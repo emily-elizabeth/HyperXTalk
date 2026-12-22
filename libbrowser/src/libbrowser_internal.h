@@ -204,6 +204,49 @@ inline bool MCBrowserCStringAssignCopy(char *&x_variable, const char *p_value)
 	return true;
 }
 
+// Whether a web page may call the handler p_name: true only when it is one of
+//   the names in p_list, the browser's javaScriptHandlers. Only those names
+//   get a function in the page, but a page can post a message naming any
+//   handler, so each backend checks the name before calling it (as the macOS
+//   WKWebView backend always has). Items end at any of p_separators; with
+//   p_skip_leading_blanks, spaces and tabs before an item are not part of it.
+//   Each backend passes what its own injection script splits the list on, so
+//   every handler a page was given still works.
+inline bool MCBrowserIsHandlerSeparator(char p_char, const char *p_separators)
+{
+	for (const char *s = p_separators; *s != '\0'; s++)
+		if (*s == p_char)
+			return true;
+	return false;
+}
+
+inline bool MCBrowserHandlerListContains(const char *p_list, const char *p_name,
+										 const char *p_separators, bool p_skip_leading_blanks)
+{
+	if (p_list == nil || p_name == nil || *p_name == '\0')
+		return false;
+
+	const char *p = p_list;
+	while (*p != '\0')
+	{
+		while (*p != '\0' && (MCBrowserIsHandlerSeparator(*p, p_separators) ||
+							  (p_skip_leading_blanks && (*p == ' ' || *p == '\t'))))
+			p++;
+
+		const char *t_item = p;
+		while (*p != '\0' && !MCBrowserIsHandlerSeparator(*p, p_separators))
+			p++;
+
+		const char *n = p_name;
+		const char *t = t_item;
+		while (t < p && *n != '\0' && *t == *n)
+			t++, n++;
+		if (t == p && *n == '\0' && p > t_item)
+			return true;
+	}
+	return false;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 struct MCBrowserValue

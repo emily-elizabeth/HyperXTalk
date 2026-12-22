@@ -1414,6 +1414,7 @@ template<typename T> bool MCDeployToMacOSXMainBody(const MCDeployParameters& p_p
                 case LC_UNIXTHREAD:
                 case LC_LOAD_DYLIB:
                 case LC_LOAD_WEAK_DYLIB:
+                case LC_RPATH:              // HXT: runtime engine carries an rpath to bundled VLC
                 case LC_LOAD_DYLINKER:
                 case LC_ENCRYPTION_INFO:
                 case LC_ENCRYPTION_INFO_64:
@@ -1784,6 +1785,7 @@ static bool MCDeployToMacOSXEmbedded(const MCDeployParameters& p_params, bool p_
 				case LC_UNIXTHREAD:
 				case LC_LOAD_DYLIB:
 				case LC_LOAD_WEAK_DYLIB:
+				case LC_RPATH:
 				case LC_LOAD_DYLINKER:
 				case LC_ENCRYPTION_INFO:
 				case LC_VERSION_MIN_MACOSX:

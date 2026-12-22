@@ -9,9 +9,9 @@ function fetchUrl {
 	DOWNLOADED=0
 
 	# Download using an HTTP client of some variety
-	if $(which curl 1>/dev/null 2>/dev/null) ; then
+	if which curl >/dev/null 2>&1 ; then
 		curl --fail -L "${URL}" -o "${SAVEPATH}"
-	elif $(which wget 1>/dev/null 2>/dev/null) ; then
+	elif which wget >/dev/null 2>&1 ; then
 		wget "${URL}" -O "${SAVEPATH}"
 	else
 		# Perl as a last resort (useful for Cygwin)
@@ -19,7 +19,37 @@ function fetchUrl {
 	fi
 	if [ $? == 0 ] ; then
 		DOWNLOADED=1
+		return 0
 	fi
+	# Leave no partial file behind, and report the failure to the caller.
+	rm -f "${SAVEPATH}"
+	return 1
+}
+
+# Check a downloaded file against its expected SHA-256 (from versions/<lib>_sha256).
+# Removes the file and fails when it doesn't match, or when no hash was given.
+function verifySha256 {
+	local FILE=$1
+	local EXPECTED=$2
+	local ACTUAL
+
+	if [ -z "${EXPECTED}" ] ; then
+		echo "No SHA-256 for ${FILE}: add it to prebuilt/versions/ before building" >&2
+		return 1
+	fi
+	if which sha256sum >/dev/null 2>&1 ; then
+		ACTUAL=$(sha256sum "${FILE}" | cut -d ' ' -f 1)
+	else
+		ACTUAL=$(shasum -a 256 "${FILE}" | cut -d ' ' -f 1)
+	fi
+	if [ "${ACTUAL}" != "${EXPECTED}" ] ; then
+		echo "SHA-256 mismatch for ${FILE}" >&2
+		echo "  expected ${EXPECTED}" >&2
+		echo "  got      ${ACTUAL}" >&2
+		rm -f "${FILE}"
+		return 1
+	fi
+	echo "SHA-256 of ${FILE} verified"
 }
 
 function fetchBinary
