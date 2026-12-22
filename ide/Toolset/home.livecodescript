@@ -2453,6 +2453,29 @@ function revIDEPreferenceNames
    return tArrayKeys
 end revIDEPreferenceNames
 
+command hxtIDESetCustomPropertiesTo pCustomProperties
+	set the customproperties of stack "revPreferences" to pCustomProperties
+end hxtIDESetCustomPropertiesTo
+
+/*
+* hxtIDEClearPaletteRects
+* "palette_rect_" entries in the customproperties array
+* are ephemeral. No need to save them - that just ends up
+* with a bloated revPreferences stack.
+*/
+on hxtIDEClearPaletteRects
+   local tPreferenceNames
+	put the keys of sPreferenceArrayCache into tPreferenceNames
+   repeat for each line tPreference in tPreferenceNames
+		if tPreference begins with "palette_rect_" then
+			delete variable sPreferenceArrayCache[tPreference]
+		end if
+   end repeat
+	hxtIDESetCustomPropertiesTo sPreferenceArrayCache
+	revInternal__SavePreferences
+end hxtIDEClearPaletteRects
+
+
 /*
 Sets a preference.
 

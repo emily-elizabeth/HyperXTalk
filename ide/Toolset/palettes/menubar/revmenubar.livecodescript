@@ -1,5 +1,10 @@
 ﻿script "revMenuBar"
+
+# this should be a global constant referenced from the home stack
+# but we're stuck with local constants, so...
+constant kPreferencesStack="revPreferences"
 local sMenuTarget
+
 on preOpenStack
    global gREVDontLoadMenus
    if gREVDontLoadMenus then
@@ -29,7 +34,8 @@ on preOpenStack
 end preOpenStack
 
 on closeStackRequest
-	compact stack "revPreferences"
+   hxtIDEClearPaletteRects
+   compact stack kPreferencesStack
    revIDEQuit
 end closeStackRequest
 

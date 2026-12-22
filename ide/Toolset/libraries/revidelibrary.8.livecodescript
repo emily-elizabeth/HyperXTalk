@@ -5266,24 +5266,6 @@ function revIDEGetPaletteRectPreference pStackName
    return tRect
 end revIDEGetPaletteRectPreference
 
-on revIDEClearPaletteRects
-   local tPreferenceNames
-   put revIDEPreferenceNames() into tPreferenceNames
-   repeat for each line tPreference in tPreferenceNames
-      if tPreference begins with "palette_rect_" then
-         revIDESetPreference tPreference, "0" 
-      end if
-   end repeat
-	put the customproperties of stack "revPreferences" into tPreferenceNames
-	put the keys of tPreferenceNames into tKeys
-	repeat for each line tPreference in tKeys
-		if tPreference begins with "palette_rect_/tmp" then
-			delete variable tPreferenceNames[tPreference]
-		end if
-	end repeat
-	set the customproperties of stack "revPreferences" to tPreferenceNames
-end revIDEClearPaletteRects
-
 private function revIDEPaletteBarHeight pStackID
    return the effective height of pStackID - the height of pStackID
 end revIDEPaletteBarHeight
