@@ -3021,7 +3021,6 @@ end revIDEPlatformVersion
 
 function revIDEColor pTag
 	local tColor
-	lock screen
    if pTag is "edition_color" then
       put revEnvironmentEditionProperty("color") into tColor
    end if
@@ -3032,6 +3031,7 @@ function revIDEColor pTag
    put __ideThemeColor(pTag) into tThemed
    if tThemed is not empty then return tThemed
 
+	lock screen
    // HXT dark mode: return dark-appropriate values for the IDE palette
    // colors when the OS is in dark appearance. Light-mode path below is
    // left byte-identical to the pre-dark-mode behavior.
@@ -3047,7 +3047,7 @@ function revIDEColor pTag
             // text_3 is text drawn on dataView_hiliteColor (the Project
             // Browser's script line badges), as in light mode; a mid grey
             // was unreadable on the highlight blue.
-            return "255,255,255"
+            put "255,255,255" into tColor
             break
          case "dataView_rowColor"
             put "36,36,38" into tColor
@@ -3064,6 +3064,11 @@ function revIDEColor pTag
          case "dataView_TextHiliteColor"
             put "255,255,255" into tColor
             break
+		  case "dataView_badgeTextHiliteColor"
+		     // Badge text on a selected row, where the badge is filled with
+		     // dataView_TextHiliteColor (white in light and dark alike).
+		     put "0,0,0" into tColor
+		     break
          case "dataView_scriptBackgroundColor"
             put "8,80,150" into tColor
             break
@@ -3084,7 +3089,7 @@ function revIDEColor pTag
             break
       end switch
       // fall through to ideColorGet() for any tag not overridden above
-   else
+   else	-- the appearance is not dark
 
    switch pTag
       case "text_1"
@@ -3114,7 +3119,7 @@ function revIDEColor pTag
       case "dataView_badgeTextHiliteColor"
          // Badge text on a selected row, where the badge is filled with
          // dataView_TextHiliteColor (white in light and dark alike).
-         return "0,0,0"
+         put "0,0,0" into tColor
          break
       case "dataView_scriptBackgroundColor"
          put "34,154,206" into tColor
@@ -5265,24 +5270,6 @@ function revIDEGetPaletteRectPreference pStackName
    
    return tRect
 end revIDEGetPaletteRectPreference
-
-on revIDEClearPaletteRects
-   local tPreferenceNames
-   put revIDEPreferenceNames() into tPreferenceNames
-   repeat for each line tPreference in tPreferenceNames
-      if tPreference begins with "palette_rect_" then
-         revIDESetPreference tPreference, "0" 
-      end if
-   end repeat
-	put the customproperties of stack "revPreferences" into tPreferenceNames
-	put the keys of tPreferenceNames into tKeys
-	repeat for each line tPreference in tKeys
-		if tPreference begins with "palette_rect_/tmp" then
-			delete variable tPreferenceNames[tPreference]
-		end if
-	end repeat
-	set the customproperties of stack "revPreferences" to tPreferenceNames
-end revIDEClearPaletteRects
 
 private function revIDEPaletteBarHeight pStackID
    return the effective height of pStackID - the height of pStackID
@@ -12658,18 +12645,8 @@ on revIDELaunchResource pName
    end switch
 end revIDELaunchResource
 
-on revIDEActionRelicense
-   answer question "Are you sure you want to re-license? Clicking " & quote & "Ok" & quote & " will restart LiveCode and you will be asked re-activate." with "Cancel" or "OK"
-   if it is "OK" then
-      revIDERelicense
-   end if
-end revIDEActionRelicense
-
-on revIDERelicense
-   revReLicense
-end revIDERelicense
-
 on revIDEQuit
+   hxtIDEClearPaletteRects
    quit
 end revIDEQuit
 

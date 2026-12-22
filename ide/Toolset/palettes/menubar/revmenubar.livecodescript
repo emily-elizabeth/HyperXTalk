@@ -1,5 +1,7 @@
 ﻿script "revMenuBar"
+
 local sMenuTarget
+
 on preOpenStack
    global gREVDontLoadMenus
    if gREVDontLoadMenus then
@@ -29,7 +31,6 @@ on preOpenStack
 end preOpenStack
 
 on closeStackRequest
-	compact stack "revPreferences"
    revIDEQuit
 end closeStackRequest
 
@@ -3467,9 +3468,6 @@ on revMenubarHelpMenuPick pWhich
          launch url ("file:" & revIDEGetDictionaryUrl("guide"))
          //revIDEOpenPalette "guide"
          break
-         // HXT case "Relicense"
-         // HXT revIDEActionRelicense
-         // HXT break
          // HXT case "Update"
          // HXT revIDECheckForUpdates
          // HXT break

@@ -709,6 +709,7 @@ command revInternal__ResetPreferences
    put "false" into tPropsArray["cREVMsgShowUIMessages"]
    put "false" into tPropsArray["cSEHidePalettes"]
    put "120" into tPropsArray["cREVImageWidth"]
+	put "500" into tPropsArray["tooltip delay"]
    put "false" into tPropsArray["cREVMsgShowUIBackScripts"]
    put "70378" into tPropsArray["cREVDBCode"]
    put "276" into tPropsArray["cREVScriptHeight"]
@@ -726,6 +727,8 @@ command revInternal__ResetPreferences
    put "86400" into tPropsArray["cUpdate,MaxAutoPopupFrequency"]
    put "true" into tPropsArray["cREVExtension"]
    put "102" into tPropsArray["cMenuWidth"]
+	put "0" into tPropsArray["cREVRotatePrev2"]
+	put "true" into tPropsArray["cLiveColor"] # does anything ever set this to false?
    put "468,131" into tPropsArray["cAppearanceTopLeft"]
    put "false" into tPropsArray["cREVDefaultMenubar"]
    put "417,113" into tPropsArray["cREVMsgTabRectbackScripts"]
@@ -753,6 +756,7 @@ command revInternal__ResetPreferences
    put "60,27" into tPropsArray["cREVMenuBarTopLeft"]
    put "322" into tPropsArray["cREVFieldFirstTabHeight"]
    put "500" into tPropsArray["cTraceDelay"]
+	put "0" into tPropsArray["cREVRotatePrev1"]
    put "250" into tPropsArray["cFieldWidth"]
    put "16" into tPropsArray["cScrollbarHeight"]
    put "true" into tPropsArray["cToolbarIcons"]
@@ -769,9 +773,11 @@ command revInternal__ResetPreferences
    put "Gray50" into tPropsArray["cSelectionHandle"]
    put "true" into tPropsArray["suppressIDE"]
    put "Property Inspector" into tPropsArray["cABOptionDoubleClick"]
+	put "0" into tPropsArray["cREVRotatePrev5"]
    put "170,131" into tPropsArray["cPaletteTopLeft"]
    put "false" into tPropsArray["cNOPICTWarning"]
    put "470,460" into tPropsArray["cREVMsgTopLeft"]
+   put format("cButtonWidth,100\ncButtonHeight,20\ncTabButtonwidth,250\ncTabButtonHeight,160\ncMenuWidth,130\ncMenuHeight,20\ncFieldWidth,250\ncFieldHeight,160\ncLabelFieldWidth,100\ncLabelFieldHeight,20\ncMacOSScrollbarHeight,16\ncMacOSProgressScrollbarHeight,14\ncScrollbarWidth,200\ncScrollbarHeight,20\ncREVGraphicWidth,120\ncREVGraphicHeight,120\ncREVImageWidth,120\ncREVImageHeight,120\ncREVPlayerWidth,320\ncREVPlayerHeight,256") into tPropsArray["New Field 2"]
    put "120" into tPropsArray["cREVGraphicHeight"]
    put "385" into tPropsArray["cREVScriptWidth"]
    put "true" into tPropsArray["cDontWrap"]
@@ -792,6 +798,7 @@ command revInternal__ResetPreferences
    put "13,125" into tPropsArray["cToolsTopLeft"]
    put "--" into tPropsArray["cCommentCharacter"]
    put "97,92,657,440" into tPropsArray["cScriptEditorRect"]
+	put "11" into tPropsArray["cREVRotatePrev4"]
    put "146,123,800,408" into tPropsArray["cAppBrowserRect"]
    put "false" into tPropsArray["cREVSaveStacksAfterMoving"]
    put "false" into tPropsArray["cREVAutoCreateProfiles"]
@@ -814,6 +821,7 @@ command revInternal__ResetPreferences
    put "30" into tPropsArray["Num Recent Files"]
    put "568,259" into tPropsArray["cREVProfileEditorTopLeft"]
    put "417,113" into tPropsArray["cREVMsgTabRectfrontScripts"]
+	put "11" into tPropsArray["cREVRotatePrev3"]
    put "338" into tPropsArray["cREVButtonSecondTabHeight"]
    put "true" into tPropsArray["cREVHelpText"]
    put "160" into tPropsArray["cTabButtonHeight"]
@@ -2452,6 +2460,33 @@ function revIDEPreferenceNames
    put the keys of sPreferenceArrayCache into tArrayKeys
    return tArrayKeys
 end revIDEPreferenceNames
+
+command hxtIDESetCustomPropertiesTo pCustomProperties
+	set the customproperties of stack kPreferencesStack to pCustomProperties
+end hxtIDESetCustomPropertiesTo
+
+/*
+* hxtIDEClearPaletteRects
+* "palette_rect_" entries in the customproperties array
+* are ephemeral. No need to save them - that just ends up
+* with a bloated revPreferences stack.
+*/
+on hxtIDEClearPaletteRects
+   local tPreferenceNames
+	local tPreferenceArrayCache
+   put the customproperties of stack kPreferencesStack into tPreferenceArrayCache
+	put the keys of tPreferenceArrayCache into tPreferenceNames
+   repeat for each line tPreference in tPreferenceNames
+		if tPreference begins with "palette_rect_/" then
+			delete variable tPreferenceArrayCache[tPreference]
+		else if tPreference begins with "palette_rect_Stack_" then
+			delete variable tPreferenceArrayCache[tPreference]
+		end if
+   end repeat
+	hxtIDESetCustomPropertiesTo tPreferenceArrayCache
+	revInternal__SavePreferences
+end hxtIDEClearPaletteRects
+
 
 /*
 Sets a preference.
