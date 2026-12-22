@@ -54,7 +54,12 @@ R, go and lua. These are run as a separate process; see the
 <do as alternateLanguage> command. On Linux, javascript is listed if
 node is installed.
 
+Languages you have added with the <alternateLanguagePaths> property are
+listed too. A program that <do as alternateLanguage> can run only
+because it is in the PATH is not listed.
+
 References: do (command), do as alternateLanguage (command),
+alternateLanguagePaths (property),
 function (control structure),
 HyperXTalk (glossary), return (glossary)
 

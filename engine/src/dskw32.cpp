@@ -3566,7 +3566,11 @@ cleanup:
 		MCScriptEnvironment *t_environment;
 		t_environment = MCscreen -> createscriptenvironment(p_language);
 		if (t_environment == NULL)
-			MCresult -> sets("alternate language not found");
+		{
+			// Any other language: a program with its name (see sysspec.cpp)
+			if (!MCS_processlanguage_run_other(p_script, p_language))
+				MCresult -> sets("alternate language not found");
+		}
 		else
 		{
 			MCAutoStringRef t_result;

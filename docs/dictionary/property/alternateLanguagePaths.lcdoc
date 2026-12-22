@@ -21,6 +21,14 @@ set the alternateLanguagePaths to tPaths
 do "print(6 * 7)" as "python"
 
 Example:
+-- add a language of your own, with an argument for its interpreter
+local tPaths
+put the alternateLanguagePaths into tPaths
+put "/usr/local/bin/sbcl --script" into tPaths["lisp"]
+set the alternateLanguagePaths to tPaths
+do "(print (+ 1 2))" as "lisp"
+
+Example:
 local tPaths
 put the alternateLanguagePaths into tPaths
 if tPaths["python"] is empty then
@@ -28,8 +36,12 @@ if tPaths["python"] is empty then
 end if
 
 Value (array):
-An array whose keys are language names (python, ruby, perl, R, go, lua,
-and on Linux javascript) and whose values are the full <file path|paths> of their interpreters.
+An array whose keys are language names and whose values are the full
+<file path|paths> of their interpreters. A key can be one of the
+languages the engine knows (python, ruby, perl, R, go, lua, and on Linux
+javascript) or any other name, which then becomes a language that
+<do as alternateLanguage> can run. A path can be followed by a space
+and arguments to give the interpreter before the script file.
 By default, the <alternateLanguagePaths> <property> has not been set
 and each interpreter is looked for in the default locations.
 
@@ -42,7 +54,8 @@ When you get the <alternateLanguagePaths> it reports, for each language
 that can be used, the interpreter that <do as alternateLanguage> will
 run: the one you set, or otherwise the one found in the folders of the
 PATH environment variable or (on macOS) the usual install folders. A
-language with no interpreter has no key in the array.
+language with no interpreter has no key in the array. A language you
+added is reported as you set it, if its interpreter is there.
 
 When you set the <alternateLanguagePaths>, the languages that are keys
 of the array are run with the interpreters given, and all others go

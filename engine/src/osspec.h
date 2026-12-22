@@ -150,6 +150,10 @@ extern bool MCS_alternatelanguages(MCListRef& r_list);
 // language is not one of these or its interpreter is not installed; otherwise
 // it runs the script and sets the result to what it printed.
 extern bool MCS_processlanguage_run(MCStringRef p_script, MCStringRef p_language);
+// The same for a language that is not one of the engine's own: one given a
+// program with the alternateLanguagePaths, or a program with the language's
+// name in the PATH. Called once the platform's own languages have been tried.
+extern bool MCS_processlanguage_run_other(MCStringRef p_script, MCStringRef p_language);
 // Appends the ones that are installed to p_list.
 extern bool MCS_processlanguages_list(MCListRef p_list);
 // The alternateLanguagePaths: getting gives the interpreter that will be used

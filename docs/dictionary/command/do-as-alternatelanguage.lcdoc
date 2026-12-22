@@ -28,7 +28,7 @@ script (string): A script written in a non-XTalk programming
 language.
 
 alternateLanguage (string): The name of one of the
-<alternateLanguages>.
+<alternateLanguages>, or of a program that runs scripts.
 
 The result: How the <result> is set depends on the <platform> and
 the selected <alternateLanguage>.
@@ -80,6 +80,18 @@ The behavior of the <do as alternateLanguage> command is
   /usr/bin/python3 is used only if Xcode or the Command Line Tools are
   installed. On Windows python is found as python.exe, python3.exe or
   the py launcher.
+
+- Any other <alternateLanguage> is taken to be the name of a program
+  that runs a script file. It is the program set for that name in the
+  <alternateLanguagePaths> or, if nothing is set, a program of that
+  name in the folders of the PATH environment variable (and on macOS
+  the usual install folders). For example `do tScript as "php"` runs
+  php if it is installed. The program is run on the <script> in the
+  same way as the languages above, except that the temporary file has
+  no extension. A program that needs arguments, or that is not in the
+  PATH, can be given with the <alternateLanguagePaths>. The name must
+  be a plain program name: it cannot contain spaces or path
+  delimiters. On Windows only .exe programs are found by name.
 
 If the <alternateLanguage> is not available, the
 <do as alternateLanguage> command sends the

@@ -2282,7 +2282,8 @@ public:
 	// sysspec.cpp). On Linux that includes javascript, run with node.
 	virtual void DoAlternateLanguage(MCStringRef p_script, MCStringRef p_language)
 	{
-		if (!MCS_processlanguage_run(p_script, p_language))
+		if (!MCS_processlanguage_run(p_script, p_language) &&
+			!MCS_processlanguage_run_other(p_script, p_language))
 			MCresult->sets("alternate language not found");
 	}
 

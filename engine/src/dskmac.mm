@@ -4156,6 +4156,9 @@ virtual Boolean RenameFileOrFolder(MCStringRef p_old_name, MCStringRef p_new_nam
         }
         if (posacomp == NULL)
         {
+            // Any other language: a program with its name (see sysspec.cpp)
+            if (MCS_processlanguage_run_other(p_script, p_language))
+                return;
             MCresult->sets("alternate language not found");
             return;
         }

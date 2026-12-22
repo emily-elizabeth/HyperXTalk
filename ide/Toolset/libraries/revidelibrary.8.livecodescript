@@ -2478,11 +2478,18 @@ filled in with the newest version found. The property is used through "do" so
 this library still compiles and runs on engines that do not have it.
 **/
 command revIDEApplyAlternateLanguagePaths pLanguages
-   local tLanguage, tPath, tPaths, tDefaults, tPreference
+   local tLanguage, tPath, tPaths, tDefaults, tPreference, tCurrent
    if pLanguages is empty then
       put revIDEAlternateLanguages() into pLanguages
    end if
    try
+      -- languages a script has added for itself are left as they are
+      do "put the alternateLanguagePaths into tCurrent"
+      repeat for each key tLanguage in tCurrent
+         if tLanguage is not among the lines of revIDEAlternateLanguages() then
+            put tCurrent[tLanguage] into tPaths[tLanguage]
+         end if
+      end repeat
       repeat for each line tLanguage in revIDEAlternateLanguages()
          put __revIDELanguagePathPreference(tLanguage) into tPreference
          put revIDEGetPreference(tPreference) into tPath
@@ -2494,7 +2501,12 @@ command revIDEApplyAlternateLanguagePaths pLanguages
             set the itemDelimiter to comma
             if tPath is empty then
                if tDefaults is not an array then
-                  do "set the alternateLanguagePaths to empty"
+                  local tOthers
+                  put tPaths into tOthers
+                  repeat for each line tLanguage in revIDEAlternateLanguages()
+                     delete variable tOthers[tLanguage]
+                  end repeat
+                  do "set the alternateLanguagePaths to tOthers"
                   do "put the alternateLanguagePaths into tDefaults"
                end if
                put tDefaults[tLanguage] into tPath
