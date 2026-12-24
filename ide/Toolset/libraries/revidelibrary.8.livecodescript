@@ -9959,6 +9959,16 @@ on revIDEProjectSerializeControl pControlID, pMediaFolder, pScriptsFolder, @rObj
       put item 2 of tBehRef into rObj["behaviorStack"]
       set the itemDelimiter to tSavedDelim
       put the short name of tBehRef into rObj["behaviorName"]
+      -- A behavior is either a button or a stack (e.g. a script library such as
+      -- the Date Field's). Record which, so the loader looks for the right object.
+      -- A stack is found again by its name: its long id may be a file path, which
+      -- differs from one machine to the next.
+      if word 1 of tBehRef is "stack" then
+         put "stack" into rObj["behaviorType"]
+         put rObj["behaviorName"] into rObj["behaviorStack"]
+      else
+         put "button" into rObj["behaviorType"]
+      end if
       delete variable tProps["behavior"]
    end if
    -- Button icons: store image names instead of volatile numeric IDs.
@@ -10516,7 +10526,7 @@ on revIDELoadFromProject pFilePath
    end repeat
    unlock messages
    lock screen
-   -- tDeferredBehaviors collects {controlRef, behaviorName, behaviorStack} entries
+   -- tDeferredBehaviors collects {controlRef, behaviorName, behaviorStack, behaviorType} entries
    -- tDeferredIcons collects {controlRef, stackName, iconNames} entries for buttons
    -- Both are resolved after full reconstruction so all controls exist with correct names.
    local tDeferredBehaviors, tDeferredIcons, tDeferredDgData
@@ -10530,11 +10540,17 @@ on revIDELoadFromProject pFilePath
       put tDeferredBehaviors[bi] into tBeh
       -- "button name of stack X" only searches the stack's current card.
       -- Search all cards of the behavior stack to handle buttons on non-current cards.
-      local tBehName, tBehStack, tBehFound
+      local tBehName, tBehStack, tBehType, tBehFound
       put tBeh["behaviorName"] into tBehName
       put tBeh["behaviorStack"] into tBehStack
+      put tBeh["behaviorType"] into tBehType
       put false into tBehFound
-      if tBehName is not empty and tBehStack is not empty then
+      -- A behavior button. Projects saved before behaviorType was recorded have
+      -- none, and may hold either kind, so the button is looked for first.
+      -- The stack is tested for, as asking a stack that is not loaded for its
+      -- cards throws and would abort the whole load.
+      if tBehType is not "stack" and tBehName is not empty and tBehStack is not empty \
+            and there is a stack tBehStack then
          local tBehCardCount, tBehCI
          put the number of cards of stack tBehStack into tBehCardCount
          repeat with tBehCI = 1 to tBehCardCount
@@ -10546,12 +10562,24 @@ on revIDELoadFromProject pFilePath
             end if
          end repeat
       end if
+      -- A behavior stack, such as the script library behind a Date Field, Calendar
+      -- or Splitter. In a project saved before behaviorType was recorded, such a
+      -- behavior has the stack's own name, or its file path, as behaviorStack.
+      if not tBehFound and tBehName is not empty and there is a stack tBehName then
+         if tBehType is "stack" or (tBehType is empty and \
+               (tBehStack is tBehName or tBehStack contains slash)) then
+            set the behavior of tBeh["controlRef"] to the long id of stack tBehName
+            put true into tBehFound
+         end if
+      end if
       if not tBehFound then
-         -- Behavior could not be resolved: the script button doesn't exist in any loaded stack.
+         -- Behavior could not be resolved: the button or stack doesn't exist in any loaded stack.
          -- This usually means the behavior's stack file is missing or was not part of the project.
          local tBehWarn
          put "  • " & QUOTE & tBehName & QUOTE into tBehWarn
-         if tBehStack is not empty then
+         if tBehType is "stack" then
+            put " (a stack that is not loaded)" after tBehWarn
+         else if tBehStack is not empty then
             put " (from stack " & QUOTE & tBehStack & QUOTE & ")" after tBehWarn
          end if
          put tBehWarn & return after tLoadWarnings
@@ -11494,6 +11522,7 @@ on revIDEProjectReconstructControl pControlNode, pStackName, pCardID, pGroupID, 
       put tStackRef into tBehEntry["controlRef"]
       put pControlNode["behaviorName"] into tBehEntry["behaviorName"]
       put pControlNode["behaviorStack"] into tBehEntry["behaviorStack"]
+      put pControlNode["behaviorType"] into tBehEntry["behaviorType"]
       put the number of elements of pDeferredBehaviors + 1 into tBehIdx
       put tBehEntry into pDeferredBehaviors[tBehIdx]
    end if
