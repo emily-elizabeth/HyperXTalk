@@ -14,7 +14,7 @@ hxtPassword:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Password field	B
 hxtObscured:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Hide password	Basic	com.livecode.pi.boolean	true	false		no_default					
 hxtShowButton:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Show/hide button	Basic	com.livecode.pi.boolean	true	false		no_default					
 hxtRevealDelay:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Reveal typed letter (ms)	Basic	com.livecode.pi.number	true	false		no_default			0		50
-hxtValidation:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Validation	Basic	com.livecode.pi.enum	true	false		no_default	none,number,integer,email,date,pattern				
+hxtValidation:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Validation	Basic	com.livecode.pi.enum	true	false		no_default	none,number,integer,email,url,date,pattern				
 hxtPattern:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Pattern	Basic	com.livecode.pi.string	true	false		no_default					
 hxtDateOrder:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Date order	Basic	com.livecode.pi.enum	true	false		no_default	system,dmy,mdy				
 hxtRequired:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Required	Basic	com.livecode.pi.boolean	true	false		no_default					

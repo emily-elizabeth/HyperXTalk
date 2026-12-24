@@ -450,6 +450,14 @@ on TestValidationKinds
       TestAssert "not an email address:" && tText, leaves(tField, tText) is "invalid"
    end repeat
 
+   set the hxtValidation of tField to "url"
+   repeat for each item tText in "https://example.com,http://www.example.co.uk/a/b.html?x=1&y=2#top,HTTPS://Example.COM,ftp://files.example.com/pub,http://localhost:8080/api,http://192.168.1.10:3000,https://user@example.com/,http://[::1]:8080/"
+      TestAssert "a url:" && tText, leaves(tField, tText) is "committed"
+   end repeat
+   repeat for each item tText in "example.com,www.example.com,http://,http://example,https://exa mple.com,mailto:stam@example.com,http:/example.com,https://example.com/a b,https://.com,http://example.com:port"
+      TestAssert "not a url:" && tText, leaves(tField, tText) is "invalid"
+   end repeat
+
    set the hxtValidation of tField to "date"
    TestAssert "an ISO date", leaves(tField, "2026-12-24") is "committed"
    TestAssert "a leap day", leaves(tField, "2028-02-29") is "committed"

@@ -3,8 +3,8 @@ script "com.hyperxtalk.library.hxtfield"
 hxtField: a one-line text field with the things an ordinary field
 leaves to script: a hint shown while it is empty, a password format that
 shows bullets in place of what is typed, and a check of what was typed
-(a number, a whole number, an email address, a date, or a pattern of your
-own). Script only: no widget, no external.
+(a number, a whole number, an email address, a web address, a date, or a
+pattern of your own). Script only: no widget, no external.
 
    hxtCreateField "Email", "20,20,220,48"
    put the result into tField
@@ -70,8 +70,12 @@ for passwords:
 and for checking what is typed:
 
    hxtValidation         "none" (the default), "number" (12, -3.5, .5),
-                         "integer" (a whole number), "email", "date" or
-                         "pattern". A date is the year first (2026-12-24)
+                         "integer" (a whole number), "email", "url", "date"
+                         or "pattern". A url starts with http://, https://
+                         or ftp:// and has a host name (example.com,
+                         localhost) or address, with an optional port,
+                         path, query and fragment and no spaces. A date is
+                         the year first (2026-12-24)
                          or the day and month in the system's order
                          (24/12/2026), with -, / or . between the numbers,
                          or has the name of a month (24 Dec 2026)
@@ -149,7 +153,8 @@ Version: 1.0.0
 Description:
 A one-line text field, made by script as a group, with a hint that shows
 while it is empty, a password format that shows bullets, and validation of
-what is typed as a number, an email address, a date or a pattern. The
+what is typed as a number, an email address, a web address, a date or a
+pattern. The
 control's hxtText property holds the text, the real text for a password.
 The control is sent hxtTextChanged as the user types, and hxtTextCommitted
 or hxtTextInvalid on Return, Enter or leaving the field.
@@ -207,8 +212,8 @@ Set its hxtPassword property to true for a password field: the field then
 shows bullets and holds nothing else, and the password is read from
 hxtText. It is kept in memory only and is not saved with the stack.
 
-Set its hxtValidation property to "number", "integer", "email", "date" or
-"pattern" to have what the user types checked when they press Return or
+Set its hxtValidation property to "number", "integer", "email", "url",
+"date" or "pattern" to have what the user types checked when they press Return or
 leave the field.
 */
 command hxtCreateField pName, pRect, pOwner
@@ -837,6 +842,11 @@ private function passes pText
          return matchText(pText, "^[-+]?[0-9]+$")
       case "email"
          return matchText(pText, "^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+      case "url"
+         # A scheme, an optional user, a host (a dotted name or address,
+         # localhost, or an IPv6 address in brackets), an optional port,
+         # and whatever follows a /, ? or #. No spaces anywhere.
+         return matchText(pText, "(?i)^(https?|ftp)://([^\s/?#@]+@)?([a-z0-9-]+(\.[a-z0-9-]+)+|localhost|\[[0-9a-f:.]+\])(:[0-9]{1,5})?([/?#]\S*)?$")
       case "date"
          return passesDate(pText)
       case "pattern"
@@ -1309,7 +1319,7 @@ end hxtValidation
 setProp hxtValidation pValue
    if not isMine() then pass hxtValidation
    if pValue is empty then put "none" into pValue
-   if pValue is not among the items of "none,number,integer,email,date,pattern" then throw "hxtField: hxtValidation is none, number, integer, email, date or pattern"
+   if pValue is not among the items of "none,number,integer,email,url,date,pattern" then throw "hxtField: hxtValidation is none, number, integer, email, url, date or pattern"
    set the cValidation of me to pValue
    recheck false
 end hxtValidation
