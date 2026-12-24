@@ -56,7 +56,10 @@ void MCStacklist::hidepalettes(Boolean hide)
 		tptr = tptr->next();
 	}
 	while (tptr != stacks);
-	if (!dohide)
+	// Palettes are always put back: one may have been shown by script while
+	// the application was in the background (see
+	// MCStack::platform_openwindow), whatever was open when it was left.
+	if (hide && !dohide)
 		return;
 
 	restart = False;
