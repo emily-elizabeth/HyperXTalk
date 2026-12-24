@@ -56,6 +56,9 @@ constant kToolbarToolGroups = "buttons,fields,controls,widgets,vectors,paint"
 
 constant kPopoverStack = "revIDEDockToolsPopover"
 constant kToolsScriptStack = "revIDEDockToolsScript"
+constant kLineSizeMenu = "dockLineSizeMenu"
+constant kDragStack = "revDragControl"
+constant kDragThreshold = 8
 constant kPopoverColumns = 3
 constant kPopoverCellWidth = 96
 constant kPopoverCellHeight = 62
@@ -83,6 +86,8 @@ local sDividerFraction
 local sColumnWanted
 local sMessageWanted
 local sOptionColorsA
+local sLineSizesA
+local sDraggedOut
 local sPopoverBuiltA
 local sAboutToShow
 local sStagingPanes
@@ -2261,14 +2266,21 @@ private function __groupItems pGroup
          break
       case "vectors"
          # Ready-made shapes first, then the tools for drawing a graphic
-         # by hand on a row of their own. Colours and line size for a
-         # graphic are set in the inspector.
+         # by hand on a row of their own, then what they draw with: the
+         # fill colour, the line colour and the line size, as in the Tools
+         # palette. (A graphic that exists is changed in the inspector.)
          put revIDEGraphics() into tItemsA
          put revIDEGraphicTools() into tAllA
          repeat for each key tKey in tAllA
             put tAllA[tKey] into tItemsA[tKey]
             add 100 to tItemsA[tKey]["order"]
             put true into tItemsA[tKey]["dockNewRow"]
+         end repeat
+         put revIDEGraphicToolControllers() into tAllA
+         repeat for each key tKey in tAllA
+            put tAllA[tKey] into tItemsA[tKey]
+            add 200 to tItemsA[tKey]["order"]
+            put true into tItemsA[tKey]["dockSetting"]
          end repeat
          break
       case "paint"
@@ -2298,15 +2310,15 @@ private function __groupItems pGroup
 end __groupItems
 
 # The settings that go with the paint tools, after the tools themselves and
-# on a row of their own: the two colours and the brush shape, using the Tools
-# palette's own dialogs. Paint has no object for the inspector to show, so
+# on a row of their own: the two colours, the line size (the width the pencil
+# draws with) and the brush shape, using the Tools palette's own dialogs. Paint has no object for the inspector to show, so
 # these can only be set here.
 private command __addPaintSettings @xItemsA
    local tOptionsA, tKey
    put revIDEPaintToolControllers() into tOptionsA
    repeat for each key tKey in tOptionsA
       if tOptionsA[tKey]["tool"] is not among the items of \
-            "paint fill color tool,paint line color tool,paint brush pattern tool" then
+            "paint fill color tool,paint line color tool,paint line size tool,paint brush pattern tool" then
          next repeat
       end if
       put tOptionsA[tKey] into xItemsA[tKey]
@@ -2536,12 +2548,19 @@ private command __fillPopover pGroup
 
    local tCount, tKey, tCell, tLeft, tTop, tTitle, tIcon, tToolType
    put 0 into tCount
-   local tSettingsStarted
-   put false into tSettingsStarted
+   local tSection, tLastSection
    repeat for each line tKey in tOrder
-      # The settings for a group of tools start on a row of their own.
-      if (tItemsA[tKey]["dockSetting"] is true or tItemsA[tKey]["dockNewRow"] is true) and not tSettingsStarted then
-         put true into tSettingsStarted
+      # The drawing tools of a group start on a row of their own, and so
+      # do its settings.
+      if tItemsA[tKey]["dockSetting"] is true then
+         put "settings" into tSection
+      else if tItemsA[tKey]["dockNewRow"] is true then
+         put "row" into tSection
+      else
+         put empty into tSection
+      end if
+      if tSection is not tLastSection then
+         put tSection into tLastSection
          put ((tCount + kPopoverColumns - 1) div kPopoverColumns) * kPopoverColumns into tCount
       end if
       put kPopoverMargin + (tCount mod kPopoverColumns) * kPopoverCellWidth into tLeft
@@ -2726,7 +2745,18 @@ private function __popoverItemsScript
          "      end if" & return & \
          "      put the long owner of tCell into tCell" & return & \
          "   end repeat" & return & \
-         "end mouseUp" & return
+         "end mouseUp" & return & return & \
+         "on mouseDown" & return & \
+         "   local tCell" & return & \
+         "   put the long id of the target into tCell" & return & \
+         "   repeat while word 1 of tCell is not among the items of" && quote & "card,stack" & quote & return & \
+         "      if the cDockKind of tCell is not empty then" & return & \
+         "         revIDEDockToolPressed tCell" & return & \
+         "         exit mouseDown" & return & \
+         "      end if" & return & \
+         "      put the long owner of tCell into tCell" & return & \
+         "   end repeat" & return & \
+         "end mouseDown" & return
 end __popoverItemsScript
 
 /**
@@ -2770,6 +2800,20 @@ command revIDEDockToolPicked pCell
    put the cDockStyle of pCell into tStyle
    put the cDockName of pCell into tName
    put __toolsScriptStack() into tTools
+
+   if sDraggedOut is true then
+      # The end of a drag out of the popover, not a click.
+      put false into sDraggedOut
+      exit revIDEDockToolPicked
+   end if
+
+   if tKind is "option" and tToolName ends with "line size tool" then
+      # A menu, popped up over the popover, which goes when a size is
+      # chosen: the engine pops a menu up only with the mouse over one
+      # of its windows, and with the popover gone it might be over none.
+      __popupLineSizeMenu tToolName
+      exit revIDEDockToolPicked
+   end if
 
    __closePopover
 
@@ -2852,6 +2896,100 @@ private command __runToolOption pToolName, pCell
 end __runToolOption
 
 
+# The line size is chosen from a menu. The Tools palette pops that menu up
+# from a button of its own, which it cannot do while it is closed, as it is
+# here. So the menu is popped up from a hidden button in the toolbar's
+# stack, and the choice is handed to the palette's script (see
+# revIDEDockLineSizePicked), which is where the setting is kept.
+private command __popupLineSizeMenu pToolName
+   local tMenuBar, tButton, tText, tCurrent, tLine, tOldDefault, tCantModify
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   put "None,1,2,3,4,6,8,10,-,Other..." into tText
+   replace comma with return in tText
+
+   # Tick the size in force.
+   put sLineSizesA[pToolName] into tCurrent
+   if tCurrent is empty then put 1 into tCurrent
+   if tCurrent is 0 then put "None" into tCurrent
+   set the wholeMatches to true
+   put lineOffset(tCurrent, tText) into tLine
+   set the wholeMatches to false
+   if tLine is 0 then put the number of lines of tText into tLine
+   put "!c" before line tLine of tText
+
+   __lockMessages
+   if there is not a button kLineSizeMenu of stack tMenuBar then
+      # The toolbar's stack cannot be modified, as a rule.
+      put the cantModify of stack tMenuBar into tCantModify
+      set the cantModify of stack tMenuBar to false
+      put the defaultStack into tOldDefault
+      set the defaultStack to tMenuBar
+      reset the templateButton
+      set the style of the templateButton to "menu"
+      set the menuMode of the templateButton to "popup"
+      set the visible of the templateButton to false
+      create button kLineSizeMenu
+      reset the templateButton
+      set the defaultStack to tOldDefault
+      set the cantModify of stack tMenuBar to tCantModify
+      set the rect of button kLineSizeMenu of stack tMenuBar to -10,-10,-5,-5
+      set the script of button kLineSizeMenu of stack tMenuBar to \
+            "on menuPick pWhich" & return & \
+            "   revIDEDockLineSizePicked the cDockToolName of me, pWhich" & return & \
+            "end menuPick"
+   end if
+   put the long id of button kLineSizeMenu of stack tMenuBar into tButton
+   set the cDockToolName of tButton to pToolName
+   set the text of tButton to tText
+   __unlockMessages
+
+   popup tButton
+end __popupLineSizeMenu
+
+/**
+Sent by the line size menu of the Vectors and Paint groups.
+
+pToolName: "graphic line size tool" or "paint line size tool"
+pWhich: the menu item chosen
+*/
+command revIDEDockLineSizePicked pToolName, pWhich
+   local tTools, tOldDefault, tCurrent
+   __closePopover
+   if pWhich is "Other..." then
+      put sLineSizesA[pToolName] into tCurrent
+      if tCurrent is empty then put 1 into tCurrent
+      ask "Please enter a line size:" with tCurrent titled "Line Size"
+      if it is empty or the result is "Cancel" then exit revIDEDockLineSizePicked
+      put it into pWhich
+   end if
+   if pWhich is "None" then put 0 into pWhich
+   if pWhich is not a number or pWhich < 0 then exit revIDEDockLineSizePicked
+   put pWhich into sLineSizesA[pToolName]
+
+   # The palette's script takes the choice from a menu button of its own.
+   put __toolsScriptStack() into tTools
+   __lockMessages
+   if there is not a button "lineSizeMenu" of stack tTools then
+      put the defaultStack into tOldDefault
+      set the defaultStack to tTools
+      reset the templateButton
+      set the visible of the templateButton to false
+      create button "lineSizeMenu"
+      reset the templateButton
+      set the defaultStack to tOldDefault
+   end if
+   set the cName of button "lineSizeMenu" of stack tTools to pToolName
+   __unlockMessages
+   dispatch "menuPick" to button "lineSizeMenu" of stack tTools with pWhich
+
+   if pToolName begins with "graphic" then
+      dispatch "revToolsConfigureTemplateGraphicProperties" to stack tTools
+   else
+      dispatch "revToolsConfigurePaint" to stack tTools
+      __refreshPaintTool
+   end if
+end revIDEDockLineSizePicked
+
 # The brush, spray can and eraser paint with a shape that the engine builds
 # when the shape is set, in the colour current at that moment. A colour
 # chosen afterwards is not picked up until the shape is set again, so set it
@@ -2900,6 +3038,137 @@ private function __newObjectLoc pCard
       end if
    end repeat
 end __newObjectLoc
+
+/**
+Sent when the mouse goes down on a tool in the popover. A control or widget
+can be dragged out of the popover and dropped where it is wanted, as it can
+be out of the Tools palette; a click (see revIDEDockToolPicked) puts it in
+the middle of the card.
+
+pCell: the long id of the cell the mouse went down on
+*/
+command revIDEDockToolPressed pCell
+   local tStart, tNow, tTypeID
+   put false into sDraggedOut
+   if the cDockKind of pCell is not "create" then exit revIDEDockToolPressed
+
+   # A drag starts once the mouse has moved a little with the button down.
+   put the screenMouseLoc into tStart
+   repeat
+      if the mouse is up then exit revIDEDockToolPressed
+      put the screenMouseLoc into tNow
+      if abs(item 1 of tNow - item 1 of tStart) >= kDragThreshold \
+            or abs(item 2 of tNow - item 2 of tStart) >= kDragThreshold then
+         exit repeat
+      end if
+      wait for 10 milliseconds
+   end repeat
+
+   put the cDockTypeID of pCell into tTypeID
+   put true into sDraggedOut
+   __closePopover
+   __dragOut tTypeID
+end revIDEDockToolPressed
+
+# Follows the mouse with a picture of the control until the button is let
+# go, then makes the control there if that is over a stack that can be
+# edited. This is how the Tools palette does it (its mouseDown handler), and
+# the stack that carries the picture has the same name as the palette's.
+private command __dragOut pTypeID
+   local tOldDefault, tControl, tError, tStack, tStacks, tLoc, tRect, tObject
+
+   put the defaultStack into tOldDefault
+   reset the templateGraphic
+   if the tool is not "browse tool" and the tool is not "pointer tool" then
+      choose pointer tool
+   end if
+
+   try
+      # The picture: a stack the shape of the control.
+      lock screen
+      __lockMessages
+      if there is a stack kDragStack then delete stack kDragStack
+      reset the templateStack
+      set the name of the templateStack to kDragStack
+      set the visible of the templateStack to false
+      if the systemAppearance is "dark" then
+         set the backgroundColor of the templateStack to "45,45,45"
+      else
+         set the backgroundColor of the templateStack to the hiliteColor
+      end if
+      set the decorations of the templateStack to "noShadow"
+      set the blendLevel of the templateStack to 25
+      set the loc of the templateStack to -500,-500
+      create invisible stack
+      reset the templateStack
+      set the defaultStack to kDragStack
+
+      revIDECreateObject pTypeID, the long id of card 1 of stack kDragStack, "0,0"
+      put the result into tControl
+      if tControl is false or tControl is empty then
+         throw "no control"
+      end if
+      set the width of stack kDragStack to the width of tControl
+      set the height of stack kDragStack to the height of tControl
+      set the topLeft of tControl to 0,0
+      if word 1 of tControl is "widget" then
+         set the foregroundColor of tControl to __iconColor()
+      end if
+      # A data grid is shown as it is: a snapshot of one comes out empty.
+      if pTypeID is not "com.livecode.interface.classic.datagrid" then
+         set the visible of the templateImage to false
+         import snapshot from rect (the rect of tControl) of tControl
+         reset the templateImage
+         set the windowShape of stack kDragStack to the id of image 1 of stack kDragStack
+         set the rect of stack kDragStack to the rect of image 1 of stack kDragStack
+      end if
+      __unlockMessages
+      unlock screen
+
+      set the loc of stack kDragStack to the screenMouseLoc
+      show stack kDragStack
+      revIDESetCursor "com.livecode.cursor.grabclose"
+
+      repeat while the mouse is down
+         # Lets the engine see the mouse move.
+         wait for 0
+         set the loc of stack kDragStack to the screenMouseLoc
+      end repeat
+      put the screenMouseLoc into tLoc
+   catch tError
+      __unlockMessages
+      unlock screen
+   end try
+
+   revIDEResetCursor
+   __lockMessages
+   if there is a stack kDragStack then delete stack kDragStack
+   __unlockMessages
+   set the defaultStack to tOldDefault
+   if tLoc is empty then exit __dragOut
+
+   # The stack it was dropped on: the frontmost one under the mouse that
+   # can be edited.
+   put revIDEEditableStacks() into tStacks
+   repeat for each line tStack in tStacks
+      if tStack is kDragStack or tStack begins with "revDataViewControl" then next repeat
+      if revIDEStackNameIsIDEStack(tStack) or the cantModify of stack tStack then next repeat
+      put the rect of stack tStack into tRect
+      if tLoc is not within tRect then next repeat
+
+      set the defaultStack to tStack
+      revIDECreateObject pTypeID, the long id of stack tStack, \
+            (item 1 of tLoc - item 1 of tRect) & comma & (item 2 of tLoc - item 2 of tRect)
+      put the result into tObject
+      set the defaultStack to tOldDefault
+      choose pointer tool
+      if tObject is not false and tObject is not empty then
+         select tObject
+      end if
+      exit repeat
+   end repeat
+   revIDEDockToolbarRefresh
+end __dragOut
 
 # Adds a new object of the given type to the middle of the stack being
 # edited and selects it, as a double-click in the Tools palette does.
