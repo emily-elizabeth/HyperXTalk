@@ -55,6 +55,7 @@ constant kToolbarDividerHeight = 41
 constant kToolbarToolGroups = "buttons,fields,controls,widgets,vectors,paint"
 
 constant kPopoverStack = "revIDEDockToolsPopover"
+constant kToolsScriptStack = "revIDEDockToolsScript"
 constant kPopoverColumns = 3
 constant kPopoverCellWidth = 96
 constant kPopoverCellHeight = 62
@@ -736,6 +737,7 @@ private command __layout
 
    # The toolbar stands in for the Tools palette, so it is never left open.
    __closeToolsPalette
+   __keepToolsPaletteReachable tMenuBar
    
    if __isShowing(tMenuBar) then
       if the width of stack tMenuBar is not tRight - tLeft then
@@ -1455,13 +1457,85 @@ private command __floatOtherInspectors pDocked
    end repeat
 end __floatOtherInspectors
 
+# The toolbar stands in for the IDE's own Tools palette, so that one is
+# closed. A plugin that replaces the Tools palette has to take its name
+# ("revTools" is assumed all over the IDE), and so used to be closed here
+# too, every time the panes were laid out. A stack like that is one the
+# user chose to open: it is left alone.
 private command __closeToolsPalette
    local tTools
    put revIDEPaletteToStackName("tools") into tTools
-   if there is a stack tTools and the mode of stack tTools is not 0 then
-      close stack tTools
-   end if
+   if there is not a stack tTools then exit __closeToolsPalette
+   if the mode of stack tTools is 0 then exit __closeToolsPalette
+   if not __isOwnToolsPalette(tTools) then exit __closeToolsPalette
+   close stack tTools
 end __closeToolsPalette
+
+# A plugin standing in for the Tools palette opens where the IDE's palette
+# was. With the layout on that can be the top of the screen, where the
+# toolbar now is: its title bar is then under the toolbar or the system
+# menu bar and it cannot be dragged anywhere else. Such a palette is moved
+# to just below the toolbar. One the user has put somewhere is left there.
+private command __keepToolsPaletteReachable pMenuBar
+   local tTools, tMinTop, tLeft, tRight, tWidth
+   put revIDEPaletteToStackName("tools") into tTools
+   if there is not a stack tTools then exit __keepToolsPaletteReachable
+   if not __isShowing(tTools) or not __isShowing(pMenuBar) then exit __keepToolsPaletteReachable
+   if __isOwnToolsPalette(tTools) then exit __keepToolsPaletteReachable
+
+   put the left of stack pMenuBar into tLeft
+   put the right of stack pMenuBar into tRight
+   put the width of stack tTools into tWidth
+   # On another screen it is out of the toolbar's way.
+   if the right of stack tTools < tLeft or the left of stack tTools > tRight then
+      exit __keepToolsPaletteReachable
+   end if
+
+   put the bottom of stack pMenuBar + kDockTitleBarHeight into tMinTop
+   __lockMessages
+   if the top of stack tTools < tMinTop then
+      set the top of stack tTools to tMinTop
+   end if
+   if the left of stack tTools < tLeft then
+      set the left of stack tTools to tLeft
+   else if the left of stack tTools > tRight - tWidth then
+      set the left of stack tTools to tRight - tWidth
+   end if
+   __unlockMessages
+end __keepToolsPaletteReachable
+
+# True if the stack is the Tools palette that comes with the IDE, going by
+# where its file is, and not a stack that has taken its name.
+private function __isOwnToolsPalette pStack
+   local tFile
+   put the effective filename of stack pStack into tFile
+   return tFile is empty or tFile begins with (revIDESpecialFolderPath("Toolset") & "/")
+end __isOwnToolsPalette
+
+# The stack whose script holds the drawing and paint settings (colours, line
+# size, brush shape) and sets up the template graphic. That is the IDE's
+# Tools palette, open or not. If a plugin has replaced it, the palette's
+# script is no longer in memory under that name, so it is loaded into a
+# stack of the toolbar's own, which is never shown.
+private function __toolsScriptStack
+   local tTools, tScript
+   put revIDEPaletteToStackName("tools") into tTools
+   if there is a stack tTools and __isOwnToolsPalette(tTools) then return tTools
+
+   if there is not a stack kToolsScriptStack then
+      put URL ("binfile:" & revIDESpecialFolderPath("Toolset") & "/palettes/tools/revtools.livecodescript") into tScript
+      put textDecode(tScript, "utf-8") into tScript
+      # A script-only stack's file starts with a line naming the stack.
+      if word 1 of line 1 of tScript is "script" then delete line 1 of tScript
+      __lockMessages
+      create invisible stack kToolsScriptStack
+      set the script of stack kToolsScriptStack to tScript
+      # Only its script is wanted. Closed, it stays in memory.
+      close stack kToolsScriptStack
+      __unlockMessages
+   end if
+   return kToolsScriptStack
+end __toolsScriptStack
 
 ################################################################################
 # Toolbar
@@ -2695,7 +2769,7 @@ command revIDEDockToolPicked pCell
    put the cDockToolName of pCell into tToolName
    put the cDockStyle of pCell into tStyle
    put the cDockName of pCell into tName
-   put revIDEPaletteToStackName("tools") into tTools
+   put __toolsScriptStack() into tTools
 
    __closePopover
 
@@ -2755,7 +2829,7 @@ end revIDEDockToolPicked
 # palette closed.
 private command __runToolOption pToolName, pCell
    local tTools, tOldDefault, tIcon, tGroup
-   put revIDEPaletteToStackName("tools") into tTools
+   put __toolsScriptStack() into tTools
    if there is an image "icon" of pCell then
       put the long id of image "icon" of pCell into tIcon
    else
