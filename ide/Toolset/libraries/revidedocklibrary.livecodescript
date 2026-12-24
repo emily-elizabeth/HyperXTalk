@@ -2246,6 +2246,7 @@ private function __classicGroup pType
       case "button"
          return "buttons"
       case "field"
+      case "hxtfield"
          return "fields"
    end switch
    return "controls"
