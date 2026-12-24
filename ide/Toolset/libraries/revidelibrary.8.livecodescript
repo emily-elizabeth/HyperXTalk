@@ -12557,6 +12557,7 @@ on revIDETogglePalette pPaletteName
       revIDEOpenPalette pPaletteName
    else
       close stack tStackName
+      revIDEDockPaneClosedByUser tStackName
       revIDEDockLayout
    end if
 end revIDETogglePalette

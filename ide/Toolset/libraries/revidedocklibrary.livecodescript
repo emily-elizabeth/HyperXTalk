@@ -85,6 +85,9 @@ local sOptionColorsA
 local sPopoverBuiltA
 local sAboutToShow
 local sStagingPanes
+# True once the user has closed the docked Project Browser (Tools menu or
+# its key), until it is opened again. It is not brought back meanwhile.
+local sBrowserClosedByUser
 
 on extensionInitialize
    if the target is me then
@@ -446,12 +449,27 @@ private function __floatingRect pKey, pOldRect
 end __floatingRect
 
 /**
+Sent by the IDE when the user closes a palette (Tools menu or its key). A
+docked Project Browser closed this way stays closed until the user opens it
+again, and the inspector takes the whole column meanwhile.
+*/
+command revIDEDockPaneClosedByUser pStackName
+   if not revIDEDockIsOn() then exit revIDEDockPaneClosedByUser
+   if pStackName is not revIDEPaletteToStackName("project browser") then exit revIDEDockPaneClosedByUser
+   if revIDEDockIsDetached(pStackName) then exit revIDEDockPaneClosedByUser
+   put true into sBrowserClosedByUser
+end revIDEDockPaneClosedByUser
+
+/**
 Called just before a pane is opened or shown. Lays the panes out as if it
 were on screen already, so that it first appears in its place, without a
 title bar, instead of at its floating position and then jumping.
 */
 command revIDEDockPlaceBeforeShowing pStackName
    if not revIDEDockIsOn() then exit revIDEDockPlaceBeforeShowing
+   if pStackName is revIDEPaletteToStackName("project browser") then
+      put false into sBrowserClosedByUser
+   end if
    if not revIDEDockManages(pStackName) then exit revIDEDockPlaceBeforeShowing
    if there is not a stack pStackName then exit revIDEDockPlaceBeforeShowing
    if sLayingOut is true then exit revIDEDockPlaceBeforeShowing
@@ -536,6 +554,10 @@ command revIDEDockEnsurePanes
       put not __isShowing(revIDEPaletteToStackName("project browser")) into tNeedBrowser
       # A detached pane is the user's to open and close.
       if revIDEDockIsDetached(revIDEPaletteToStackName("project browser")) then
+         put false into tNeedBrowser
+      end if
+      # So is one the user has closed.
+      if sBrowserClosedByUser is true then
          put false into tNeedBrowser
       end if
       
@@ -803,6 +825,9 @@ private command __layout
       put (tHasInspector or __inspectTarget() is not empty) into tBothDue
    end if
    if not (tBrowserDocked and tInspectorDocked) then put false into tBothDue
+   # A Project Browser the user has closed is not on its way: the
+   # inspector has the whole column.
+   if not tHasBrowser and sBrowserClosedByUser is true then put false into tBothDue
    
    if tBothDue then
       # The divider is where the user put it: the browser ends there and
@@ -817,18 +842,29 @@ private command __layout
       put 0 into tShift
       if sStagingPanes is true then put kDockStagingShift into tShift
       
+      # A Project Browser being opened beside an inspector that has the
+      # whole column takes a moment to arrive. Were the inspector cut back
+      # now, the desktop would show above it until then; so only the
+      # browser is placed, it opens over the top of the inspector, and the
+      # layout that follows its showing cuts the inspector back.
+      local tBrowserOnItsWay
+      put (tBrowser is sAboutToShow and tHasInspector and sStagingPanes is not true \
+            and (the mode of stack tBrowser is 0 or not the visible of stack tBrowser)) into tBrowserOnItsWay
+      
       # The three windows cannot be moved in one step, so the pane that
       # grows goes first: the panes then overlap for a moment rather than
       # showing the desktop between them. Going down that is the browser
       # (the order below); going up it is the inspector.
       local tGoingUp
       put false into tGoingUp
-      if tHasBrowser and tHasInspector and sStagingPanes is not true \
+      if tHasBrowser and tHasInspector and sStagingPanes is not true and not tBrowserOnItsWay \
             and tDividerTop < the bottom of stack tBrowser then
          put true into tGoingUp
          __dockPlaceInspector tInspector, tColumnLeft, tDividerTop + kDockDividerHeight, tRight, tBottom
          __placeDivider tColumnLeft, tDividerTop, tRight, tDividerTop + kDockDividerHeight
       end if
+      
+      if tBrowserOnItsWay then put true into tGoingUp
       
       if tHasBrowser then
          __dockPlace tBrowser, tColumnLeft + tShift, tTop, tRight + tShift, tDividerTop
