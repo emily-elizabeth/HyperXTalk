@@ -89,6 +89,7 @@
 				'script-libraries/photonjson/photonjson.livecodescript',
 				'script-libraries/splitter/splitter.livecodescript',
 				'script-libraries/datepicker/datepicker.livecodescript',
+				'script-libraries/hxtfield/hxtfield.livecodescript',
 				'script-libraries/hxtguides/hxtguides.livecodescript',
 			],
 			'conditions':
