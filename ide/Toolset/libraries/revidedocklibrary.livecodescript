@@ -1345,15 +1345,18 @@ private command __restoreDecorations pStack
 end __restoreDecorations
 
 # Moves any of the user's stacks that sit under a pane into the free space.
-# Stacks are moved, never resized.
+# Stacks are moved, never resized. The panes are only on the menubar's
+# screen, so a stack on another screen is left where it is.
 private command __fitUserStacks
    if sWellRect is empty then exit __fitUserStacks
 
-   local tStack, tRect, tLeft, tTop
+   local tStack, tRect, tLeft, tTop, tDockScreen
+   put the screen of stack revIDEPaletteToStackName("menubar") into tDockScreen
    repeat for each line tStack in the openStacks
       if revIDEStackNameIsIDEStack(tStack) then next repeat
       if the mode of stack tStack is not 1 then next repeat
       if not the visible of stack tStack then next repeat
+      if the screen of stack tStack is not tDockScreen then next repeat
 
       put the rect of stack tStack into tRect
       put item 1 of tRect into tLeft
