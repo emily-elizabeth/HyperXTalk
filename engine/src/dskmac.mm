@@ -4139,6 +4139,10 @@ virtual Boolean RenameFileOrFolder(MCStringRef p_old_name, MCStringRef p_new_nam
             return;
         }
 
+        // Languages run as a separate process (python, ruby, perl, ...)
+        if (MCS_processlanguage_run(p_script, p_language))
+            return;
+
         getosacomponents();
         OSAcomponent *posacomp = NULL;
         uint2 i;
@@ -4152,6 +4156,9 @@ virtual Boolean RenameFileOrFolder(MCStringRef p_old_name, MCStringRef p_new_nam
         }
         if (posacomp == NULL)
         {
+            // Any other language: a program with its name (see sysspec.cpp)
+            if (MCS_processlanguage_run_other(p_script, p_language))
+                return;
             MCresult->sets("alternate language not found");
             return;
         }
@@ -4201,6 +4208,9 @@ virtual Boolean RenameFileOrFolder(MCStringRef p_old_name, MCStringRef p_new_nam
         for (uindex_t i = 0; i < osancomponents; i++)
             if (!MCListAppend(*t_list, osacomponents[i].compname))
                 return false;
+        
+        if (!MCS_processlanguages_list(*t_list))
+            return false;
         
         return MCListCopy(*t_list, r_list);
     }

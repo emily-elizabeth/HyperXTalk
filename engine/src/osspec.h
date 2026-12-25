@@ -145,6 +145,23 @@ extern Boolean MCS_resolvealias(MCStringRef p_path, MCStringRef& r_resolved);
 extern void MCS_doalternatelanguage(MCStringRef script, MCStringRef language);
 extern bool MCS_alternatelanguages(MCListRef& r_list);
 
+// Alternate languages that are run as a separate process (python, ruby, ...).
+// MCS_processlanguage_run returns false, leaving the result alone, if the
+// language is not one of these or its interpreter is not installed; otherwise
+// it runs the script and sets the result to what it printed.
+extern bool MCS_processlanguage_run(MCStringRef p_script, MCStringRef p_language);
+// The same for a language that is not one of the engine's own: one given a
+// program with the alternateLanguagePaths, or a program with the language's
+// name in the PATH. Called once the platform's own languages have been tried.
+extern bool MCS_processlanguage_run_other(MCStringRef p_script, MCStringRef p_language);
+// Appends the ones that are installed to p_list.
+extern bool MCS_processlanguages_list(MCListRef p_list);
+// The alternateLanguagePaths: getting gives the interpreter that will be used
+// for each language that has one, keyed by language; setting says which
+// interpreter to use for the languages that are keys of p_paths.
+extern bool MCS_processlanguage_getpaths(MCArrayRef& r_paths);
+extern bool MCS_processlanguage_setpaths(MCArrayRef p_paths);
+
 extern void MCS_nativetoutf16(const char *p_native, uint4 p_native_length, unsigned short *&p_utf16, uint4& p_utf16_length);
 extern void MCS_utf16tonative(const unsigned short *p_utf16, uint4 p_utf16_length, char *&p_native, uint4& p_native_length);
 

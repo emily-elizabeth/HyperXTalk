@@ -1849,6 +1849,13 @@ command revInternal__InitialiseFinalSteps
    
    revInternal__Log "Message", "Initialising revFrontScript"
    
+   -- HXT: tell the engine which interpreters 'do ... as "python"' (ruby, perl,
+   -- ...) are to use: the Preferences settings, each filled in if the
+   -- language is in a default place
+   try
+      revIDEApplyAlternateLanguagePaths
+   end try
+   
    revInternal__Log "Leave", "Final Initialisation"
    
    return true

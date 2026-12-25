@@ -27,6 +27,8 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "osspec.h"
 #include "securemode.h"
+#include "object.h"
+#include "variable.h"
 
 #include "exec.h"
 
@@ -54,8 +56,50 @@ void MCScriptingExecDoAsAlternateLanguage(MCExecContext& ctxt, MCStringRef p_scr
 	if (MCSecureModeCheckDoAlternate())
 	{
 		MCS_doalternatelanguage(p_script, p_language);
+
+		// Tell the script (and, at the end of the message path, the IDE) that
+		// the language is not available, so that it can say what to do about
+		// it. The result is the same whether or not the message is handled.
+		MCValueRef t_result = MCresult -> getvalueref();
+		if (t_result != nil &&
+			MCValueGetTypeCode(t_result) == kMCValueTypeCodeString &&
+			MCStringIsEqualToCString((MCStringRef)t_result, "alternate language not found", kMCStringOptionCompareExact))
+		{
+			MCObject *t_object = ctxt . GetObject();
+			if (t_object != nil &&
+				t_object -> message_with_valueref_args(MCM_alternate_language_not_found, p_language) == ES_ERROR)
+			{
+				ctxt . Throw();
+				return;
+			}
+			MCresult -> sets("alternate language not found");
+		}
 		return;
 	}
+
+	ctxt . Throw();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+void MCScriptingGetAlternateLanguagePaths(MCExecContext& ctxt, MCArrayRef& r_paths)
+{
+	if (!MCSecureModeCanAccessDoAlternate())
+	{
+		r_paths = MCValueRetain(kMCEmptyArray);
+		return;
+	}
+
+	if (MCS_processlanguage_getpaths(r_paths))
+		return;
+
+	ctxt . Throw();
+}
+
+void MCScriptingSetAlternateLanguagePaths(MCExecContext& ctxt, MCArrayRef p_paths)
+{
+	if (MCSecureModeCheckDoAlternate() && MCS_processlanguage_setpaths(p_paths))
+		return;
 
 	ctxt . Throw();
 }

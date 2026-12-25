@@ -3502,6 +3502,8 @@ void MCDateTimeGetDateFormat(MCExecContext &ctxt, Properties p_type, MCStringRef
 
 void MCScriptingEvalAlternateLanguages(MCExecContext& ctxt, MCStringRef& r_list);
 void MCScriptingExecDoAsAlternateLanguage(MCExecContext& ctxt, MCStringRef p_script, MCStringRef p_language);
+void MCScriptingGetAlternateLanguagePaths(MCExecContext& ctxt, MCArrayRef& r_paths);
+void MCScriptingSetAlternateLanguagePaths(MCExecContext& ctxt, MCArrayRef p_paths);
 
 void MCScriptingExecSendToProgram(MCExecContext& ctxt, MCStringRef message, MCStringRef program, MCStringRef event_type, bool wait_for_reply);
 void MCScriptingExecReplyError(MCExecContext& ctxt, MCStringRef message);

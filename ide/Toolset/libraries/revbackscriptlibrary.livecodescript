@@ -132,6 +132,14 @@ global gREVSuppressMessages
 
 local lUpdateDimensionsTimerID, lUpdateAOControlsTimerID, lLastTopStack
 
+-- Sent by the engine when 'do ... as <language>' has nothing to run the
+-- language with. The user is told that it is not installed and, for the
+-- languages whose interpreter is set in Preferences, where to set it.
+on alternateLanguageNotFound pLanguage
+   revIDEAlternateLanguageNotFound pLanguage
+   pass alternateLanguageNotFound
+end alternateLanguageNotFound
+
 on revEditImage pWhichImage
    revIDEEditImage pWhichImage
 end revEditImage

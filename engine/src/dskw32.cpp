@@ -1681,6 +1681,14 @@ struct MCWindowsDesktop: public MCSystemInterface, public MCWindowsSystemService
     {
 		MCAutoStringRefAsWString t_name_wstr, t_value_wstr;
 		/* UNCHECKED */ t_name_wstr.Lock(p_name);
+
+		// A nil value (MCS_unsetenv) removes the variable.
+		if (p_value == nil)
+		{
+			/* UNCHECKED */ SetEnvironmentVariableW(*t_name_wstr, NULL);
+			return;
+		}
+
 		/* UNCHECKED */ t_value_wstr.Lock(p_value);
 
 		/* UNCHECKED */ SetEnvironmentVariableW(*t_name_wstr, *t_value_wstr);
@@ -3551,10 +3559,18 @@ cleanup:
     
     virtual void DoAlternateLanguage(MCStringRef p_script, MCStringRef p_language)
 	{
+		// Languages run as a separate process (python, ruby, perl, ...)
+		if (MCS_processlanguage_run(p_script, p_language))
+			return;
+
 		MCScriptEnvironment *t_environment;
 		t_environment = MCscreen -> createscriptenvironment(p_language);
 		if (t_environment == NULL)
-			MCresult -> sets("alternate language not found");
+		{
+			// Any other language: a program with its name (see sysspec.cpp)
+			if (!MCS_processlanguage_run_other(p_script, p_language))
+				MCresult -> sets("alternate language not found");
+		}
 		else
 		{
 			MCAutoStringRef t_result;
@@ -3613,6 +3629,9 @@ cleanup:
 
 		if (t_cat_info != NULL)
 			t_cat_info -> Release();
+		
+		if (t_success)
+			t_success = MCS_processlanguages_list(*t_list);
 		
 		return t_success && MCListCopy(*t_list, r_list);
 	}

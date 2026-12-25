@@ -387,6 +387,7 @@ extern MCNameRef MCM_keyboard_deactivated;
 extern MCNameRef MCM_library_stack;
 extern MCNameRef MCM_link_clicked;
 extern MCNameRef MCM_load_url;
+extern MCNameRef MCM_alternate_language_not_found;
 extern MCNameRef MCM_main_stack_changed;
 
 // MW-2013-03-20: [[ MainStacksChanged ]]

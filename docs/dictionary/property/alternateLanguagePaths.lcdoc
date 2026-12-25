@@ -1,0 +1,74 @@
+Name: alternateLanguagePaths
+
+Type: property
+
+Syntax: set the alternateLanguagePaths to <pathArray>
+
+Summary:
+Specifies which interpreter the <do as alternateLanguage> <command> runs
+for python and the other languages that are run as a separate process.
+
+Introduced: 0.9.17
+
+OS: mac, windows, linux
+
+Platforms: desktop, server
+
+Example:
+local tPaths
+put "/opt/homebrew/bin/python3" into tPaths["python"]
+set the alternateLanguagePaths to tPaths
+do "print(6 * 7)" as "python"
+
+Example:
+-- add a language of your own, with an argument for its interpreter
+local tPaths
+put the alternateLanguagePaths into tPaths
+put "/usr/local/bin/sbcl --script" into tPaths["lisp"]
+set the alternateLanguagePaths to tPaths
+do "(print (+ 1 2))" as "lisp"
+
+Example:
+local tPaths
+put the alternateLanguagePaths into tPaths
+if tPaths["python"] is empty then
+   answer "Python is not installed."
+end if
+
+Value (array):
+An array whose keys are language names and whose values are the full
+<file path|paths> of their interpreters. A key can be one of the
+languages the engine knows (python, ruby, perl, R, go, lua, and on Linux
+javascript) or any other name, which then becomes a language that
+<do as alternateLanguage> can run. A path can be followed by a space
+and arguments to give the interpreter before the script file.
+By default, the <alternateLanguagePaths> <property> has not been set
+and each interpreter is looked for in the default locations.
+
+Description:
+Use the <alternateLanguagePaths> <property> to say where a language's
+interpreter is when it is not in one of the default locations, or to
+choose between several installed versions.
+
+When you get the <alternateLanguagePaths> it reports, for each language
+that can be used, the interpreter that <do as alternateLanguage> will
+run: the one you set, or otherwise the one found in the folders of the
+PATH environment variable or (on macOS) the usual install folders. A
+language with no interpreter has no key in the array. A language you
+added is reported as you set it, if its interpreter is there.
+
+When you set the <alternateLanguagePaths>, the languages that are keys
+of the array are run with the interpreters given, and all others go
+back to being looked for in the default locations. If there is no file
+at a path you set, that language is not available: the engine does not
+look anywhere else for it. Set the <alternateLanguagePaths> to empty to
+go back to the default locations for every language.
+
+The setting lasts until the application quits. The HyperXTalk
+<development environment> sets the paths from the Languages pane of its
+Preferences.
+
+References: do as alternateLanguage (command),
+alternateLanguages (function), alternateLanguageNotFound (message),
+property (glossary), file path (glossary),
+development environment (glossary)

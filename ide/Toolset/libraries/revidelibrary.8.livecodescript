@@ -2387,6 +2387,402 @@ command revIDEApplyAppearancePreference
 end revIDEApplyAppearancePreference
 
 /**
+The alternate languages whose interpreter is set in Preferences
+
+Description:
+Returns the languages that 'do ... as <language>' runs as a separate process,
+one per line, as the engine names them.
+**/
+function revIDEAlternateLanguages
+   return "python" & return & "ruby" & return & "perl" & return & "go" & return & "R" & return & "lua"
+end revIDEAlternateLanguages
+
+/**
+The name of an alternate language as shown to the user
+
+Parameters:
+pLanguage: One of the revIDEAlternateLanguages.
+**/
+function revIDEAlternateLanguageLabel pLanguage
+   switch pLanguage
+      case "python"
+      case "python3"
+         return "Python"
+      case "ruby"
+         return "Ruby"
+      case "perl"
+         return "Perl"
+      case "go"
+         return "Go"
+      case "R"
+         return "R"
+      case "lua"
+         return "Lua"
+   end switch
+   return pLanguage
+end revIDEAlternateLanguageLabel
+
+-- The preference that holds a language's interpreter: cPythonPath, cRubyPath...
+private function __revIDELanguagePathPreference pLanguage
+   if pLanguage is "python3" then put "python" into pLanguage
+   return "c" & revIDEAlternateLanguageLabel(pLanguage) & "Path"
+end __revIDELanguagePathPreference
+
+/**
+The interpreter that 'do ... as <language>' runs
+
+Parameters:
+pLanguage: One of the revIDEAlternateLanguages.
+
+Description:
+Returns the language's interpreter preference. If that is empty and the
+language is installed in one of the default locations, the preference is
+filled in with it first. Returns empty if no interpreter is set and none
+was found.
+**/
+function revIDEAlternateLanguagePath pLanguage
+   local tPath
+   put revIDEGetPreference(__revIDELanguagePathPreference(pLanguage)) into tPath
+   if tPath is empty then
+      revIDEApplyAlternateLanguagePaths pLanguage
+      put revIDEGetPreference(__revIDELanguagePathPreference(pLanguage)) into tPath
+   end if
+   return tPath
+end revIDEAlternateLanguagePath
+
+/**
+Sets the interpreter that 'do ... as <language>' runs
+
+Parameters:
+pLanguage: One of the revIDEAlternateLanguages.
+pPath: The full path of the interpreter, or empty to use the one in a
+default location.
+**/
+command revIDESetAlternateLanguagePath pLanguage, pPath
+   revIDESetPreference __revIDELanguagePathPreference(pLanguage), word 1 to -1 of pPath
+   revIDEApplyAlternateLanguagePaths pLanguage
+end revIDESetAlternateLanguagePath
+
+/**
+Applies the IDE's interpreter preferences to the engine
+
+Parameters:
+pLanguages: The languages whose empty preference is to be filled in if
+they are found, one per line. If empty, all of them.
+
+Description:
+Sets the engine's alternateLanguagePaths so that each alternate language is
+run with the interpreter in its preference. A language whose preference is
+empty is looked for in the default locations; if it is there the preference is
+filled in with the newest version found. The property is used through "do" so
+this library still compiles and runs on engines that do not have it.
+**/
+command revIDEApplyAlternateLanguagePaths pLanguages
+   local tLanguage, tPath, tPaths, tDefaults, tPreference, tCurrent
+   if pLanguages is empty then
+      put revIDEAlternateLanguages() into pLanguages
+   end if
+   try
+      -- languages a script has added for itself are left as they are
+      do "put the alternateLanguagePaths into tCurrent"
+      repeat for each key tLanguage in tCurrent
+         if tLanguage is not among the lines of revIDEAlternateLanguages() then
+            put tCurrent[tLanguage] into tPaths[tLanguage]
+         end if
+      end repeat
+      repeat for each line tLanguage in revIDEAlternateLanguages()
+         put __revIDELanguagePathPreference(tLanguage) into tPreference
+         put revIDEGetPreference(tPreference) into tPath
+         if tPath is empty and tLanguage is among the lines of pLanguages then
+            -- the newest of the installed versions, or failing that whatever
+            -- the engine itself would run
+            set the itemDelimiter to tab
+            put item 2 of line 1 of revIDEAlternateLanguageCandidates(tLanguage) into tPath
+            set the itemDelimiter to comma
+            if tPath is empty then
+               if tDefaults is not an array then
+                  local tOthers
+                  put tPaths into tOthers
+                  repeat for each line tLanguage in revIDEAlternateLanguages()
+                     delete variable tOthers[tLanguage]
+                  end repeat
+                  do "set the alternateLanguagePaths to tOthers"
+                  do "put the alternateLanguagePaths into tDefaults"
+               end if
+               put tDefaults[tLanguage] into tPath
+            end if
+            if tPath is not empty then
+               revIDESetPreference tPreference, tPath
+            end if
+         end if
+         if tPath is not empty then
+            put tPath into tPaths[tLanguage]
+         end if
+      end repeat
+      do "set the alternateLanguagePaths to tPaths"
+   catch tError
+      -- engine without the alternateLanguagePaths property
+   end try
+end revIDEApplyAlternateLanguagePaths
+
+/**
+The interpreters of a language installed in the default locations
+
+Parameters:
+pLanguage: One of the revIDEAlternateLanguages.
+
+Description:
+Returns one line for each interpreter found in the folders of the PATH and
+the places the language is usually installed into: its version, a tab, and
+its path. The newest version is first. Each candidate is asked for its
+version, so placeholders that are not a working interpreter (the Microsoft
+Store aliases for Python on Windows, Apple's /usr/bin/python3 without the
+developer tools) are left out, and links to the same Python are listed once.
+**/
+function revIDEAlternateLanguageCandidates pLanguage
+   local tFolders, tNames, tExtras, tFolder, tName, tPath, tSeenPaths, tVersionOption
+   local tIsWindows, tIsMac
+   put the platform is "Win32" into tIsWindows
+   put the platform is "MacOS" into tIsMac
+   if pLanguage is "python3" then put "python" into pLanguage
+   
+   -- what the interpreter is called, how it is asked for its version, and
+   -- where besides the PATH it is usually installed
+   put "--version" into tVersionOption
+   switch pLanguage
+      case "python"
+         if tIsWindows then
+            put "python,python3,py" into tNames
+            put __revIDESubfolders($LOCALAPPDATA & "/Programs/Python", empty) into tExtras
+         else
+            put "python3,python" into tNames
+            if tIsMac then
+               put __revIDESubfolders("/Library/Frameworks/Python.framework/Versions", "/bin") into tExtras
+            end if
+         end if
+         break
+      case "ruby"
+         put "ruby" into tNames
+         if tIsMac then
+            put "/opt/homebrew/opt/ruby/bin" & return & "/usr/local/opt/ruby/bin" into tExtras
+         else if tIsWindows then
+            put __revIDESubfolders("C:/", "/bin", "Ruby") into tExtras
+         end if
+         break
+      case "perl"
+         put "perl" into tNames
+         if tIsWindows then
+            put "C:/Strawberry/perl/bin" into tExtras
+         end if
+         break
+      case "go"
+         put "go" into tNames
+         put "version" into tVersionOption
+         if tIsWindows then
+            put "C:/Program Files/Go/bin" into tExtras
+         else
+            put "/usr/local/go/bin" into tExtras
+         end if
+         break
+      case "R"
+         put "Rscript" into tNames
+         if tIsMac then
+            put "/Library/Frameworks/R.framework/Resources/bin" into tExtras
+         else if tIsWindows then
+            put __revIDESubfolders("C:/Program Files/R", "/bin") into tExtras
+         end if
+         break
+      case "lua"
+         put "lua" into tNames
+         put "-v" into tVersionOption
+         break
+      default
+         return empty
+   end switch
+   
+   put $PATH into tFolders
+   if tIsWindows then
+      replace ";" with return in tFolders
+      replace "\" with "/" in tFolders
+   else
+      replace ":" with return in tFolders
+   end if
+   if tExtras is not empty then
+      put return & tExtras after tFolders
+   end if
+   if tIsMac then
+      put return & "/usr/local/bin" & return & "/opt/homebrew/bin" & return & \
+            "/opt/local/bin" & return & "/usr/bin" after tFolders
+   else if not tIsWindows then
+      put return & "/usr/local/bin" & return & "/usr/bin" & return & "/bin" after tFolders
+   end if
+   
+   -- ask each one found for its version
+   local tHideConsole, tCommand, tAnswer, tVersion, tReal, tSeenReal, tList
+   put the hideConsoleWindows into tHideConsole
+   set the hideConsoleWindows to true
+   repeat for each line tFolder in tFolders
+      if tFolder is empty then next repeat
+      if the last char of tFolder is "/" then delete the last char of tFolder
+      repeat for each item tName in tNames
+         put tFolder & "/" & tName into tPath
+         if tIsWindows then put ".exe" after tPath
+         if tSeenPaths[tPath] is not empty then next repeat
+         put true into tSeenPaths[tPath]
+         if there is no file tPath then next repeat
+         if tPath is "/usr/bin/python3" and tIsMac then
+            -- a placeholder that asks to install the developer tools when run
+            if there is no file "/var/db/xcode_select_link/usr/bin/python3" and \
+                  there is no file "/Library/Developer/CommandLineTools/usr/bin/python3" then
+               next repeat
+            end if
+         end if
+         
+         put tPath into tCommand
+         if tIsWindows then
+            replace "/" with "\" in tCommand
+            put quote & tCommand & quote into tCommand
+         else
+            replace "'" with "'\''" in tCommand
+            put "'" & tCommand & "'" into tCommand
+         end if
+         if pLanguage is "python" then
+            -- the version, and what the interpreter really is
+            put " -c " & quote & "import sys,os;print(sys.version.split()[0]);" & \
+                  "print(os.path.realpath(sys.executable))" & quote after tCommand
+         else
+            put space & tVersionOption after tCommand
+         end if
+         try
+            put shell(tCommand) into tAnswer
+         catch tError
+            next repeat
+         end try
+         if the result is not empty then next repeat
+         
+         put empty into tVersion
+         if pLanguage is "python" then
+            put word 1 of line 1 of tAnswer into tVersion
+            put line 2 of tAnswer into tReal
+            if tVersion is empty or tReal is empty then next repeat
+            if tSeenReal[tReal] is not empty then next repeat
+            put true into tSeenReal[tReal]
+            if tName is "py" then
+               -- the launcher: list the Python it starts, not the launcher
+               put tReal into tPath
+               replace "\" with "/" in tPath
+            end if
+         else
+            -- "ruby 3.3.0 (...)", "This is perl 5, version 38 ... (v5.38.2)",
+            -- "go version go1.22.1 darwin/arm64", "Lua 5.4.6 ..."
+            if not matchText(tAnswer, "([0-9]+\.[0-9]+(\.[0-9]+)?)", tVersion) then
+               next repeat
+            end if
+         end if
+         
+         put __revIDEVersionKey(tVersion) & tab & tVersion & tab & tPath & return after tList
+      end repeat
+   end repeat
+   set the hideConsoleWindows to tHideConsole
+   
+   delete the last char of tList
+   sort lines of tList descending by word 1 of each
+   local tResult, tLine
+   set the itemDelimiter to tab
+   repeat for each line tLine in tList
+      put item 2 to 3 of tLine & return after tResult
+   end repeat
+   delete the last char of tResult
+   return tResult
+end revIDEAlternateLanguageCandidates
+
+-- The folders in pFolder (whose names begin with pPrefix, if given), each
+-- with pSuffix after it, one per line.
+private function __revIDESubfolders pFolder, pSuffix, pPrefix
+   local tResult, tName
+   replace "\" with "/" in pFolder
+   if there is no folder pFolder then
+      return empty
+   end if
+   repeat for each line tName in folders(pFolder)
+      if tName is ".." or tName is "Current" then next repeat
+      if pPrefix is not empty and not (tName begins with pPrefix) then next repeat
+      if the last char of pFolder is "/" then
+         put pFolder & tName & pSuffix & return after tResult
+      else
+         put pFolder & "/" & tName & pSuffix & return after tResult
+      end if
+   end repeat
+   delete the last char of tResult
+   return tResult
+end __revIDESubfolders
+
+-- A key that sorts versions in order: "3.13.5" -> "003013005".
+-- Anything after the digits of a part ("0a1", "5+") is ignored.
+private function __revIDEVersionKey pVersion
+   local tKey, tPart, tNumber, tChar
+   set the itemDelimiter to "."
+   repeat with i = 1 to 3
+      put item i of pVersion into tPart
+      put empty into tNumber
+      repeat for each char tChar in tPart
+         if tChar is not in "0123456789" then exit repeat
+         put tChar after tNumber
+      end repeat
+      if tNumber is empty then put 0 into tNumber
+      put format("%03d", tNumber) after tKey
+   end repeat
+   return tKey
+end __revIDEVersionKey
+
+local sLanguageNotFoundShowing
+
+/**
+Tells the user that a language could not be run
+
+Parameters:
+pLanguage: The language given to 'do ... as <language>'.
+
+Description:
+Called when a script does 'do ... as <language>' and there is nothing to run
+the language with. For one of the revIDEAlternateLanguages (no interpreter is
+set in Preferences and none is in a default location, or the one that is set
+is not there) it offers to open Preferences; for any other language it just
+says that it is not installed.
+**/
+command revIDEAlternateLanguageNotFound pLanguage
+   if sLanguageNotFoundShowing is true then
+      exit revIDEAlternateLanguageNotFound
+   end if
+   
+   local tMessage, tLabel
+   put revIDEAlternateLanguageLabel(pLanguage) into tLabel
+   
+   -- a language with no setting in Preferences
+   if not (pLanguage is "python3" or \
+         pLanguage is among the lines of revIDEAlternateLanguages()) then
+      put true into sLanguageNotFoundShowing
+      answer error tLabel && "is not installed."
+      put false into sLanguageNotFoundShowing
+      exit revIDEAlternateLanguageNotFound
+   end if
+   
+   put tLabel && "is not installed." & return & return & \
+         "If it is, set its location in Preferences > Languages." into tMessage
+   
+   put true into sLanguageNotFoundShowing
+   answer error tMessage with "Cancel" or "Open Preferences"
+   put false into sLanguageNotFoundShowing
+   if it is "Open Preferences" then
+      revIDEOpenPalette "preferences"
+      try
+         set the menuHistory of button "Tab Menu" of stack "revPreferencesGUI" to \
+               lineOffset("Languages", the text of button "Tab Menu" of stack "revPreferencesGUI")
+      end try
+   end if
+end revIDEAlternateLanguageNotFound
+
+/**
 The folders searched for scheme files
 
 Description:

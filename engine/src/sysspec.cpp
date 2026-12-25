@@ -397,6 +397,647 @@ bool MCS_alternatelanguages(MCListRef& r_list)
     return MCsystem -> AlternateLanguages(r_list);
 }
 
+////////////////////////////////////////////////////////////////////////////////
+//
+//  Alternate languages that run as a separate process.
+//
+//  'do <script> as "python"' (and the other languages in the table below)
+//  writes the script to a temporary file, runs the language's interpreter on
+//  it through the same machinery as shell(), and puts what the script printed
+//  (stdout and stderr together) into the result.
+//
+//  A language that is not in the table can be run too: its name is then the
+//  name of a program, either one set for it with the alternateLanguagePaths
+//  or one found in a folder of the PATH (see MCS_processlanguage_run_other).
+//
+//  The language name never becomes part of the command line as text: it only
+//  selects a row of the table or is looked for as a file in a folder, and the
+//  file that is found is quoted. The only other things on the command line are
+//  the temporary file's path and any arguments that were set, together with
+//  the interpreter, in the alternateLanguagePaths.
+//
+
+struct MCSProcessLanguage
+{
+	// The name used in 'do ... as <name>'.
+	const char *name;
+	// Its key in the alternateLanguagePaths; an alias is not listed by the
+	// alternateLanguages and has the key of the language it is another name for.
+	const char *key;
+	// The interpreter's file name(s), comma separated, most wanted first.
+	const char *programs;
+	// Placed between the interpreter and the script file, or nil.
+	const char *arguments;
+	// The extension given to the temporary script file.
+	const char *extension;
+};
+
+#if defined(_WIN32)
+// python.org and Scoop installs provide python.exe; 'py' is the launcher that
+// python.org installs even when Python is not added to the PATH.
+#define MCS_PROCESS_PYTHON_PROGRAMS "python,python3,py"
+#define MCS_PROCESS_PATH_SEPARATOR ';'
+#define MCS_PROCESS_PROGRAM_SUFFIX ".exe"
+#else
+#define MCS_PROCESS_PYTHON_PROGRAMS "python3,python"
+#define MCS_PROCESS_PATH_SEPARATOR ':'
+#define MCS_PROCESS_PROGRAM_SUFFIX ""
+#endif
+
+static const MCSProcessLanguage s_process_languages[] =
+{
+	{ "python", "python", MCS_PROCESS_PYTHON_PROGRAMS, nil, ".py" },
+	{ "python3", "python", MCS_PROCESS_PYTHON_PROGRAMS, nil, ".py" },
+	{ "ruby", "ruby", "ruby", nil, ".rb" },
+	{ "perl", "perl", "perl", nil, ".pl" },
+	{ "R", "R", "Rscript", nil, ".R" },
+	{ "go", "go", "go", "run", ".go" },
+	{ "lua", "lua", "lua", nil, ".lua" },
+#if defined(_LINUX)
+	// macOS and Windows have javascript built in; on Linux it is run with node.
+	{ "javascript", "javascript", "node", nil, ".js" },
+#endif
+};
+
+static bool MCS_processlanguage_is_listed(const MCSProcessLanguage& p_language)
+{
+	return strcmp(p_language . name, p_language . key) == 0;
+}
+
+// The interpreters set with the alternateLanguagePaths (language -> path), or
+// nil if none have been.
+static MCArrayRef s_process_language_paths = nil;
+
+// Returns the string that is an element of the alternateLanguagePaths, or nil.
+static MCStringRef MCS_processlanguage_path_value(MCValueRef p_value)
+{
+	// A value put into an array from a literal is a name.
+	MCStringRef t_path;
+	if (MCValueGetTypeCode(p_value) == kMCValueTypeCodeString)
+		t_path = (MCStringRef)p_value;
+	else if (MCValueGetTypeCode(p_value) == kMCValueTypeCodeName)
+		t_path = MCNameGetString((MCNameRef)p_value);
+	else
+		return nil;
+
+	return MCStringIsEmpty(t_path) ? nil : t_path;
+}
+
+// Returns true if something has been set for the language with this key in
+// the alternateLanguagePaths. r_path is what was set: the interpreter's path,
+// which may be followed by arguments.
+static bool MCS_processlanguage_get_set_path(MCStringRef p_key, MCStringRef& r_path)
+{
+	if (s_process_language_paths == nil)
+		return false;
+
+	MCNewAutoNameRef t_key;
+	MCValueRef t_value;
+	if (!MCNameCreate(p_key, &t_key) ||
+		!MCArrayFetchValue(s_process_language_paths, false, *t_key, t_value))
+		return false;
+
+	MCStringRef t_path = MCS_processlanguage_path_value(t_value);
+	if (t_path == nil)
+		return false;
+
+	r_path = MCValueRetain(t_path);
+	return true;
+}
+
+static bool MCS_processlanguage_get_set_path(const MCSProcessLanguage& p_language, MCStringRef& r_path)
+{
+	MCAutoStringRef t_key;
+	return MCStringCreateWithCString(p_language . key, &t_key) &&
+			MCS_processlanguage_get_set_path(*t_key, r_path);
+}
+
+// Splits what was set for a language into the interpreter and the arguments
+// to give it before the script file, as in "/usr/local/bin/sbcl --script".
+// The path may itself contain spaces, so the interpreter is the longest
+// leading part, ending at a space, that is a file. Returns false if there is
+// no such file.
+static bool MCS_processlanguage_split_set_path(MCStringRef p_value, MCStringRef& r_program, MCStringRef& r_arguments)
+{
+	if (MCS_exists(p_value, true))
+	{
+		r_program = MCValueRetain(p_value);
+		r_arguments = MCValueRetain(kMCEmptyString);
+		return true;
+	}
+
+	uindex_t t_length = MCStringGetLength(p_value);
+	for (uindex_t i = t_length; i > 1; i--)
+	{
+		if (MCStringGetCharAtIndex(p_value, i - 1) != ' ')
+			continue;
+
+		MCAutoStringRef t_program;
+		if (!MCStringCopySubstring(p_value, MCRangeMake(0, i - 1), &t_program))
+			return false;
+		if (!MCS_exists(*t_program, true))
+			continue;
+
+		if (!MCStringCopySubstring(p_value, MCRangeMake(i, t_length - i), r_arguments))
+			return false;
+		r_program = MCValueRetain(*t_program);
+		return true;
+	}
+	return false;
+}
+
+// Folders searched in addition to the PATH. An application started from the
+// Finder gets only the system folders in its PATH, so the places interpreters
+// are usually installed into on macOS have to be named.
+static const char *s_process_language_folders[] =
+{
+#if defined(_MACOSX)
+	// The python.org installer's own folder comes first: it is a deliberate
+	// install, where Homebrew's python is often only there as a dependency.
+	"/Library/Frameworks/Python.framework/Versions/Current/bin",
+	"/usr/local/bin",
+	"/opt/homebrew/bin",
+	"/opt/local/bin",
+	"/Library/Frameworks/R.framework/Resources/bin",
+	"/usr/local/go/bin",
+	"/usr/bin",
+#elif !defined(_WIN32)
+	"/usr/local/bin",
+	"/usr/bin",
+	"/bin",
+#endif
+	nil
+};
+
+// Returns true if the interpreter at p_path can be run without side effects.
+static bool MCS_processlanguage_usable(MCStringRef p_path)
+{
+#if defined(_MACOSX)
+	// /usr/bin/python3 is a placeholder: without Xcode or the Command Line
+	// Tools, running it puts up the 'install the developer tools' dialog. Only
+	// use it if the tools that back it are there.
+	if (MCStringIsEqualToCString(p_path, "/usr/bin/python3", kMCStringOptionCompareExact))
+		return MCS_exists(MCSTR("/var/db/xcode_select_link/usr/bin/python3"), true) ||
+				MCS_exists(MCSTR("/Library/Developer/CommandLineTools/usr/bin/python3"), true) ||
+				MCS_exists(MCSTR("/Applications/Xcode.app/Contents/Developer/usr/bin/python3"), true);
+#elif defined(_WIN32)
+	// Windows puts python.exe and python3.exe 'app execution aliases' in the
+	// WindowsApps folder. They are the real thing if Python came from the
+	// Microsoft Store and otherwise a stub: run without arguments the stub
+	// opens the Store, run with one it prints a message and fails. So ask
+	// anything found there for its version to see which it is.
+	if (MCStringContains(p_path, MCSTR("/WindowsApps/"), kMCStringOptionCompareCaseless))
+	{
+		MCAutoStringRef t_native, t_command;
+		MCAutoDataRef t_output;
+		int t_retcode = 0;
+		if (!MCS_pathtonative(p_path, &t_native) ||
+			!MCStringFormat(&t_command, "\"%@\" --version", *t_native))
+			return false;
+
+		Boolean t_hide_windows = MChidewindows;
+		MChidewindows = True;
+		bool t_ran = MCsystem -> Shell(*t_command, &t_output, t_retcode);
+		MChidewindows = t_hide_windows;
+		return t_ran && t_retcode == 0;
+	}
+#endif
+	return true;
+}
+
+// Looks for p_program in p_folder (a standard, not native, path).
+static bool MCS_processlanguage_find_in_folder(MCStringRef p_folder, MCStringRef p_program, MCStringRef& r_path)
+{
+	if (MCStringIsEmpty(p_folder))
+		return false;
+
+	MCAutoStringRef t_path;
+	if (!MCStringFormat(&t_path,
+						MCStringEndsWithCString(p_folder, (const char_t *)"/", kMCStringOptionCompareExact) ? "%@%@%s" : "%@/%@%s",
+						p_folder, p_program, MCS_PROCESS_PROGRAM_SUFFIX))
+		return false;
+
+	if (!MCS_exists(*t_path, true) || !MCS_processlanguage_usable(*t_path))
+		return false;
+
+	r_path = MCValueRetain(*t_path);
+	return true;
+}
+
+// Looks for p_program in the folders of the PATH, then in the usual install
+// folders. r_path is a standard path.
+static bool MCS_processlanguage_find_program(MCStringRef p_program, MCStringRef& r_path)
+{
+	MCAutoStringRef t_path_var;
+	if (MCS_getenv(MCSTR("PATH"), &t_path_var) && *t_path_var != nil)
+	{
+		uindex_t t_length = MCStringGetLength(*t_path_var);
+		uindex_t t_start = 0;
+		while (t_start < t_length)
+		{
+			uindex_t t_end;
+			if (!MCStringFirstIndexOfChar(*t_path_var, MCS_PROCESS_PATH_SEPARATOR, t_start, kMCStringOptionCompareExact, t_end))
+				t_end = t_length;
+
+			MCAutoStringRef t_native_folder, t_folder;
+			if (t_end > t_start &&
+				MCStringCopySubstring(*t_path_var, MCRangeMake(t_start, t_end - t_start), &t_native_folder) &&
+				MCS_pathfromnative(*t_native_folder, &t_folder))
+			{
+#if defined(_MACOSX)
+				// /usr/bin is always in the PATH and holds Apple's own, older,
+				// copies. It is searched last (see the folder list) so that an
+				// interpreter the user installed wins however the app was started.
+				bool t_skip = MCStringIsEqualToCString(*t_folder, "/usr/bin", kMCStringOptionCompareExact) ||
+								MCStringIsEqualToCString(*t_folder, "/usr/bin/", kMCStringOptionCompareExact);
+#else
+				bool t_skip = false;
+#endif
+				if (!t_skip && MCS_processlanguage_find_in_folder(*t_folder, p_program, r_path))
+					return true;
+			}
+
+			t_start = t_end + 1;
+		}
+	}
+
+	for (uindex_t i = 0; s_process_language_folders[i] != nil; i++)
+		if (MCS_processlanguage_find_in_folder(MCSTR(s_process_language_folders[i]), p_program, r_path))
+			return true;
+
+	return false;
+}
+
+// Finds the interpreter for a language: the first of its programs that is
+// installed. r_path is a standard path; r_arguments is what was set to follow
+// it in the alternateLanguagePaths, or empty.
+static bool MCS_processlanguage_find(const MCSProcessLanguage& p_language, MCStringRef& r_path, MCStringRef& r_arguments)
+{
+	// An interpreter set with the alternateLanguagePaths is the one to use. If
+	// it is not there the language is not available: nothing else is tried.
+	MCAutoStringRef t_set_path;
+	if (MCS_processlanguage_get_set_path(p_language, &t_set_path))
+		return MCS_processlanguage_split_set_path(*t_set_path, r_path, r_arguments);
+
+	r_arguments = MCValueRetain(kMCEmptyString);
+
+	const char *t_ptr = p_language . programs;
+	while (*t_ptr != '\0')
+	{
+		const char *t_end = strchr(t_ptr, ',');
+		if (t_end == nil)
+			t_end = t_ptr + strlen(t_ptr);
+
+		MCAutoStringRef t_program;
+		if (MCStringCreateWithNativeChars((const char_t *)t_ptr, (uindex_t)(t_end - t_ptr), &t_program) &&
+			MCS_processlanguage_find_program(*t_program, r_path))
+			return true;
+
+		t_ptr = *t_end == ',' ? t_end + 1 : t_end;
+	}
+	return false;
+}
+
+static bool MCS_processlanguage_find(const MCSProcessLanguage& p_language, MCStringRef& r_path)
+{
+	MCAutoStringRef t_arguments;
+	return MCS_processlanguage_find(p_language, r_path, &t_arguments);
+}
+
+static const MCSProcessLanguage *MCS_processlanguage_lookup(MCStringRef p_name)
+{
+	for (uindex_t i = 0; i < sizeof(s_process_languages) / sizeof(s_process_languages[0]); i++)
+		if (MCStringIsEqualToCString(p_name, s_process_languages[i] . name, kMCStringOptionCompareCaseless))
+			return &s_process_languages[i];
+	return nil;
+}
+
+// Finds the program for a language that is not in the table: the one set for
+// it in the alternateLanguagePaths or, if nothing is set, a program with the
+// language's name in a folder of the PATH (or a usual install folder).
+static bool MCS_processlanguage_find_other(MCStringRef p_name, MCStringRef& r_path, MCStringRef& r_arguments)
+{
+	MCAutoStringRef t_set_path;
+	if (MCS_processlanguage_get_set_path(p_name, &t_set_path))
+		return MCS_processlanguage_split_set_path(*t_set_path, r_path, r_arguments);
+
+	// The name has to be a plain file name: it is only ever looked for
+	// inside a folder.
+	uindex_t t_length = MCStringGetLength(p_name);
+	if (t_length == 0 || t_length > 64 || MCStringGetCharAtIndex(p_name, 0) == '.')
+		return false;
+	for (uindex_t i = 0; i < t_length; i++)
+	{
+		unichar_t t_char = MCStringGetCharAtIndex(p_name, i);
+		if (t_char <= ' ' || t_char == '/' || t_char == '\\' || t_char == ':' || t_char == 0x7F)
+			return false;
+	}
+
+	r_arguments = MCValueRetain(kMCEmptyString);
+	if (MCS_processlanguage_find_program(p_name, r_path))
+		return true;
+
+	// Program names are usually lower case, whatever the script calls them.
+	MCAutoStringRef t_lowercase;
+	return MCStringMutableCopy(p_name, &t_lowercase) &&
+			MCStringLowercase(*t_lowercase, kMCSystemLocale) &&
+			!MCStringIsEqualTo(*t_lowercase, p_name, kMCStringOptionCompareExact) &&
+			MCS_processlanguage_find_program(*t_lowercase, r_path);
+}
+
+// Quotes a native path as one argument of a command line for MCshellcmd.
+static bool MCS_processlanguage_quote(MCStringRef p_path, MCStringRef& r_quoted)
+{
+	MCAutoStringRef t_native;
+	if (!MCS_pathtonative(p_path, &t_native))
+		return false;
+
+#if defined(_WIN32)
+	// A Windows file name cannot contain a double quote.
+	return MCStringFormat(r_quoted, "\"%@\"", *t_native);
+#else
+	MCAutoStringRef t_escaped;
+	if (!MCStringMutableCopy(*t_native, &t_escaped) ||
+		!MCStringFindAndReplace(*t_escaped, MCSTR("'"), MCSTR("'\\''"), kMCStringOptionCompareExact))
+		return false;
+	return MCStringFormat(r_quoted, "'%@'", *t_escaped);
+#endif
+}
+
+static bool MCS_processlanguage_is_utf8(const byte_t *p_bytes, uindex_t p_length)
+{
+	uindex_t i = 0;
+	while (i < p_length)
+	{
+		byte_t t_byte = p_bytes[i];
+		uindex_t t_trail;
+		if (t_byte < 0x80)
+			t_trail = 0;
+		else if (t_byte >= 0xC2 && t_byte <= 0xDF)
+			t_trail = 1;
+		else if (t_byte >= 0xE0 && t_byte <= 0xEF)
+			t_trail = 2;
+		else if (t_byte >= 0xF0 && t_byte <= 0xF4)
+			t_trail = 3;
+		else
+			return false;
+
+		if (t_trail > p_length - i - 1)
+			return false;
+		for (uindex_t j = 1; j <= t_trail; j++)
+			if ((p_bytes[i + j] & 0xC0) != 0x80)
+				return false;
+
+		i += t_trail + 1;
+	}
+	return true;
+}
+
+// Runs p_program on the script. p_language_arguments (from the table, or nil)
+// and p_set_arguments (from the alternateLanguagePaths, or empty) go between
+// the program and the script file.
+static void MCS_processlanguage_execute(MCStringRef p_script, MCStringRef p_language, MCStringRef p_program, const char *p_language_arguments, MCStringRef p_set_arguments, const char *p_extension);
+
+bool MCS_processlanguage_run(MCStringRef p_script, MCStringRef p_language)
+{
+	const MCSProcessLanguage *t_language = MCS_processlanguage_lookup(p_language);
+	if (t_language == nil)
+		return false;
+
+	MCAutoStringRef t_program, t_arguments;
+	if (!MCS_processlanguage_find(*t_language, &t_program, &t_arguments))
+		return false;
+
+	MCS_processlanguage_execute(p_script, p_language, *t_program, t_language -> arguments, *t_arguments, t_language -> extension);
+	return true;
+}
+
+bool MCS_processlanguage_run_other(MCStringRef p_script, MCStringRef p_language)
+{
+	// A language in the table is only ever run as the table says.
+	if (MCS_processlanguage_lookup(p_language) != nil)
+		return false;
+
+	MCAutoStringRef t_program, t_arguments;
+	if (!MCS_processlanguage_find_other(p_language, &t_program, &t_arguments))
+		return false;
+
+	MCS_processlanguage_execute(p_script, p_language, *t_program, nil, *t_arguments, "");
+	return true;
+}
+
+static void MCS_processlanguage_execute(MCStringRef p_script, MCStringRef p_language, MCStringRef p_program, const char *p_language_arguments, MCStringRef p_set_arguments, const char *p_extension)
+{
+	// From here on the language is installed, so any failure is reported as
+	// an execution error.
+
+	// The script goes into a temporary file as UTF-8, so it can hold any
+	// quotes and any characters.
+	MCAutoStringRef t_tmp_name, t_script_file;
+	MCAutoDataRef t_script_data;
+	if (!MCS_tmpnam(&t_tmp_name) || MCStringIsEmpty(*t_tmp_name) ||
+		!MCStringFormat(&t_script_file, "%@%s", *t_tmp_name, p_extension) ||
+		!MCStringEncode(p_script, kMCStringEncodingUTF8, false, &t_script_data) ||
+		!MCS_savebinaryfile(*t_script_file, *t_script_data))
+	{
+		MCresult -> sets("execution error");
+		return;
+	}
+
+	MCAutoStringRef t_quoted_program, t_quoted_file, t_command;
+	bool t_success;
+	t_success = MCS_processlanguage_quote(p_program, &t_quoted_program) &&
+				MCS_processlanguage_quote(*t_script_file, &t_quoted_file) &&
+				MCStringMutableCopy(*t_quoted_program, &t_command);
+	if (t_success && p_language_arguments != nil)
+		t_success = MCStringAppendFormat(*t_command, " %s", p_language_arguments);
+	if (t_success && !MCStringIsEmpty(p_set_arguments))
+		t_success = MCStringAppendFormat(*t_command, " %@", p_set_arguments);
+	if (t_success)
+		t_success = MCStringAppendFormat(*t_command, " %@", *t_quoted_file);
+
+	MCAutoDataRef t_output;
+	if (t_success)
+	{
+		// Python encodes what it prints to a pipe in the ANSI code page on
+		// Windows; ask it for UTF-8 on every platform unless the user has
+		// already chosen an encoding. It also buffers what it prints to a pipe
+		// but not its error messages, which would put them out of order.
+		bool t_set_unbuffered = false;
+		if (MCStringBeginsWithCString(p_language, (const char_t *)"python", kMCStringOptionCompareCaseless))
+		{
+			MCAutoStringRef t_unbuffered;
+			if (!MCS_getenv(MCSTR("PYTHONUNBUFFERED"), &t_unbuffered) ||
+				*t_unbuffered == nil || MCStringIsEmpty(*t_unbuffered))
+			{
+				MCS_setenv(MCSTR("PYTHONUNBUFFERED"), MCSTR("1"));
+				t_set_unbuffered = true;
+			}
+		}
+		bool t_set_encoding = false;
+		if (MCStringBeginsWithCString(p_language, (const char_t *)"python", kMCStringOptionCompareCaseless))
+		{
+			MCAutoStringRef t_encoding;
+			if (!MCS_getenv(MCSTR("PYTHONIOENCODING"), &t_encoding) ||
+				*t_encoding == nil || MCStringIsEmpty(*t_encoding))
+			{
+				MCS_setenv(MCSTR("PYTHONIOENCODING"), MCSTR("utf-8"));
+				t_set_encoding = true;
+			}
+		}
+
+		// Do not flash a console window on Windows.
+		Boolean t_hide_windows = MChidewindows;
+		MChidewindows = True;
+
+		int t_retcode = 0;
+		t_success = MCsystem -> Shell(*t_command, &t_output, t_retcode);
+
+		MChidewindows = t_hide_windows;
+		if (t_set_encoding)
+			MCS_unsetenv(MCSTR("PYTHONIOENCODING"));
+		if (t_set_unbuffered)
+			MCS_unsetenv(MCSTR("PYTHONUNBUFFERED"));
+	}
+
+	MCS_unlink(*t_script_file);
+
+	MCAutoStringRef t_text;
+	if (t_success)
+	{
+		const byte_t *t_bytes = MCDataGetBytePtr(*t_output);
+		uindex_t t_length = MCDataGetLength(*t_output);
+		if (MCS_processlanguage_is_utf8(t_bytes, t_length))
+			t_success = MCStringCreateWithBytes(t_bytes, t_length, kMCStringEncodingUTF8, false, &t_text);
+		else
+			t_success = MCStringCreateWithNativeChars((const char_t *)t_bytes, t_length, &t_text);
+	}
+
+#if defined(_WIN32)
+	if (t_success)
+	{
+		// Windows interpreters end their lines with CRLF.
+		MCAutoStringRef t_normalized;
+		if (MCStringNormalizeLineEndings(*t_text,
+										 kMCStringLineEndingStyleLF,
+										 kMCStringLineEndingOptionNormalizePSToLineEnding |
+										 kMCStringLineEndingOptionNormalizeLSToVT,
+										 &t_normalized,
+										 nullptr))
+		{
+			MCresult -> setvalueref(*t_normalized);
+			return;
+		}
+	}
+#endif
+
+	if (t_success)
+		MCresult -> setvalueref(*t_text);
+	else
+		MCresult -> sets("execution error");
+}
+
+// Calls the callback for each language that is not in the table and has a
+// program, which is there, set for it in the alternateLanguagePaths.
+template<typename T> static bool MCS_processlanguage_each_other(T p_callback)
+{
+	if (s_process_language_paths == nil)
+		return true;
+
+	uintptr_t t_iterator = 0;
+	MCNameRef t_key;
+	MCValueRef t_value;
+	while (MCArrayIterate(s_process_language_paths, t_iterator, t_key, t_value))
+	{
+		if (MCS_processlanguage_lookup(MCNameGetString(t_key)) != nil)
+			continue;
+
+		MCStringRef t_set_path = MCS_processlanguage_path_value(t_value);
+		MCAutoStringRef t_program, t_arguments;
+		if (t_set_path == nil ||
+			!MCS_processlanguage_split_set_path(t_set_path, &t_program, &t_arguments))
+			continue;
+
+		if (!p_callback(t_key, t_set_path))
+			return false;
+	}
+	return true;
+}
+
+bool MCS_processlanguages_list(MCListRef p_list)
+{
+	for (uindex_t i = 0; i < sizeof(s_process_languages) / sizeof(s_process_languages[0]); i++)
+	{
+		if (!MCS_processlanguage_is_listed(s_process_languages[i]))
+			continue;
+
+		MCAutoStringRef t_program;
+		if (!MCS_processlanguage_find(s_process_languages[i], &t_program))
+			continue;
+
+		if (!MCListAppendFormat(p_list, "%s", s_process_languages[i] . name))
+			return false;
+	}
+
+	// The languages added with the alternateLanguagePaths. (A program that is
+	// only in the PATH can be run but is not listed.)
+	return MCS_processlanguage_each_other([&](MCNameRef p_key, MCStringRef p_set_path)
+	{
+		return MCListAppend(p_list, MCNameGetString(p_key));
+	});
+}
+
+bool MCS_processlanguage_getpaths(MCArrayRef& r_paths)
+{
+	MCAutoArrayRef t_paths;
+	if (!MCArrayCreateMutable(&t_paths))
+		return false;
+
+	for (uindex_t i = 0; i < sizeof(s_process_languages) / sizeof(s_process_languages[0]); i++)
+	{
+		if (!MCS_processlanguage_is_listed(s_process_languages[i]))
+			continue;
+
+		MCAutoStringRef t_program;
+		if (!MCS_processlanguage_find(s_process_languages[i], &t_program))
+			continue;
+
+		// What was set is reported as it was set, arguments included.
+		MCAutoStringRef t_set_path;
+		MCStringRef t_reported = *t_program;
+		if (MCS_processlanguage_get_set_path(s_process_languages[i], &t_set_path))
+			t_reported = *t_set_path;
+
+		MCNewAutoNameRef t_key;
+		if (!MCNameCreateWithNativeChars((const char_t *)s_process_languages[i] . key, (uindex_t)strlen(s_process_languages[i] . key), &t_key) ||
+			!MCArrayStoreValue(*t_paths, false, *t_key, t_reported))
+			return false;
+	}
+
+	if (!MCS_processlanguage_each_other([&](MCNameRef p_key, MCStringRef p_set_path)
+		{
+			return MCArrayStoreValue(*t_paths, false, p_key, p_set_path);
+		}))
+		return false;
+
+	return MCArrayCopy(*t_paths, r_paths);
+}
+
+bool MCS_processlanguage_setpaths(MCArrayRef p_paths)
+{
+	MCArrayRef t_paths = nil;
+	if (p_paths != nil && !MCArrayIsEmpty(p_paths) && !MCArrayCopy(p_paths, t_paths))
+		return false;
+
+	if (s_process_language_paths != nil)
+		MCValueRelease(s_process_language_paths);
+	s_process_language_paths = t_paths;
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+
 void MCS_nativetoutf16(const char *p_native, uint4 p_native_length, unsigned short *&r_utf16, uint4& r_utf16_length)
 {
     MCAutoStringRef t_string;
