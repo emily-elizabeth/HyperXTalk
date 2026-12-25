@@ -7,6 +7,7 @@ com.livecode.interface.classic.TabPanel
 com.livecode.interface.classic.LabelField
 com.livecode.interface.classic.Field
 com.livecode.interface.classic.TextArea
+com.livecode.interface.classic.HxtField
 com.livecode.interface.classic.TableField
 com.livecode.interface.classic.ListField
 com.livecode.interface.classic.DataGrid

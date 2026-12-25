@@ -57,6 +57,12 @@ constant kDatePickerLibrary = "com.hyperxtalk.library.datepicker"
 constant kDatePickerLibraryNames = "com.hyperxtalk.library.datepicker,hxtDatePicker"
 constant kDatePickerWeekdays = "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"
 
+# The script library that makes hxtFields and is their behaviour.
+# Controls made by a copy of the library under its own name
+# ("hxtField") are recognised too.
+constant kHxtFieldLibrary = "com.hyperxtalk.library.hxtfield"
+constant kHxtFieldLibraryNames = "com.hyperxtalk.library.hxtfield,hxtField"
+
 # Reads in all the tool data
 local sToolDefinition
 private on __toolDefinitionsRead
@@ -734,6 +740,9 @@ function ideObjectTypeFromObject pObjectID
    end if
    if __datePickerType(pObjectID) is not empty then
       return __datePickerType(pObjectID)
+   end if
+   if __objectIsHxtField(pObjectID) then
+      return "com.livecode.interface.classic.HxtField"
    end if
    switch word 1 of the name of pObjectID
       case "stack"
@@ -1910,7 +1919,7 @@ function revIDEClassicControls
    local tReturnData
    repeat for each key tIndex in sClassicObjectProperties
       if tIndex is "com.livecode.interface.classic.widget" then next repeat
-      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter,date field,calendar" then
+      if sClassicObjectProperties[tIndex]["type"] is among the items of "button,field,scrollbar,player,image,data grid,splitter,date field,calendar,hxtfield" then
          put sClassicObjectProperties[tIndex] into tReturnData[tIndex]
       end if
    end repeat
@@ -3945,6 +3954,18 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
             else
                dispatch "hxtCreateCalendar" to stack kDatePickerLibrary with empty, empty, tDatePickerOwner
             end if
+            put the result into tCreatedControlID
+            lock messages
+         else if tObjectType is "hxtfield" then
+            # an hxtField is a group that the hxtField library
+            # makes, and is the behaviour of.
+            if there is not a stack kHxtFieldLibrary then
+               return __revIDEError("The hxtField library is not loaded")
+            end if
+            local tHxtFieldOwner
+            put the long id of this card into tHxtFieldOwner
+            unlock messages
+            dispatch "hxtCreateField" to stack kHxtFieldLibrary with empty, empty, tHxtFieldOwner
             put the result into tCreatedControlID
             lock messages
          else
@@ -6865,6 +6886,214 @@ on revIDESetDatePickerProperty pObject, pProperty, pValue
       answer error "Date picker:" && tError
    end try
 end revIDESetDatePickerProperty
+
+################################################################################
+# hxtField
+################################################################################
+
+# Whether an object is an hxtField: a group made by the advanced
+# field library, which is its behaviour.
+private function __objectIsHxtField pObjectID
+   local tBehavior, tError
+   if word 1 of the name of pObjectID is not "group" then
+      return false
+   end if
+   try
+      put the behavior of pObjectID into tBehavior
+      if tBehavior is empty then
+         return false
+      end if
+      if the short name of tBehavior is not among the items of kHxtFieldLibraryNames then
+         return false
+      end if
+      return the cHxtField of pObjectID is true
+   catch tError
+   end try
+   return false
+end __objectIsHxtField
+
+/**
+The getter the property inspector uses for the properties of an advanced
+field. The text font and size come this way too, so that an inherited one
+is shown as inherited.
+*/
+function revIDEGetHxtFieldProperty pObject, pProperty, @rEffective
+   local tValue
+   switch pProperty
+      case "hxtText"
+         put the hxtText of pObject into tValue
+         break
+      case "hxtPlaceholder"
+         put the hxtPlaceholder of pObject into tValue
+         break
+      case "hxtPlaceholderStyle"
+         put the hxtPlaceholderStyle of pObject into tValue
+         break
+      case "hxtPlaceholderColor"
+         put the hxtPlaceholderColor of pObject into tValue
+         break
+      case "hxtAnimated"
+         put the hxtAnimated of pObject into tValue
+         break
+      case "hxtAnimationDuration"
+         put the hxtAnimationDuration of pObject into tValue
+         break
+      case "hxtPassword"
+         put the hxtPassword of pObject into tValue
+         break
+      case "hxtObscured"
+         put the hxtObscured of pObject into tValue
+         break
+      case "hxtShowButton"
+         put the hxtShowButton of pObject into tValue
+         break
+      case "hxtRevealDelay"
+         put the hxtRevealDelay of pObject into tValue
+         break
+      case "hxtValidation"
+         put the hxtValidation of pObject into tValue
+         break
+      case "hxtPattern"
+         put the hxtPattern of pObject into tValue
+         break
+      case "hxtRequired"
+         put the hxtRequired of pObject into tValue
+         break
+      case "hxtDateOrder"
+         put the hxtDateOrder of pObject into tValue
+         break
+      case "hxtValidateWhen"
+         put the hxtValidateWhen of pObject into tValue
+         break
+      case "hxtTextColor"
+         put the hxtTextColor of pObject into tValue
+         break
+      case "hxtFillColor"
+         put the hxtFillColor of pObject into tValue
+         break
+      case "hxtBorderColor"
+         put the hxtBorderColor of pObject into tValue
+         break
+      case "hxtAccentColor"
+         put the hxtAccentColor of pObject into tValue
+         break
+      case "hxtErrorColor"
+         put the hxtErrorColor of pObject into tValue
+         break
+      case "hxtAppearance"
+         put the hxtAppearance of pObject into tValue
+         break
+      case "textFont"
+         put the textFont of pObject into tValue
+         if tValue is empty then
+            put the effective textFont of pObject into tValue
+            put true into rEffective
+         end if
+         break
+      case "textSize"
+         put the textSize of pObject into tValue
+         if tValue is empty then
+            put the effective textSize of field "input" of pObject into tValue
+            put true into rEffective
+         end if
+         break
+   end switch
+   return tValue
+end revIDEGetHxtFieldProperty
+
+/**
+The setter the property inspector uses for the properties of an advanced
+field. After the text font or size is set the control is laid out again,
+since its text is centred for one font and size. A value the control does
+not accept is reported and leaves the property as it was.
+*/
+on revIDESetHxtFieldProperty pObject, pProperty, pValue
+   local tError
+   try
+      switch pProperty
+         case "hxtText"
+            set the hxtText of pObject to pValue
+            break
+         case "hxtPlaceholder"
+            set the hxtPlaceholder of pObject to pValue
+            break
+         case "hxtPlaceholderStyle"
+            set the hxtPlaceholderStyle of pObject to pValue
+            break
+         case "hxtPlaceholderColor"
+            set the hxtPlaceholderColor of pObject to pValue
+            break
+         case "hxtAnimated"
+            set the hxtAnimated of pObject to pValue
+            break
+         case "hxtAnimationDuration"
+            set the hxtAnimationDuration of pObject to pValue
+            break
+         case "hxtPassword"
+            set the hxtPassword of pObject to pValue
+            break
+         case "hxtObscured"
+            set the hxtObscured of pObject to pValue
+            break
+         case "hxtShowButton"
+            set the hxtShowButton of pObject to pValue
+            break
+         case "hxtRevealDelay"
+            set the hxtRevealDelay of pObject to pValue
+            break
+         case "hxtValidation"
+            set the hxtValidation of pObject to pValue
+            break
+         case "hxtPattern"
+            set the hxtPattern of pObject to pValue
+            break
+         case "hxtRequired"
+            set the hxtRequired of pObject to pValue
+            break
+         case "hxtDateOrder"
+            set the hxtDateOrder of pObject to pValue
+            break
+         case "hxtValidateWhen"
+            set the hxtValidateWhen of pObject to pValue
+            break
+         case "hxtTextColor"
+            set the hxtTextColor of pObject to pValue
+            break
+         case "hxtFillColor"
+            set the hxtFillColor of pObject to pValue
+            break
+         case "hxtBorderColor"
+            set the hxtBorderColor of pObject to pValue
+            break
+         case "hxtAccentColor"
+            set the hxtAccentColor of pObject to pValue
+            break
+         case "hxtErrorColor"
+            set the hxtErrorColor of pObject to pValue
+            break
+         case "hxtAppearance"
+            set the hxtAppearance of pObject to pValue
+            break
+         case "textFont"
+            set the textFont of pObject to pValue
+            dispatch "hxtRefresh" to pObject
+            break
+         case "textSize"
+            set the textSize of pObject to pValue
+            dispatch "hxtRefresh" to pObject
+            break
+      end switch
+   catch tError
+      # The library's own errors read "hxtField: ..."; anything
+      # else is an engine error, which would mean nothing to the user.
+      if tError begins with "hxtField:" then
+         delete word 1 of tError
+      else
+         put "that value cannot be used here" into tError
+      end if
+      answer error "hxtField:" && tError
+   end try
+end revIDESetHxtFieldProperty
 
 on revIDESetDataGridProperty pObj, pProperty, pValue
    switch pProperty 

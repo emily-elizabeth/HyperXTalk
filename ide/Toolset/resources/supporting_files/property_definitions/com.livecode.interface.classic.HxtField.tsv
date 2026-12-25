@@ -1,0 +1,44 @@
+Property : optional getter : optional setter	Label	Section	Editor	User Visible	Read Only	Group	Default	Options	Subsection	min	max	step
+type	hxtfield											
+title	hxtField											
+svgicon	M4 22H96A4 4 0 0 1 100 26V54A4 4 0 0 1 96 58H4A4 4 0 0 1 0 54V26A4 4 0 0 1 4 22Z M6 28V52H94V28Z M12 32H16V48H12Z M22 38H36V42H22Z M42 38H54V42H42Z M68 40L72 36L77 41L86 32L90 36L77 49Z											
+												
+-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----
+name							hxtField					
+hxtText:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Text	Basic	com.livecode.pi.string	true	false		no_default					
+hxtPlaceholder:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Placeholder	Basic	com.livecode.pi.string	true	false		no_default					
+hxtPlaceholderStyle:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Placeholder style	Basic	com.livecode.pi.enum	true	false		no_default	plain,italic,bold				
+hxtAnimated:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Animate placeholder	Basic	com.livecode.pi.boolean	true	false		no_default					
+hxtAnimationDuration:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Animation time (ms)	Basic	com.livecode.pi.number	true	false		no_default			0		10
+hxtPassword:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Password field	Basic	com.livecode.pi.boolean	true	false		no_default					
+hxtObscured:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Hide password	Basic	com.livecode.pi.boolean	true	false		no_default					
+hxtShowButton:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Show/hide button	Basic	com.livecode.pi.boolean	true	false		no_default					
+hxtRevealDelay:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Reveal typed letter (ms)	Basic	com.livecode.pi.number	true	false		no_default			0		50
+hxtValidation:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Validation	Basic	com.livecode.pi.enum	true	false		no_default	none,number,integer,email,url,date,pattern				
+hxtPattern:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Pattern	Basic	com.livecode.pi.string	true	false		no_default					
+hxtDateOrder:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Date order	Basic	com.livecode.pi.enum	true	false		no_default	system,dmy,mdy				
+hxtRequired:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Required	Basic	com.livecode.pi.boolean	true	false		no_default					
+hxtValidateWhen:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Validate when	Basic	com.livecode.pi.enum	true	false		no_default	leave,typing				
+hxtAppearance:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Appearance	Colors	com.livecode.pi.enum	true	false		no_default	auto,light,dark				
+hxtTextColor:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Text color	Colors	com.livecode.pi.color	true	false		no_default					
+hxtPlaceholderColor:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Placeholder color	Colors	com.livecode.pi.color	true	false		no_default					
+hxtFillColor:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Fill color	Colors	com.livecode.pi.color	true	false		no_default					
+hxtBorderColor:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Border color	Colors	com.livecode.pi.color	true	false		no_default					
+hxtAccentColor:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Focus color	Colors	com.livecode.pi.color	true	false		no_default					
+hxtErrorColor:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty	Error color	Colors	com.livecode.pi.color	true	false		no_default					
+tooltip												
+visible												
+disabled												
+layerMode												
+customProperties												
+textFont:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty												
+textSize:revIDEGetHxtFieldProperty:revIDESetHxtFieldProperty												
+textStyle												
+lockLoc							false					
+blendLevel												
+ink												
+dropShadow												
+innerShadow												
+outerGlow												
+innerGlow												
+colorOverlay												
