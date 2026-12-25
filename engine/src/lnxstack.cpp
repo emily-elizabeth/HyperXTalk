@@ -577,8 +577,13 @@ void MCStack::realize()
 			// RGB24 window produces correct colours; the RGBA visual causes
 			// R↔B channel swap on this system's GDK/cairo stack.
 			// gtk_widget_set_visual() MUST be called before realize().
+			//
+			// The visual must come from the widget's own screen (MCdpy's, set
+			// on the proxy above).  gdk_screen_get_default() belongs to the
+			// separate connection opened by gtk_init(), and GTK rejects a
+			// visual from another screen with a Gtk-CRITICAL.
 			{
-				GdkScreen *t_screen = gdk_screen_get_default();
+				GdkScreen *t_screen = gtk_widget_get_screen(s_popover_da);
 				GdkVisual *t_sys_vis = gdk_screen_get_system_visual(t_screen);
 				gtk_widget_set_visual(s_popover_da, t_sys_vis);
 			}
@@ -1402,7 +1407,7 @@ void MCStack::platform_openwindow(Boolean override)
 					// after this call the ConfigureWindow is guaranteed to
 					// have been processed and the X11 window IS rect.w×rect.h
 					// before gtk_popover_popup() maps it.
-					gdk_display_sync(gdk_display_get_default());
+					gdk_display_sync(gdk_window_get_display(t_da_win));
 				}
 			}
 
