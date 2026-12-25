@@ -1452,6 +1452,17 @@ void MCStack::platform_openwindow(Boolean override)
 			return;
 		}
 
+		// A palette shown while another application is in front is not
+		// mapped if palettes are hidden in the background (the
+		// hidePalettes): it is mapped when the application is next
+		// activated, by MCStacklist::hidepalettes. Mapped now it would sit
+		// above the other application and, since a window manager puts a
+		// newly mapped window on the workspace being looked at, could
+		// appear on a different workspace from the rest of the
+		// application.
+		if (getrealmode() == WM_PALETTE && MChidepalettes && !MCstacks->getactive())
+			return;
+
 		// MW-2010-11-29: Make sure we reset the geometry on the window before
 		//   it gets mapped - otherwise we will get upward drift due to StaticGravity
 		//   being used.
