@@ -176,11 +176,12 @@ bool MCArrayCopyAndRelease(MCArrayRef self, MCArrayRef& r_new_array)
 	if (!__MCArrayMakeIndirect(self))
 		return false;
 
-	// Reduce our reference count.
-	self -> references -= 1;
-
-	// Return a copy of the contents.
+	// Release our reference.  Use MCValueRelease (atomic fetch_sub) rather
+	// than a plain decrement: a concurrent release on another thread could
+	// have brought the count to 1, and our decrement would then reach 0
+	// requiring a destroy.  MCValueRelease handles that correctly.
 	r_new_array = MCValueRetain(self -> contents);
+	MCValueRelease(self);
 	return true;
 }
 
@@ -230,7 +231,8 @@ bool MCArrayMutableCopyAndRelease(MCArrayRef self, MCArrayRef& r_new_array)
 	if (!MCArrayMutableCopy(self, r_new_array))
 		return false;
 
-	self -> references -= 1;
+	// Release our reference (see the CopyAndRelease comment above).
+	MCValueRelease(self);
 	return true;
 }
 

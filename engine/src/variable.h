@@ -17,6 +17,35 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #ifndef	__MC_VARIABLE__
 #define	__MC_VARIABLE__
 
+#include <atomic>
+#include <mutex>
+
+// Process-wide switch for variable locking.  It is false until the first
+// worker thread is about to be started (MCWorker::StartThread), and is never
+// cleared again.  While it is false the engine is single-threaded, so no
+// variable needs its mutex and scripts that never create a worker pay only
+// this one atomic load per variable access.
+extern std::atomic<bool> g_MCVariableThreadingActive;
+
+inline void MCVariableEnableThreading(void)
+{
+    g_MCVariableThreadingActive.store(true, std::memory_order_release);
+}
+
+// RAII wrapper used by MCVariable methods: locks the variable's mutex only if
+// it has one (shared variables: globals, CGI variables) AND a worker has been
+// started.  The decision is made once, at construction, and remembered, so
+// lock and unlock always match even if threading is switched on meanwhile.
+struct MCVariableOptionalLock {
+    std::recursive_mutex* m;
+    explicit MCVariableOptionalLock(std::recursive_mutex* p)
+        : m(p != nullptr && g_MCVariableThreadingActive.load(std::memory_order_acquire) ? p : nullptr)
+    { if (m) m->lock(); }
+    ~MCVariableOptionalLock() { if (m) m->unlock(); }
+    MCVariableOptionalLock(const MCVariableOptionalLock&) = delete;
+    MCVariableOptionalLock& operator=(const MCVariableOptionalLock&) = delete;
+};
+
 #ifndef __MC_EXPRESSION__
 #include "express.h"
 
@@ -83,6 +112,19 @@ protected:
 	// If set, this means that the variable has been parsed as an 'unquoted-
 	// literal'. Such variables get cleared when referenced as an l-value.
 	bool is_uql = false;
+
+	// Protects the 'value' field of a variable that can be reached from more
+	// than one thread (globals, server CGI variables).  nullptr for locals,
+	// which are single-threaded.  Allocated by makethreadshared() when the
+	// variable is created, which can happen on any thread at any time: before
+	// the first worker, after it, or on a worker itself (a worker declaring a
+	// new global).  That is safe because it is allocated before the variable is
+	// linked into MCglobals, i.e. before any other thread can find it, and is
+	// never changed afterwards.  The mutex is only actually taken once a worker
+	// has been started (see g_MCVariableThreadingActive).
+	// Recursive to allow public methods that call each other (give_value →
+	// setvalueref → converttomutablearray) without deadlocking.
+	mutable std::recursive_mutex* m_value_mutex = nullptr;
 
 	// The correct way to create variables is with the static 'create' methods
 	// which can catch a failure.
@@ -268,6 +310,15 @@ public:
 	// i.e. if it is an environment variable or the msg variable
     // (ep is just used for local context vars)
     void synchronize(MCExecContext& ctxt, bool p_notify = false);
+
+	// Give this variable a mutex so that it is safe to share with worker
+	// threads.  Call while creating a variable that is linked into MCglobals.
+	// Does not change is_global.  Idempotent.
+	void makethreadshared(void)
+	{
+		if (m_value_mutex == nullptr)
+			m_value_mutex = new std::recursive_mutex();
+	}
 
 	void setnext(MCVariable *n)
 	{

@@ -83,6 +83,7 @@
 				'include/system-stream.h',
 				'include/system-info.h',
 				
+				'src/foundation-atomic.h',
 				'src/foundation-private.h',
 				'src/foundation-unicode-private.h',
 				'src/system-private.h',

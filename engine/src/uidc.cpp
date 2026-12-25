@@ -51,6 +51,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "resolution.h"
 
 #include "exec.h"
+#include "mcworker.h"
 
 class MCNullPrinter: public MCPrinter
 {
@@ -1354,6 +1355,13 @@ bool MCUIDC::hasmessagestodispatch(void)
 //   of messages[] now being a sorted list.
 Boolean MCUIDC::handlepending(real8& curtime, real8& eventtime, Boolean dispatch)
 {
+	// Worker threads must not process the main-thread pending-message list —
+	// m_messages is unprotected and workers have no business dispatching
+	// main-thread timers. Return immediately so the caller's sleep loop
+	// still fires but we do not race on the shared array.
+	if (MCWorkerGetCurrent() != nullptr)
+		return False;
+
 	Boolean t_handled;
 	t_handled = False;
 	for(uindex_t i = 0; i < m_messages.GetCount(); i++)

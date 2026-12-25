@@ -990,6 +990,12 @@ inline MCRange MCRangeIntersection(const MCRange &p_left, const MCRange &p_right
 //
 
 bool MCInitialize(void);
+
+// Tell libfoundation that more than one thread is about to exist.  Until this
+// is called, reference counts, the name table and the value pools use cheaper
+// single-threaded paths.  Call it before creating the first extra thread that
+// will touch values.  It cannot be undone.
+MC_DLLEXPORT void MCFoundationEnableThreading(void);
 void MCFinalize(void);
 
 ////////////////////////////////////////////////////////////////////////////////

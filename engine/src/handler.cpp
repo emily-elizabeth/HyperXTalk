@@ -441,9 +441,9 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
     // Worker threads must not call MCB_trace: it performs main-thread GUI
     // operations (message sends, screen updates) that are not safe from a
     // background thread.  All debugging is suppressed for worker handlers.
-    const bool t_is_worker = (MCWorkerGetCurrent() != nullptr);
-
-	if ((MCtrace || MCnbreakpoints) && tspr != NULL && !t_is_worker)
+    // The worker check is only made when tracing or breakpoints are active
+    // (the && short-circuits), so ordinary handler calls do not pay for it.
+	if ((MCtrace || MCnbreakpoints) && tspr != NULL && MCWorkerGetCurrent() == nullptr)
 	{
 		MCB_trace(ctxt, firstline, 0);
 
@@ -453,7 +453,7 @@ Exec_stat MCHandler::exec(MCExecContext& ctxt, MCParameter *plist)
 	}
 	while (tspr != NULL)
 	{
-		if ((MCtrace || MCnbreakpoints) && !t_is_worker)
+		if ((MCtrace || MCnbreakpoints) && MCWorkerGetCurrent() == nullptr)
 		{
 			MCB_trace(ctxt, tspr->getline(), tspr->getpos());
 			if (MCexitall)

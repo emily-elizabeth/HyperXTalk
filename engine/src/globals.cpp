@@ -1286,6 +1286,20 @@ bool X_open(int argc, MCStringRef argv[], MCStringRef envp[])
 
 int X_close(void)
 {
+    // HXT: Stop all worker threads before ANY field teardown begins.
+    //
+    // MCField::close() reads and writes paragraphs/curparagraph without
+    // holding m_paragraphs_mutex; MCField::drawrect() and other accessors
+    // also run on the main thread without the mutex in some paths.  If a
+    // worker thread is in the middle of setparagraphs() (which does hold
+    // the mutex) when MCstacks->closeall() or MCInterfaceFinalize() touches
+    // those same members, the result is a data race -> signal 11 on quit.
+    //
+    // StopThread() joins each worker thread, so after MCWorkerRegistryFinalize()
+    // returns no worker can ever touch any MCField again.  It is safe to call
+    // MCdispatcher->destroystack() here because MCdispatcher is still live.
+    MCWorkerRegistryFinalize();
+
     // MW-2012-02-23: [[ FontRefs ]] Finalize the font module.
     MCFontFinalize();
 
@@ -1363,13 +1377,10 @@ int X_close(void)
 		delete gptr;
 	}
 
-    // HXT: Destroy all worker backing stacks before the dispatcher is deleted.
-    // This properly removes them from the dispatcher's stack list (via dodel /
-    // removereferences) so the dispatcher destructor does not encounter dangling
-    // pointers when it iterates its own stacks list.
-    MCWorkerRegistryFinalize();
-
 	// MW-2012-02-14: [[ FontRefs ]] Close the dispatcher before deleting it.
+    // Note: MCWorkerRegistryFinalize() was previously called here, but it has
+    // been moved to the top of X_close() so that all worker threads are joined
+    // before MCField::close() / closeall() can race with them on paragraph data.
 	// Note: the destructor calls while(opened) close(), so the explicit
 	// close() here is not necessary and was triggering a use-after-free crash.
 	delete MCdispatcher;
