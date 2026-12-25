@@ -918,6 +918,15 @@ extern "C" bool MCGContextCreate(uint32_t width, uint32_t height, bool alpha, MC
 bool MCGContextCreateWithPixels(uint32_t width, uint32_t height, uint32_t stride, void *pixels, bool alpha, MCGContextRef& r_context);
 bool MCGContextCreateWithRaster(const MCGRaster& raster, MCGContextRef& r_context);
 
+// A context that keeps what is drawn on it as SVG, not as pixels. The width
+// and height are in points; the scale is how many pixels a point gets where
+// something has to be drawn as a picture (effects, patterns). The context
+// comes with that scale applied.
+bool MCGContextCreateSvg(uint32_t width, uint32_t height, MCGFloat scale, MCGContextRef& r_context);
+// The SVG document of what has been drawn so far on a context made by
+// MCGContextCreateSvg. The bytes are UTF-8 and are released with free().
+bool MCGContextCopySvg(MCGContextRef context, void*& r_bytes, size_t& r_size);
+
 MCGContextRef MCGContextRetain(MCGContextRef context);
 void MCGContextRelease(MCGContextRef context);
 

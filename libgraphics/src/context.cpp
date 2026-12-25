@@ -216,6 +216,8 @@ static bool MCGContextLayerCreateUnbound(MCGContextLayerRef& r_layer)
 	if (t_success)
 	{
 		t_layer->nesting = 0;
+		t_layer->flat_opacity = 1.0;
+		t_layer->flat_opacity_nesting = 0;
 		t_layer->parent = nil;
 	}
 
@@ -472,6 +474,46 @@ bool MCGContextCreate(uint32_t p_width, uint32_t p_height, bool p_alpha, MCGCont
 	//return MCGContextCreateWithSurface(t_surface, r_context);
 }
 
+bool MCGContextCreateSvg(uint32_t p_width, uint32_t p_height, MCGFloat p_scale, MCGContextRef& r_context)
+{
+	if (p_scale <= 0)
+		p_scale = 1;
+	
+	MCGContextRef t_context = nullptr;
+	if (!MCGContextCreateUnbound(t_context))
+		return false;
+	
+	SkCanvas *t_canvas = MCGSvgCanvasCreate((uint32_t)ceilf(p_width * p_scale), (uint32_t)ceilf(p_height * p_scale), p_scale);
+	bool t_success = t_canvas != nullptr;
+	if (t_success)
+		t_success = MCGContextLayerCreateWithCanvas(t_canvas, t_context->layer);
+	if (t_canvas != nullptr)
+		t_canvas->unref();
+	
+	if (!t_success)
+	{
+		MCGContextDestroy(t_context);
+		return false;
+	}
+	
+	t_context->is_svg = true;
+	MCGContextScaleCTM(t_context, p_scale, p_scale);
+	r_context = t_context;
+	return true;
+}
+
+bool MCGContextCopySvg(MCGContextRef self, void*& r_bytes, size_t& r_size)
+{
+	if (!MCGContextIsValid(self) || !self->is_svg)
+		return false;
+	
+	// the canvas of the outermost layer is the one that writes SVG
+	MCGContextLayerRef t_layer = self->layer;
+	while (t_layer->parent != nullptr)
+		t_layer = t_layer->parent;
+	return MCGSvgCanvasCopyData(t_layer->canvas, r_bytes, r_size);
+}
+
 bool MCGContextCreateWithRaster(const MCGRaster& p_raster, MCGContextRef& r_context)
 {
 	SkBitmap t_bitmap;
@@ -669,6 +711,21 @@ void MCGContextBegin(MCGContextRef self, bool p_need_layer)
 	{
 		//MCGContextSave(self);
 		self -> layer -> nesting += 1;
+		return;
+	}
+	
+	// When what is drawn is being kept as SVG, a layer would turn the shape
+	// into a picture. One fill or stroke looks the same with the opacity in
+	// its paint, so that is done instead.
+	if (!p_need_layer && self -> is_svg && self -> layer -> parent == nil &&
+	    self -> state -> blend_mode == kMCGBlendModeSourceOver)
+	{
+		self -> layer -> nesting += 1;
+		if (self -> layer -> flat_opacity_nesting == 0)
+		{
+			self -> layer -> flat_opacity = self -> state -> opacity;
+			self -> layer -> flat_opacity_nesting = self -> layer -> nesting;
+		}
 		return;
 	}
 	
@@ -1238,6 +1295,11 @@ void MCGContextEnd(MCGContextRef self)
 	if (self -> layer -> nesting > 0)
 	{
 		//MCGContextRestore(self);
+		if (self -> layer -> flat_opacity_nesting == self -> layer -> nesting)
+		{
+			self -> layer -> flat_opacity = 1.0;
+			self -> layer -> flat_opacity_nesting = 0;
+		}
 		self -> layer -> nesting -= 1;
 		return;
 	}
@@ -2063,7 +2125,7 @@ MCGContextSetupCommon(MCGContextRef self, MCGFloat p_opacity, MCGPaintRef p_pain
         break;
     }
     
-    r_paint.setAlpha((U8CPU)(r_paint.getAlpha() * p_opacity));
+    r_paint.setAlpha((U8CPU)(r_paint.getAlpha() * p_opacity * self -> layer -> flat_opacity));
     r_paint.setAntiAlias(self -> state -> should_antialias);
     r_paint.setBlendMode(MCGBlendModeToSkBlendMode(self->state->blend_mode));
     

@@ -1,0 +1,2363 @@
+script "hxtWeb"
+/*
+hxtWeb: proof-of-concept slice.
+
+Serves a stack to web browsers from one long-running engine. Every page
+load gets its own invisible clone of the template stack (a session).
+Browser events are dispatched to the matching control in that clone, and
+whatever the script changed is pushed back over Server-Sent Events.
+
+   start using stack ".../hxtweb.hyperxtalkscript"
+   hxtWebStart "MyStack", 8765
+
+Nothing here is hardened: no TLS, no authentication, no request limits.
+*/
+
+constant kSweepMilliseconds = 100
+constant kBackgroundMilliseconds = 5
+constant kPumpMilliseconds = 5
+constant kIdleSeconds = 30
+constant kMaxSessions = 200
+constant kEventsPerSecond = 40
+constant kMaxBodyBytes = 1000000
+constant kEvents = "mouseUp,drag,closeField,textChanged,returnInField,menuPick,scrollbarDrag,listClick,gridClick,linkClicked,hiliteChanged,actionDoubleClick,actionInspect"
+constant kTreeRows = 2000
+
+local sTemplate      -- short name of the stack that sessions are cloned from
+local sFolder        -- folder holding hxtweb.js
+local sSessions      -- [id]["stack"], ["snap"], ["socket"], ["seen"]
+local sRequests      -- [socket]["method"], ["path"], ["query"]
+local sStreams       -- [socket] = session id, for open event streams
+local sSerial
+local sStackSessions -- [session stack name] = session id
+local sDialogSerial
+local sDirty         -- [session id] = true: its stack may have changed
+local sWatched       -- [pending message id] = the session it will run in
+local sBackground    -- overrides kBackgroundMilliseconds when set
+local sCredit        -- background-check time not yet spent, in ms
+local sQueue         -- sessions still to visit in this background round
+local sCancelled     -- whether the last web dialog was cancelled
+local sRewrite       -- false turns off translating answer and ask
+local sGridTables    -- false: data grids are drawn from their own controls
+local sResize        -- "grip" (default), "window" or "none"
+local sAppearance    -- "light" or "dark" for every visitor; empty follows each visitor's device
+local sMaxSessions   -- overrides kMaxSessions when set
+local sMaxBody       -- overrides kMaxBodyBytes when set
+local sExtensions    -- [kind]["folder"], ["props"]: extension modules loaded here;
+                     -- ["web"]["file"], ["props"], ["sets"], ["messages"] for one
+                     -- that brings its own web version (a web.js in its folder)
+local sIdleSeconds   -- overrides kIdleSeconds when set
+local sDatabases     -- true once the database library is loaded here
+local sConnections   -- [database connection id] = the session that opened it
+local sVector        -- whether the engine can export a control as SVG, once known
+local sClicks        -- false once the engine has refused a click with no window
+local sMouse         -- whether a script run by a click finds the mouse there, once known
+
+------------------------------------------------------------------------
+-- Public
+
+command hxtWebStart pTemplate, pPort
+   if there is not a stack pTemplate then
+      return "no such stack:" && pTemplate for error
+   end if
+   put the short name of stack pTemplate into sTemplate
+   set the itemDelimiter to slash
+   put item 1 to -2 of the effective filename of me into sFolder
+   if sRewrite is not false then translateDialogs sTemplate
+   -- a connection that stays silent is dropped (see socketTimeout)
+   set the socketTimeoutInterval to 20000
+   accept connections on port pPort with message "hxtwConnection"
+   if the result is not empty then
+      return the result for error
+   end if
+   send "hxtwSweep" to me in kSweepMilliseconds milliseconds
+   send "hxtwPump" to me in kPumpMilliseconds milliseconds
+   return empty for value
+end hxtWebStart
+
+function hxtWebSessionCount
+   return the number of elements in sSessions
+end hxtWebSessionCount
+
+-- Tells hxtWeb that a session's stack may have changed, so the browser is
+-- brought up to date at once. Needed only for changes hxtWeb cannot see
+-- coming: those made from a socket or other callback, or by one session's
+-- script to another session's stack. With no stack named, it means the
+-- session whose handler is running; if that is not a session, all of them.
+command hxtWebChanged pStack
+   local tID
+   if pStack is not empty and there is a stack pStack then
+      put sStackSessions[the short name of stack pStack] into tID
+   else
+      put sessionOfTarget() into tID
+   end if
+   if tID is not empty then
+      put true into sDirty[tID]
+   else
+      repeat for each key tID in sSessions
+         put true into sDirty[tID]
+      end repeat
+   end if
+end hxtWebChanged
+
+-- Milliseconds in each sweep that may be spent re-checking sessions nothing
+-- is known to have changed, as a safety net. 0 turns the safety net off.
+command hxtWebSetBackgroundMilliseconds pMilliseconds
+   put pMilliseconds into sBackground
+end hxtWebSetBackgroundMilliseconds
+
+-- Stacks laid out with the IDE's geometry manager call this as they open.
+-- A web page is drawn at the stack's own size and is never resized, so
+-- there is nothing to do. If the real geometry library is loaded after this
+-- one, its handler runs instead.
+on revUpdateGeometry
+end revUpdateGeometry
+
+-- How long a session with no browser attached is kept.
+command hxtWebSetIdleSeconds pSeconds
+   put pSeconds into sIdleSeconds
+end hxtWebSetIdleSeconds
+
+-- One line for a log: sessions known, how many have a browser attached,
+-- session stacks actually in memory, and the engine's memory use.
+function hxtWebStatus
+   local tConnected, tID, tStacks, tName
+   put 0 into tConnected
+   repeat for each key tID in sSessions
+      if sSessions[tID]["socket"] is not empty then add 1 to tConnected
+   end repeat
+   put 0 into tStacks
+   repeat for each line tName in the mainStacks
+      if tName begins with "hxtw" and char 5 to -1 of tName is an integer then add 1 to tStacks
+   end repeat
+   return "sessions=" & the number of elements in sSessions && "connected=" & tConnected && \
+         "stacks=" & tStacks && "memoryKB=" & residentKilobytes()
+end hxtWebStatus
+
+-- Clones the template pCount times, times a snapshot, then deletes the
+-- clones. Returns: clone ms, KB used by the clones, ms per snapshot,
+-- KB still held after deleting them, controls on the card.
+function hxtWebBenchmark pTemplate, pCount
+   local tStart, tBefore, tNames, tName, tCloneMs, tCloneKB, tSnapMs
+   put the short name of stack pTemplate into sTemplate
+   put residentKilobytes() into tBefore
+   put the milliseconds into tStart
+   repeat pCount times
+      put newSessionStack() & return after tNames
+   end repeat
+   put the milliseconds - tStart into tCloneMs
+   put residentKilobytes() - tBefore into tCloneKB
+   put the milliseconds into tStart
+   repeat 20 times
+      get takeSnapshot(line 1 of tNames)
+   end repeat
+   put (the milliseconds - tStart) / 20 into tSnapMs
+   lock messages
+   repeat for each line tName in tNames
+      delete stack tName
+   end repeat
+   unlock messages
+   get newSessionStack() -- cloning must still work after deleting
+   return tCloneMs & comma & tCloneKB & comma & tSnapMs & comma & (residentKilobytes() - tBefore) & comma & \
+         the number of controls of this card of stack sTemplate
+end hxtWebBenchmark
+
+------------------------------------------------------------------------
+-- HTTP
+
+on hxtwConnection pSocket
+   read from socket pSocket until crlf & crlf with message "hxtwHeaders"
+end hxtwConnection
+
+on hxtwHeaders pSocket, pData
+   local tLength, tTarget
+   replace crlf with return in pData
+   put word 1 of line 1 of pData into sRequests[pSocket]["method"]
+   put word 2 of line 1 of pData into tTarget
+   set the itemDelimiter to "?"
+   put item 1 of tTarget into sRequests[pSocket]["path"]
+   put item 2 to -1 of tTarget into sRequests[pSocket]["query"]
+   put 0 into tLength
+   repeat for each line tHeader in pData
+      if tHeader begins with "Content-Length:" then
+         put word 2 of tHeader into tLength
+      end if
+   end repeat
+   if tLength is an integer and tLength > maxBodyBytes() then
+      delete variable sRequests[pSocket]
+      sendResponse pSocket, "413 Content Too Large", "text/plain", "too large"
+   else if tLength is an integer and tLength > 0 then
+      read from socket pSocket for tLength with message "hxtwBody"
+   else
+      routeRequest pSocket, empty
+   end if
+end hxtwHeaders
+
+on hxtwBody pSocket, pData
+   routeRequest pSocket, pData
+end hxtwBody
+
+private command routeRequest pSocket, pBody
+   local tRequest, tID
+   put sRequests[pSocket] into tRequest
+   delete variable sRequests[pSocket]
+   switch tRequest["path"]
+      case "/"
+         -- Only the page itself: a session, with its copy of the stack, is
+         -- made when the page's script connects (see openStream). A crawler
+         -- or link preview that fetches the page costs nothing.
+         if the number of elements in sSessions >= maxSessions() then
+            sendResponse pSocket, "503 Service Unavailable", "text/html; charset=utf-8", busyHTML()
+         else
+            sendResponse pSocket, "200 OK", "text/html; charset=utf-8", textEncode(pageHTML(), "UTF-8")
+         end if
+         break
+      case "/hxtweb.js"
+         sendResponse pSocket, "200 OK", "text/javascript; charset=utf-8", url ("binfile:" & sFolder & "/hxtweb.js")
+         break
+      case "/events"
+         openStream pSocket, parseParameters(tRequest["query"])
+         break
+      case "/event"
+         handleEvent pSocket, parseParameters(pBody)
+         break
+      case "/img"
+         serveImage pSocket, parseParameters(tRequest["query"])
+         break
+      default
+         -- the web version of a widget that brings one: /widget/<its kind>.js
+         if tRequest["path"] begins with "/widget/" and tRequest["path"] ends with ".js" then
+            put char 9 to -4 of tRequest["path"] into tID
+            if sExtensions[tID]["web"]["file"] is not empty then
+               sendResponse pSocket, "200 OK", "text/javascript; charset=utf-8", url ("binfile:" & sExtensions[tID]["web"]["file"])
+               break
+            end if
+         end if
+         sendResponse pSocket, "404 Not Found", "text/plain", "not found"
+   end switch
+end routeRequest
+
+private function busyHTML
+   return "<!doctype html><meta charset=utf-8><title>Busy</title>" & \
+         "<p style='font:15px system-ui;margin:3em'>This app is at its limit of visitors just now. Please try again in a minute.</p>"
+end busyHTML
+
+private command sendResponse pSocket, pStatus, pType, pBody
+   local tExtra
+   -- A page may only load its own script and images, and may not be shown
+   -- inside another site's page.
+   if pType begins with "text/html" then
+      put "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src http: https:; frame-ancestors 'self'" & crlf into tExtra
+   end if
+   write "HTTP/1.1" && pStatus & crlf & \
+         "Content-Type:" && pType & crlf & \
+         "X-Content-Type-Options: nosniff" & crlf & \
+         "Referrer-Policy: no-referrer" & crlf & tExtra & \
+         "Content-Length:" && the number of bytes in pBody & crlf & \
+         "Cache-Control: no-store" & crlf & \
+         "Connection: close" & crlf & crlf to socket pSocket
+   if pBody is empty then
+      close socket pSocket
+   else
+      write pBody to socket pSocket with message "hxtwWritten"
+   end if
+end sendResponse
+
+on hxtwWritten pSocket
+   close socket pSocket
+end hxtwWritten
+
+private function parseParameters pText
+   local tParams, tPair, tKey
+   set the itemDelimiter to "="
+   set the lineDelimiter to "&"
+   repeat for each line tPair in pText
+      put textDecode(urlDecode(item 1 of tPair), "UTF-8") into tKey
+      if tKey is empty then next repeat
+      put textDecode(urlDecode(item 2 to -1 of tPair), "UTF-8") into tParams[tKey]
+   end repeat
+   return tParams
+end parseParameters
+
+private command serveImage pSocket, pParams
+   local tID, tControl, tData, tType, tFile
+   put pParams["s"] into tID
+   put pParams["id"] into tControl
+   if sSessions[tID] is an array and sSessions[tID]["snap"]["c"][tControl]["kind"] is "widget" then
+      -- A widget with no web equivalent is shown as a picture of itself.
+      -- An engine that can export what a control draws as SVG gives one that
+      -- is sharp at any size. (Asked for with "do": an engine that cannot
+      -- would not compile the statement.)
+      put the long id of control id tControl of stack sSessions[tID]["stack"] into tFile
+      if sVector is not false then
+         try
+            do "export snapshot from tFile to tData as SVG"
+            put true into sVector
+         catch tType
+            put empty into tData
+            if sVector is not true then put false into sVector
+         end try
+      end if
+      -- Otherwise a PNG. On a Mac it is taken at twice its size, to stay
+      -- sharp on dense screens; on Linux a scaled picture comes out with its
+      -- text squashed together, so there it is taken at its own size.
+      if tData is empty and the platform is "MacOS" then
+         try
+            export snapshot from tFile at size (the width of tFile * 2),(the height of tFile * 2) to tData as PNG
+         end try
+      end if
+      if tData is empty then
+         try
+            export snapshot from tFile to tData as PNG
+         end try
+      end if
+   else if sSessions[tID] is an array and sSessions[tID]["snap"]["c"][tControl]["kind"] is "image" then
+      put the text of control id tControl of stack sSessions[tID]["stack"] into tData
+      if tData is empty then
+         put the filename of control id tControl of stack sSessions[tID]["stack"] into tFile
+         if tFile is not empty and there is a file tFile then
+            put url ("binfile:" & tFile) into tData
+         end if
+      end if
+   end if
+   if tData is empty then
+      sendResponse pSocket, "404 Not Found", "text/plain", "not found"
+      exit serveImage
+   end if
+   put "application/octet-stream" into tType
+   if byte 1 to 4 of tData is "<svg" then
+      put "image/svg+xml" into tType
+   else if byte 2 to 4 of tData is "PNG" then
+      put "image/png" into tType
+   else if byte 1 to 3 of tData is "GIF" then
+      put "image/gif" into tType
+   else if byteToNum(byte 1 of tData) is 255 then
+      put "image/jpeg" into tType
+   end if
+   sendResponse pSocket, "200 OK", tType, tData
+end serveImage
+
+private function pageHTML
+   local tTitle, tKind, tScripts, tLook
+   -- an appearance chosen for the app, for the page's own colours
+   if sAppearance is not empty then put " data-hxt-appearance=" & quote & sAppearance & quote into tLook
+   put the title of stack sTemplate into tTitle
+   if tTitle is empty then put sTemplate into tTitle
+   replace "&" with "&amp;" in tTitle
+   replace "<" with "&lt;" in tTitle
+   -- widgets that bring their own web version: their scripts follow ours
+   repeat for each key tKind in sExtensions
+      if sExtensions[tKind]["web"]["file"] is not empty then
+         put "<script src=" & quote & "/widget/" & tKind & ".js" & quote & "></script>" after tScripts
+      end if
+   end repeat
+   return "<!doctype html><html" & tLook & "><head><meta charset=" & quote & "utf-8" & quote & ">" & \
+         "<meta name=" & quote & "viewport" & quote & " content=" & quote & "width=device-width, initial-scale=1" & quote & ">" & \
+         "<title>" & tTitle & "</title></head><body>" & \
+         "<div id=" & quote & "hxt-stage" & quote & "></div>" & \
+         "<script src=" & quote & "/hxtweb.js" & quote & "></script>" & tScripts & "</body></html>"
+end pageHTML
+
+------------------------------------------------------------------------
+-- Sessions
+
+private function newSessionStack
+   local tName
+   add 1 to sSerial
+   put "hxtw" & sSerial into tName
+   lock messages
+   clone invisible stack sTemplate
+   set the name of it to tName
+   -- lets the app's own scripts tell web from desktop:
+   --    if the isWebApp of this stack is true then ...
+   set the isWebApp of stack tName to true
+   unlock messages
+   return tName
+end newSessionStack
+
+-- The names a browser sent for the months and weekdays, or empty unless
+-- they are exactly what is expected: 12, 12, 7 and 7 short plain names.
+private function checkedDateNames pNames
+   local tLine, tCount, tName, tWanted
+   if pNames is empty or the number of chars of pNames > 2000 then return empty
+   if the number of lines of pNames is not 4 then return empty
+   if matchText(pNames, "[\x00-\x08\x0B-\x1F<>]") then return empty
+   put 0 into tCount
+   repeat for each line tLine in pNames
+      add 1 to tCount
+      set the itemDelimiter to comma
+      put item tCount of "12,12,7,7" into tWanted
+      set the itemDelimiter to tab
+      if the number of items of tLine is not tWanted then return empty
+      repeat for each item tName in tLine
+         if tName is empty or the number of chars of tName > 40 then return empty
+      end repeat
+   end repeat
+   return pNames
+end checkedDateNames
+
+private function newSession pAppearance, pDateOrder, pFirstWeekday, pDateNames
+   local tID
+   put uuid() into tID
+   put newSessionStack() into sSessions[tID]["stack"]
+   -- Whether the visitor's browser is in light or dark, for scripts that
+   -- follow it:  if the webAppearance of this stack is "dark" then ...
+   -- It is set before the stack's opening messages, and
+   -- systemAppearanceChanged is sent whenever it changes.
+   if sAppearance is not empty then put sAppearance into pAppearance
+   if pAppearance is not "dark" then put "light" into pAppearance
+   set the webAppearance of stack sSessions[tID]["stack"] to pAppearance
+   -- and how the visitor's device writes dates: "dmy", "mdy" or "ymd", and
+   -- the day its weeks start on (1 is Sunday). Empty when the browser did
+   -- not say; a script then asks the system, as on the desktop.
+   if pDateOrder is among the items of "dmy,mdy,ymd" then set the webDateOrder of stack sSessions[tID]["stack"] to pDateOrder
+   if pFirstWeekday is among the items of "1,2,3,4,5,6,7" then set the webFirstWeekday of stack sSessions[tID]["stack"] to pFirstWeekday
+   -- and the names of the months and weekdays in the visitor's language:
+   -- four lines (months, short months, weekdays from Sunday, short
+   -- weekdays), the names in each separated by tabs
+   put checkedDateNames(pDateNames) into pDateNames
+   if pDateNames is not empty then set the webDateNames of stack sSessions[tID]["stack"] to pDateNames
+   put tID into sStackSessions[sSessions[tID]["stack"]]
+   put the seconds into sSessions[tID]["seen"]
+   openSession tID
+   return tID
+end newSession
+
+-- A new session's stack is opened, invisibly, and sent the messages it
+-- would get when opened on the desktop, so start-up code (start using a
+-- library, filling in fields) runs once for each visitor. A headless engine
+-- sends none of them by itself. Being open also matters to libraries: the
+-- data grid only lays out its rows in an open stack. Nothing is sent when a
+-- session ends: closeStack handlers written for the desktop often quit,
+-- which would stop the server.
+private command openSession pID
+   local tCard, tMessage, tError, tConnections
+   put true into sSessions[pID]["busy"]
+   put openConnections() into tConnections
+   try
+      lock messages
+      go invisible stack sSessions[pID]["stack"]
+      unlock messages
+   catch tError
+      unlock messages
+      write "hxtWeb: could not open the stack for session" && pID & return & tError & return to stderr
+   end try
+   put the long id of this card of stack sSessions[pID]["stack"] into tCard
+   repeat for each item tMessage in "preOpenStack,openStack,preOpenCard,openCard"
+      set the defaultStack to sSessions[pID]["stack"]
+      try
+         dispatch tMessage to tCard
+      catch tError
+         write "hxtWeb:" && tMessage && "failed in session" && pID & return & tError & return to stderr
+      end try
+      if sSessions[pID] is not an array then exit openSession
+   end repeat
+   -- The stack was saved with the colours of the desktop it was made on.
+   -- Controls that follow the appearance (the date field and calendar, an
+   -- app's own handler) are told to look again, now that the webAppearance
+   -- says what this visitor's browser is in.
+   set the defaultStack to sSessions[pID]["stack"]
+   try
+      dispatch "systemAppearanceChanged" to tCard
+   catch tError
+      write "hxtWeb: systemAppearanceChanged failed in session" && pID & return & tError & return to stderr
+   end try
+   if sSessions[pID] is not an array then exit openSession
+   claimConnections pID, tConnections
+   drawGrids sSessions[pID]["stack"]
+   put false into sSessions[pID]["busy"]
+end openSession
+
+-- Database connections. On the desktop a stack opens one and it lasts until
+-- the app quits. Here every visitor's copy of the stack opens its own, and
+-- nothing would ever close it: a session gets no closing messages. So the
+-- connections a session's handlers open are noted as its own, and closed
+-- when it ends. One whose number is also held in a global variable is left
+-- alone: globals are shared by every session, so it is everybody's.
+private function openConnections
+   local tList
+   if sDatabases is not true then return empty
+   try
+      put revOpenDatabases() into tList
+   end try
+   return tList
+end openConnections
+
+private command claimConnections pID, pBefore
+   local tConnection
+   if sDatabases is not true then exit claimConnections
+   repeat for each item tConnection in openConnections()
+      if tConnection is among the items of pBefore then next repeat
+      if sConnections[tConnection] is not empty then next repeat
+      put pID into sConnections[tConnection]
+   end repeat
+end claimConnections
+
+private command closeConnections pID
+   local tConnection, tOpen, tMine, tShared
+   if sDatabases is not true then exit closeConnections
+   put openConnections() into tOpen
+   repeat for each key tConnection in sConnections
+      if sConnections[tConnection] is not pID then next repeat
+      put tConnection & comma after tMine
+   end repeat
+   if tMine is empty then exit closeConnections
+   put sharedNumbers() into tShared
+   repeat for each item tConnection in tMine
+      delete variable sConnections[tConnection]
+      if tConnection is not among the items of tOpen then next repeat
+      if tConnection is among the lines of tShared then next repeat
+      try
+         revCloseDatabase tConnection
+      end try
+   end repeat
+end closeConnections
+
+-- Every whole number held in a global variable, or one level into a global
+-- array: the connection numbers that sessions may be sharing.
+private function sharedNumbers
+   local tName, tValue, tKey, tFound
+   repeat for each item tName in the globalNames
+      if char 1 of tName is "$" then next repeat
+      try
+         do "global" && tName & return & "put" && tName && "into tValue"
+      catch tKey
+         next repeat
+      end try
+      if tValue is an array then
+         repeat for each key tKey in tValue
+            if tValue[tKey] is an integer then put tValue[tKey] & return after tFound
+         end repeat
+      else if tValue is an integer then
+         put tValue & return after tFound
+      end if
+   end repeat
+   return tFound
+end sharedNumbers
+
+-- On the desktop a data grid draws its rows as its card opens. Headless it
+-- is never told to, so a grid whose rows were not saved with the stack
+-- would stay empty. This asks every grid on the current card to draw.
+-- (Table-style grids shown as HTML tables are drawn from their data and
+-- need nothing.)
+private command drawGrids pStack
+   local tGrids, tRef, tControl, tError
+   if there is not a stack "revDataGridLibrary" then exit drawGrids
+   repeat with tControl = 1 to the number of controls of this card of stack pStack
+      put the long id of control tControl of this card of stack pStack into tRef
+      if word 1 of tRef is not "group" then next repeat
+      if the dgProps["control type"] of tRef is not "Data Grid" then next repeat
+      if the dgProps["style"] of tRef is "table" and sGridTables is not false then next repeat
+      put tRef & return after tGrids
+   end repeat
+   set the defaultStack to pStack
+   repeat for each line tRef in tGrids
+      try
+         dispatch "ResetList" to tRef
+      catch tError
+      end try
+   end repeat
+end drawGrids
+
+private command endSession pID
+   local tStack, tSocket
+   put sSessions[pID]["stack"] into tStack
+   put sSessions[pID]["socket"] into tSocket
+   if tSocket is not empty then
+      delete variable sStreams[tSocket]
+      close socket tSocket
+   end if
+   closeConnections pID
+   delete variable sSessions[pID]
+   delete variable sStackSessions[tStack]
+   if there is a stack tStack then
+      lock messages
+      delete stack tStack
+      unlock messages
+   end if
+end endSession
+
+private command openStream pSocket, pParams
+   local tID, tOld
+   put pParams["s"] into tID
+   if tID is empty then
+      -- a new visitor: this is where their copy of the stack is made
+      if the number of elements in sSessions >= maxSessions() then
+         sendResponse pSocket, "503 Service Unavailable", "text/plain", "busy"
+         exit openStream
+      end if
+      put newSession(pParams["a"], pParams["d"], pParams["w"], pParams["n"]) into tID
+   else if sSessions[tID] is not an array then
+      -- a browser coming back after its session has been retired
+      sendResponse pSocket, "410 Gone", "text/plain", "no such session"
+      exit openStream
+   end if
+   put sSessions[tID]["socket"] into tOld
+   if tOld is not empty then
+      delete variable sStreams[tOld]
+      close socket tOld
+   end if
+   write "HTTP/1.1 200 OK" & crlf & \
+         "Content-Type: text/event-stream" & crlf & \
+         "Cache-Control: no-cache" & crlf & \
+         "X-Accel-Buffering: no" & crlf & \
+         "Connection: keep-alive" & crlf & crlf to socket pSocket
+   put pSocket into sSessions[tID]["socket"]
+   put tID into sStreams[pSocket]
+   -- a pending read is what lets the engine notice the browser going away
+   read from socket pSocket with message "hxtwStreamData"
+   -- first the session's name, which the browser quotes in everything it sends
+   pushMessage tID, "{" & quote & "t" & quote & ":" & quote & "hello" & quote & "," & quote & "s" & quote & ":" & quote & tID & quote & "}"
+   put takeSnapshot(sSessions[tID]["stack"]) into sSessions[tID]["snap"]
+   pushMessage tID, initJSON(sSessions[tID]["snap"])
+end openStream
+
+on hxtwStreamData pSocket
+   if sStreams[pSocket] is not empty then
+      read from socket pSocket with message "hxtwStreamData"
+   end if
+end hxtwStreamData
+
+on socketClosed pSocket
+   dropSocket pSocket
+end socketClosed
+
+on socketError pSocket
+   dropSocket pSocket
+end socketError
+
+-- Sent for a connection that has been silent for the timeout interval. An
+-- event stream is meant to be quiet; anything else is a request that was
+-- never finished, and is dropped so it cannot hold a connection open.
+on socketTimeout pSocket
+   if sStreams[pSocket] is empty then
+      delete variable sRequests[pSocket]
+      close socket pSocket
+   end if
+end socketTimeout
+
+private function maxBodyBytes
+   if sMaxBody is a number then return sMaxBody
+   return kMaxBodyBytes
+end maxBodyBytes
+
+private function maxSessions
+   if sMaxSessions is a number then return sMaxSessions
+   return kMaxSessions
+end maxSessions
+
+private function idleSeconds
+   if sIdleSeconds is a number then return sIdleSeconds
+   return kIdleSeconds
+end idleSeconds
+
+private command dropSocket pSocket
+   local tID
+   delete variable sRequests[pSocket]
+   put sStreams[pSocket] into tID
+   if tID is empty then exit dropSocket
+   delete variable sStreams[pSocket]
+   if sSessions[tID]["socket"] is pSocket then
+      put empty into sSessions[tID]["socket"]
+      put the seconds into sSessions[tID]["seen"]
+   end if
+end dropSocket
+
+private command pushMessage pID, pJSON
+   local tSocket
+   put sSessions[pID]["socket"] into tSocket
+   if tSocket is empty then exit pushMessage
+   -- With a callback the engine sends the data in the background. Without
+   -- one, a message bigger than the connection's buffer (a few hundred KB)
+   -- stopped part-way and held up every later reply until something else
+   -- happened on a socket.
+   write textEncode("data: " & pJSON & return & return, "UTF-8") to socket tSocket with message "hxtwPushed"
+end pushMessage
+
+on hxtwPushed
+end hxtwPushed
+
+-- Sends whatever changed in a session's stack since the last look.
+private command flushSession pID
+   local tOld, tNew, tJSON
+   put sSessions[pID]["snap"] into tOld
+   put takeSnapshot(sSessions[pID]["stack"]) into tNew
+   put tNew into sSessions[pID]["snap"]
+   if sSessions[pID]["socket"] is empty then exit flushSession
+   if tOld["frame"] is not tNew["frame"] then
+      pushMessage pID, initJSON(tNew)
+   else
+      if tOld["w"] is not tNew["w"] or tOld["h"] is not tNew["h"] or tOld["bg"] is not tNew["bg"] then
+         pushMessage pID, stageJSON(tNew)
+      end if
+      put diffJSON(tOld, tNew) into tJSON
+      if tJSON is not empty then pushMessage pID, tJSON
+   end if
+end flushSession
+
+-- A headless engine only looks at its sockets when a message is due, so
+-- without this every step of a request waits for the next sweep and a
+-- single click takes a third of a second.
+on hxtwPump
+   send "hxtwPump" to me in kPumpMilliseconds milliseconds
+end hxtwPump
+
+-- Runs ten times a second. Retires sessions whose browser has gone, and
+-- brings browsers up to date after changes made outside a browser event.
+--
+-- Comparing every session's controls on every pass was the main cost of
+-- running idle users, so a session is now compared only when something
+-- has happened in it: a browser event (handled at once, elsewhere), a
+-- message sent "in time" to one of its objects that has since run, or a
+-- call to hxtWebChanged. Everything else gets a slow background check
+-- within a fixed time allowance.
+on hxtwSweep
+   local tError
+   -- Whatever goes wrong in one pass, the next must still be scheduled:
+   -- without the sweep nothing expires and no timer-driven change is sent.
+   try
+      sweepOnce
+   catch tError
+      write "hxtWeb: sweep failed" & return & tError & return to stderr
+   end try
+   send "hxtwSweep" to me in kSweepMilliseconds milliseconds
+end hxtwSweep
+
+private command sweepOnce
+   local tID, tNow, tError
+   put the seconds into tNow
+   repeat for each line tID in the keys of sSessions
+      if sSessions[tID]["socket"] is empty then
+         if tNow - sSessions[tID]["seen"] > idleSeconds() and sSessions[tID]["busy"] is not true then
+            endSession tID
+         end if
+      end if
+   end repeat
+   
+   watchPending
+   repeat for each line tID in the keys of sDirty
+      if sSessions[tID] is an array and sSessions[tID]["socket"] is not empty then
+         try
+            flushSession tID
+         catch tError
+         end try
+      end if
+   end repeat
+   put empty into sDirty
+   
+   backgroundCheck
+end sweepOnce
+
+-- Follows the messages waiting to be delivered to objects in session
+-- stacks. One that was waiting and no longer is has run (or was cancelled),
+-- so its session is marked as possibly changed.
+private command watchPending
+   local tLine, tStill, tMessage, tID
+   repeat for each line tLine in the pendingMessages
+      set the itemDelimiter to comma
+      put item 1 of tLine into tMessage
+      if sWatched[tMessage] is not empty then
+         put sWatched[tMessage] into tStill[tMessage]
+      else
+         -- the target ends ...of stack "hxtw12"
+         set the itemDelimiter to quote
+         put sStackSessions[item -1 of tLine] into tID
+         if tID is not empty then put tID into tStill[tMessage]
+      end if
+   end repeat
+   repeat for each key tMessage in sWatched
+      if tStill[tMessage] is empty then put true into sDirty[sWatched[tMessage]]
+   end repeat
+   put tStill into sWatched
+end watchPending
+
+-- The safety net: visits connected sessions in turn and compares them,
+-- spending no more than the allowance, however many sessions there are.
+private command backgroundCheck
+   local tAllowance, tStart, tID, tRefilled, tError
+   put kBackgroundMilliseconds into tAllowance
+   if sBackground is a number then put sBackground into tAllowance
+   if tAllowance <= 0 then exit backgroundCheck
+   put min(sCredit + tAllowance, tAllowance * 10) into sCredit
+   repeat while sCredit > 0
+      if sQueue is empty then
+         if tRefilled is true then exit repeat
+         put the keys of sSessions into sQueue
+         put true into tRefilled
+         if sQueue is empty then exit repeat
+      end if
+      put line 1 of sQueue into tID
+      delete line 1 of sQueue
+      if sSessions[tID] is an array and sSessions[tID]["socket"] is not empty then
+         put the milliseconds into tStart
+         try
+            flushSession tID
+         catch tError
+         end try
+         subtract max(1, the milliseconds - tStart) from sCredit
+      end if
+   end repeat
+end backgroundCheck
+
+------------------------------------------------------------------------
+-- Browser events
+
+private command handleEvent pSocket, pParams
+   local tID, tStack, tKey, tControl, tError, tRef, tArgument, tKind, tGridBefore, tCardBefore, tConnections
+   put pParams["s"] into tID
+   if sSessions[tID] is not an array then
+      sendResponse pSocket, "410 Gone", "text/plain", "no such session"
+      exit handleEvent
+   end if
+   put sSessions[tID]["stack"] into tStack
+   
+   -- no person clicks or types this fast; a script hammering the server does
+   if sSessions[tID]["second"] is not the seconds then
+      put the seconds into sSessions[tID]["second"]
+      put 0 into sSessions[tID]["events"]
+   end if
+   add 1 to sSessions[tID]["events"]
+   if sSessions[tID]["events"] > kEventsPerSecond then
+      sendResponse pSocket, "429 Too Many Requests", "text/plain", "slow down"
+      exit handleEvent
+   end if
+   
+   if pParams["msg"] is "dialog" then
+      -- the answer to a webAnswer or webAsk that a handler is waiting on
+      if pParams["n"] is sSessions[tID]["dialog"] then
+         put pParams["reply"] into sSessions[tID]["reply"]
+         put (pParams["c"] is 1) into sSessions[tID]["cancelled"]
+         put empty into sSessions[tID]["dialog"]
+      end if
+      sendResponse pSocket, "204 No Content", "text/plain", empty
+      exit handleEvent
+   end if
+   
+   if pParams["msg"] is "appearance" then
+      -- the visitor's device went from light to dark or back
+      if sAppearance is empty and pParams["a"] is among the items of "light,dark" \
+            and pParams["a"] is not the webAppearance of stack tStack then
+         set the webAppearance of stack tStack to pParams["a"]
+         set the defaultStack to tStack
+         put true into sSessions[tID]["busy"]
+         try
+            dispatch "systemAppearanceChanged" to this card of stack tStack
+         catch tError
+            write "hxtWeb: systemAppearanceChanged failed in session" && tID & return & tError & return to stderr
+         end try
+         if sSessions[tID] is an array then
+            put false into sSessions[tID]["busy"]
+            flushSession tID
+         end if
+         watchPending
+      end if
+      sendResponse pSocket, "204 No Content", "text/plain", empty
+      exit handleEvent
+   end if
+   
+   if pParams["msg"] is "resize" then
+      -- the browser window, or the stack's corner, was dragged to a new size
+      resizeSession tID, pParams["w"], pParams["h"]
+      if sSessions[tID] is an array then flushSession tID
+      watchPending
+      sendResponse pSocket, "204 No Content", "text/plain", empty
+      exit handleEvent
+   end if
+   
+   -- (The stack is compared with what the browser has once, after the
+   -- handler has run. It used to be compared before as well, which doubled
+   -- the cost of every event for nothing: anything that changed beforehand
+   -- is found by the comparison afterwards.)
+
+   -- What the user typed, ticked or picked since the last event. The browser
+   -- already shows these, so they are recorded as known and not sent back;
+   -- any knock-on change (another radio button clearing) still is.
+   repeat for each key tKey in pParams
+      put char 3 to -1 of tKey into tControl
+      if sSessions[tID]["snap"]["c"][tControl] is not an array then next repeat
+      put the long id of control id tControl of stack tStack into tRef
+      put sSessions[tID]["snap"]["c"][tControl]["kind"] into tKind
+      lock messages
+      if tKey begins with "f_" and tKind is "field" then
+         set the text of tRef to pParams[tKey]
+         put the text of tRef into sSessions[tID]["snap"]["c"][tControl]["text"]
+      else if tKey begins with "h_" and tKind is "button" then
+         if the style of tRef is "radioButton" and word 1 of the owner of tRef is "group" then
+            -- a real click would clear the other radio buttons in the group
+            set the hilitedButtonID of the owner of tRef to tControl
+         else
+            set the hilite of tRef to (pParams[tKey] is "true")
+         end if
+         put the hilite of tRef into sSessions[tID]["snap"]["c"][tControl]["hilite"]
+      else if tKey begins with "v_" and tKind is "scrollbar" then
+         if pParams[tKey] is a number then
+            set the thumbPosition of tRef to pParams[tKey]
+            put the thumbPosition of tRef into sSessions[tID]["snap"]["c"][tControl]["value"]
+         end if
+      else if tKey begins with "m_" and sSessions[tID]["snap"]["c"][tControl]["style"] is "menu" then
+         -- only an option menu shows the chosen item; a pulldown keeps its title
+         if the menuMode of tRef is among the items of "option,combobox" then
+            set the label of tRef to pParams[tKey]
+            put the label of tRef into sSessions[tID]["snap"]["c"][tControl]["label"]
+         end if
+      else if tKey begins with "w_" and tKind is "widget" then
+         -- the new state of a segmented control or a switch
+         try
+            if sSessions[tID]["snap"]["c"][tControl]["style"] is "com.livecode.widget.segmented" then
+               if matchText(pParams[tKey], "^[0-9,]*$") then
+                  set the hilitedItems of tRef to pParams[tKey]
+                  put the hilitedItems of tRef into sSessions[tID]["snap"]["c"][tControl]["hilited"]
+               end if
+            else if sSessions[tID]["snap"]["c"][tControl]["style"] is "com.livecode.widget.switchbutton" then
+               set the highlight of tRef to (pParams[tKey] is "true")
+               put the highlight of tRef into sSessions[tID]["snap"]["c"][tControl]["hilite"]
+            else if sSessions[tID]["snap"]["c"][tControl]["style"] is "com.livecode.widget.navbar" then
+               if pParams[tKey] is an integer then
+                  set the hilitedItem of tRef to pParams[tKey]
+                  put the hilitedItem of tRef into sSessions[tID]["snap"]["c"][tControl]["hilited"]
+               end if
+            else if sSessions[tID]["snap"]["c"][tControl]["style"] is "com.livecode.widget.treeview" then
+               -- what was done, then the path of the row it was done to
+               switch line 1 of pParams[tKey]
+                  case "select"
+                  case "unselect"
+                     -- the widget sends hiliteChanged itself, a moment
+                     -- later; what that handler changes is looked for then
+                     if line 1 of pParams[tKey] is "select" then
+                        treeSelect tRef, line 2 of pParams[tKey]
+                     else
+                        treeSelect tRef, empty
+                     end if
+                     put true into sDirty[tID]
+                     break
+                  case "fold"
+                     treeFold tRef, line 2 of pParams[tKey], true
+                     break
+                  case "unfold"
+                     treeFold tRef, line 2 of pParams[tKey], false
+                     break
+               end switch
+            else if sExtensions[sSessions[tID]["snap"]["c"][tControl]["style"]]["web"] is an array then
+               webSet tID, tControl, tRef, pParams[tKey]
+            else if sSessions[tID]["snap"]["c"][tControl]["style"] is "com.livecode.widget.headerbar" then
+               -- Which action was pressed. On the desktop a script reads
+               -- "the mouseAction of" the header bar; that cannot be set, so
+               -- served scripts are translated to read this property instead.
+               if pParams[tKey] is among the items of sSessions[tID]["snap"]["c"][tControl]["names"] then
+                  set the hxtMouseAction of tRef to pParams[tKey]
+               end if
+            end if
+         end try
+      else if tKey begins with "l_" and sSessions[tID]["snap"]["c"][tControl]["list"] is true then
+         if pParams[tKey] is an integer then
+            set the hilitedLines of tRef to pParams[tKey]
+            put the hilitedLines of tRef into sSessions[tID]["snap"]["c"][tControl]["hilited"]
+         end if
+      end if
+      unlock messages
+      if tKey begins with "g_" and tKind is "datagrid" and pParams[tKey] is an integer then
+         -- the data grid's own script does this, so messages must be on
+         try
+            put the dgHilitedIndexes of tRef into tGridBefore
+            set the dgHilitedLines of tRef to pParams[tKey]
+            put the dgHilitedLines of tRef into sSessions[tID]["snap"]["c"][tControl]["hilited"]
+         end try
+      end if
+   end repeat
+
+   put pParams["id"] into tControl
+   if (pParams["msg"] is among the items of kEvents or webMessage(tID, tControl, pParams["msg"])) \
+         and sSessions[tID]["snap"]["c"][tControl] is an array \
+         and sSessions[tID]["snap"]["c"][tControl]["enabled"] then
+      put the long id of control id tControl of stack tStack into tRef
+      put the id of this card of stack tStack into tCardBefore
+      set the defaultStack to tStack
+      -- a handler may stop for a web dialog; the session must outlive it
+      put true into sSessions[tID]["busy"]
+      put openConnections() into tConnections
+      try
+         switch pParams["msg"]
+            case "mouseUp"
+               if widgetClick(tID, tControl, tRef, pParams["c_" & tControl]) then
+                  -- the widget tells its script what happened itself, a
+                  -- moment later; what changes then is looked for then
+                  put true into sDirty[tID]
+               else if not pointClick(tID, tControl, tRef, pParams["c_" & tControl]) then
+                  dispatch "mouseDown" to tRef with 1
+                  dispatch "mouseUp" to tRef with 1
+               end if
+               break
+            case "drag"
+               pointDrag tRef, pParams["d_" & tControl]
+               break
+            case "menuPick"
+               dispatch "menuPick" to tRef with pParams["m_" & tControl]
+               break
+            case "scrollbarDrag"
+               dispatch "scrollbarDrag" to tRef with pParams["v_" & tControl]
+               break
+            case "linkClicked"
+               dispatch "linkClicked" to tRef with pParams["k_" & tControl]
+               break
+            case "actionDoubleClick"
+            case "actionInspect"
+               -- a tree view row: the message carries its path
+               dispatch pParams["msg"] to tRef with pParams["p_" & tControl]
+               break
+            case "listClick"
+               dispatch "selectionChanged" to tRef
+               dispatch "mouseUp" to tRef with 1
+               break
+            case "gridClick"
+               -- as the data grid sends it: the indexes now and before
+               dispatch "selectionChanged" to tRef with the dgHilitedIndexes of tRef, tGridBefore
+               break
+            default
+               if pParams["a_" & tControl] is empty then
+                  dispatch pParams["msg"] to tRef
+               else
+                  webDispatch tRef, pParams["msg"], pParams["a_" & tControl]
+               end if
+         end switch
+      catch tError
+         write "hxtWeb: script error in session" && tID & return & tError & return to stderr
+      end try
+      if sSessions[tID] is an array then
+         claimConnections tID, tConnections
+         put false into sSessions[tID]["busy"]
+         -- the handler went to another card: its data grids have to draw
+         if the id of this card of stack tStack is not tCardBefore then drawGrids tStack
+      end if
+   end if
+   if sSessions[tID] is an array then flushSession tID
+   watchPending
+   sendResponse pSocket, "204 No Content", "text/plain", empty
+end handleEvent
+
+-- Gives a session's stack a new size and tells it so, as the desktop does
+-- when its window is resized: resizeStack goes to the current card with the
+-- new and old sizes, and the stack's own code (or the geometry manager)
+-- rearranges the controls.
+private command resizeSession pID, pWidth, pHeight
+   local tStack, tOldWidth, tOldHeight, tError
+   put sSessions[pID]["stack"] into tStack
+   if pWidth is not an integer or pHeight is not an integer then exit resizeSession
+   if sResize is "none" or the resizable of stack tStack is false then exit resizeSession
+   put max(the minWidth of stack tStack, min(the maxWidth of stack tStack, pWidth, 8000)) into pWidth
+   put max(the minHeight of stack tStack, min(the maxHeight of stack tStack, pHeight, 8000)) into pHeight
+   put the width of stack tStack into tOldWidth
+   put the height of stack tStack into tOldHeight
+   if pWidth is tOldWidth and pHeight is tOldHeight then exit resizeSession
+   lock messages
+   set the width of stack tStack to pWidth
+   set the height of stack tStack to pHeight
+   unlock messages
+   set the defaultStack to tStack
+   put true into sSessions[pID]["busy"]
+   try
+      dispatch "resizeStack" to this card of stack tStack with pWidth, pHeight, tOldWidth, tOldHeight
+   catch tError
+      write "hxtWeb: resizeStack failed in session" && pID & return & tError & return to stderr
+   end try
+   if sSessions[pID] is an array then put false into sSessions[pID]["busy"]
+end resizeSession
+
+------------------------------------------------------------------------
+-- Dialogs
+--
+-- The built-in answer and ask cannot reach a browser. These can, and they
+-- report back the way the built-ins do, so the lines that follow need no
+-- change:
+--
+--    webAnswer "Delete this record?", "Cancel,Delete"
+--    if it is "Delete" then ...
+--
+--    webAsk "Your name?", "Stam"
+--    if the result is "Cancel" then exit mouseUp
+--    put it into tName
+--
+--    webAnswerColor
+--    if the result is not "Cancel" then set the backgroundColor of me to it
+--
+-- Outside a web session they show the ordinary desktop dialog. The handler
+-- stops until the user replies, as it would on the desktop.
+--
+-- A stack does not have to call these itself: when a stack is served, plain
+-- answer, ask and answer color statements in its scripts are translated to
+-- them (in memory only; the stack file is never touched).
+
+command webAnswer pPrompt, pButtons
+   local tReply
+   if pButtons is empty then put "OK" into pButtons
+   if sessionOfTarget() is not empty then
+      put askBrowser("answer", pPrompt, pButtons, empty) into tReply
+      return tReply for value
+   end if
+   switch the number of items in pButtons
+      case 1
+         answer pPrompt with word 1 to -1 of item 1 of pButtons
+         break
+      case 2
+         answer pPrompt with word 1 to -1 of item 1 of pButtons or word 1 to -1 of item 2 of pButtons
+         break
+      case 3
+         answer pPrompt with word 1 to -1 of item 1 of pButtons or word 1 to -1 of item 2 of pButtons \
+               or word 1 to -1 of item 3 of pButtons
+         break
+      default
+         answer pPrompt with word 1 to -1 of item 1 of pButtons or word 1 to -1 of item 2 of pButtons \
+               or word 1 to -1 of item 3 of pButtons or word 1 to -1 of item 4 of pButtons
+   end switch
+   return it for value
+end webAnswer
+
+command webAsk pPrompt, pDefault
+   local tReply
+   if sessionOfTarget() is not empty then
+      put askBrowser("ask", pPrompt, "Cancel,OK", pDefault) into tReply
+      if sCancelled then return "Cancel" for error
+      return tReply for value
+   end if
+   ask pPrompt with pDefault
+   if the result is "Cancel" then return "Cancel" for error
+   return it for value
+end webAsk
+
+-- A colour picker; it is "red,green,blue".
+command webAnswerColor pDefault
+   local tReply
+   if sessionOfTarget() is not empty then
+      put askBrowser("color", empty, "Cancel,OK", pDefault) into tReply
+      if sCancelled then return "Cancel" for error
+      return tReply for value
+   end if
+   if pDefault is empty then
+      answer color
+   else
+      answer color with pDefault
+   end if
+   if the result is "Cancel" then return "Cancel" for error
+   return it for value
+end webAnswerColor
+
+-- True when the handler now running belongs to a web session. The same
+-- test without this library is: the isWebApp of this stack is true
+function isWebApp
+   return sessionOfTarget() is not empty
+end isWebApp
+
+-- The most visitors served at once. Each one holds a copy of the stack in
+-- memory, so without a limit a flood of page loads could exhaust the
+-- server. Further visitors get a "busy" page until a session ends.
+command hxtWebSetMaxSessions pCount
+   put pCount into sMaxSessions
+end hxtWebSetMaxSessions
+
+-- Widgets
+--
+-- A widget is an extension module, and until its module is loaded it is an
+-- empty placeholder. The IDE and built standalones load modules for you; a
+-- bare engine does not. So before the stack is loaded:
+--
+--    hxtWebLoadExtensions tFolders, hxtWebExtensionsIn(tStackFile, tFolders)
+--
+-- tFolders lists, one per line, folders that hold one folder per extension
+-- (as the IDE's Extensions folder does), each with its module.lcm and
+-- manifest.xml. The modules a widget requires are loaded first.
+
+-- The extensions found in pFolders that a stack file mentions.
+function hxtWebExtensionsIn pStackFile, pFolders
+   local tData, tFolder, tKind, tFound
+   put url ("binfile:" & pStackFile) into tData
+   repeat for each line tFolder in pFolders
+      if there is not a folder tFolder then next repeat
+      repeat for each line tKind in foldersIn(tFolder)
+         if char 1 of tKind is "." or tKind is among the lines of tFound then next repeat
+         if there is a file (tFolder & "/" & tKind & "/module.lcm") then
+            if tData contains tKind then
+               put tKind & return after tFound
+            end if
+         else if scriptLibraryIn(tFolder & "/" & tKind) is not empty then
+            if hxtWebUsesLibrary(tData, tKind, scriptLibraryIn(tFolder & "/" & tKind)) then
+               put tKind & return after tFound
+            end if
+         end if
+      end repeat
+   end repeat
+   delete the last char of tFound
+   return tFound
+end hxtWebExtensionsIn
+
+-- An extension can be a script library instead of a compiled module: a
+-- folder with a manifest and one script-only stack (the date picker, the
+-- splitter). This is that stack's file, or empty.
+private function scriptLibraryIn pFolder
+   local tFile
+   if there is not a file (pFolder & "/manifest.xml") then return empty
+   repeat for each line tFile in filesIn(pFolder)
+      if tFile ends with ".livecodescript" or tFile ends with ".hyperxtalkscript" then return pFolder & "/" & tFile
+   end repeat
+   return empty
+end scriptLibraryIn
+
+-- Does a stack file (its contents, in pData) use a script library? It does
+-- if it names it, as a control with the library as its behaviour does, or
+-- if one of the library's commands or functions is called in it.
+function hxtWebUsesLibrary pData, pKind, pFile
+   local tLine, tName
+   if pData contains pKind then return true
+   repeat for each line tLine in url ("file:" & pFile)
+      if word 1 of tLine is not among the items of "command,function" then next repeat
+      put word 2 of tLine into tName
+      -- only a name nothing else would have: an ordinary word ("distance")
+      -- turns up in any stack, as a property of something
+      if the number of chars in tName < 8 or not matchText(tName, "^[a-z_]+[A-Z0-9]") then next repeat
+      if pData contains tName then return true
+   end repeat
+   return false
+end hxtWebUsesLibrary
+
+-- Loads the engine's externals found in a folder: the database library
+-- (revdb, with its drivers in "Database Drivers" beside it), revxml and
+-- revzip. The IDE and a built standalone do this for a stack; a stack
+-- served as it is needs it done here, before it opens.
+command hxtWebLoadExternals pFolder
+   local tName, tSuffix, tPath, tList, tFile, tDatabases
+   if there is a stack "hxtWebExternals" or there is not a folder pFolder then exit hxtWebLoadExternals
+   repeat for each item tName in "revdb,revxml,revzip"
+      repeat for each item tSuffix in ".so,.bundle,.dll"
+         put pFolder & "/" & tName & tSuffix into tPath
+         if there is a file tPath or there is a folder tPath then
+            put tPath & return after tList
+            if tName is "revdb" then put true into tDatabases
+            exit repeat
+         end if
+      end repeat
+   end repeat
+   delete the last char of tList
+   if tList is empty then exit hxtWebLoadExternals
+   -- externals are bound when a stack is read from its file: write a small
+   -- one that names them, and put it in use
+   put the tempName & ".hyperxtalk" into tFile
+   lock messages
+   create invisible stack "hxtWebExternals"
+   set the externals of stack "hxtWebExternals" to tList
+   set the filename of stack "hxtWebExternals" to tFile
+   save stack "hxtWebExternals"
+   delete stack "hxtWebExternals"
+   start using stack tFile
+   unlock messages
+   delete file tFile
+   if tDatabases is true then
+      put true into sDatabases
+      if there is a folder (pFolder & "/Database Drivers") then
+         revSetDatabaseDriverPath pFolder & "/Database Drivers"
+      else
+         revSetDatabaseDriverPath pFolder
+      end if
+   end if
+end hxtWebLoadExternals
+
+command hxtWebLoadExtensions pFolders, pKinds
+   local tKind
+   repeat for each line tKind in pKinds
+      loadExtension tKind, pFolders
+   end repeat
+end hxtWebLoadExtensions
+
+private command loadExtension pKind, pFolders
+   local tFolder, tHome, tLine, tModule, tResources, tScript, tName
+   if sExtensions[pKind] is an array then exit loadExtension
+   repeat for each line tFolder in pFolders
+      if there is a file (tFolder & "/" & pKind & "/module.lcm") then
+         put tFolder & "/" & pKind into tHome
+         exit repeat
+      end if
+      put scriptLibraryIn(tFolder & "/" & pKind) into tScript
+      if tScript is not empty then
+         -- a script library: in memory, and told so as the IDE tells it
+         put tFolder & "/" & pKind into sExtensions[pKind]["folder"]
+         lock messages
+         put the short name of stack tScript into tName
+         unlock messages
+         dispatch "extensionInitialize" to stack tName
+         exit loadExtension
+      end if
+   end repeat
+   -- modules built into the engine (com.livecode.canvas...) have no folder
+   if tHome is empty then exit loadExtension
+   put tHome into sExtensions[pKind]["folder"]
+   if there is a file (tHome & "/web.js") then readWebVersion pKind, tHome & "/web.js"
+   set the itemDelimiter to quote
+   repeat for each line tLine in url ("file:" & tHome & "/manifest.xml")
+      if tLine contains "<requires name=" then
+         loadExtension item 2 of tLine, pFolders
+         set the itemDelimiter to quote
+      else if tLine contains "<property name=" then
+         put item 2 of tLine & return after sExtensions[pKind]["props"]
+      end if
+   end repeat
+   if pKind is among the lines of the loadedExtensions then exit loadExtension
+   put tHome & "/module.lcm" into tModule
+   put tHome & "/resources" into tResources
+   if there is a folder tResources then
+      load extension from file tModule with resource path tResources
+   else
+      load extension from file tModule
+   end if
+   if the result is not empty then
+      write "hxtWeb: could not load" && pKind & ":" && the result & return to stderr
+   end if
+end loadExtension
+
+-- A widget can bring its own web version: a web.js beside its module. The
+-- file says, in comment lines near its top, what the server has to know:
+--    // hxtweb properties: startValue, endValue, value
+--    // hxtweb sets: value
+--    // hxtweb messages: valueChanged
+-- the properties its drawing needs, those a visitor may change, and the
+-- messages it may send to the widget's script. Nothing else is read or set
+-- or sent on a browser's say-so.
+private command readWebVersion pKind, pFile
+   local tLine, tWhat, tName, tCount
+   put pFile into sExtensions[pKind]["web"]["file"]
+   repeat for each line tLine in textDecode(url ("binfile:" & pFile), "UTF-8")
+      add 1 to tCount
+      if tCount > 40 then exit repeat
+      if word 1 to 2 of tLine is not "// hxtweb" then next repeat
+      put word 3 of tLine into tWhat
+      if tWhat is not among the items of "properties:,sets:,messages:" then next repeat
+      delete the last char of tWhat
+      if tWhat is "properties" then put "props" into tWhat
+      set the itemDelimiter to comma
+      repeat for each item tName in word 4 to -1 of tLine
+         put word 1 to -1 of tName into tName
+         if tWhat is "props" and not matchText(tName, "^[A-Za-z][A-Za-z0-9]*( [A-Za-z][A-Za-z0-9]*)?$") then next repeat
+         if tWhat is not "props" and not matchText(tName, "^[A-Za-z][A-Za-z0-9_]*$") then next repeat
+         put tName & return after sExtensions[pKind]["web"][tWhat]
+      end repeat
+   end repeat
+   repeat for each item tWhat in "props,sets,messages"
+      delete the last char of sExtensions[pKind]["web"][tWhat]
+   end repeat
+end readWebVersion
+
+-- Whether a message from a browser is one this control's widget declared.
+private function webMessage pID, pControl, pMessage
+   local tKind
+   put sSessions[pID]["snap"]["c"][pControl]["style"] into tKind
+   if tKind is empty or sExtensions[tKind]["web"] is not an array then return false
+   return pMessage is among the lines of sExtensions[tKind]["web"]["messages"]
+end webMessage
+
+-- Sets the properties a visitor changed in a widget's web version: one per
+-- line, a name and its value. Only those the widget declared.
+private command webSet pID, pControl, pRef, pChanges
+   local tKind, tLine, tName, tValue
+   put sSessions[pID]["snap"]["c"][pControl]["style"] into tKind
+   set the itemDelimiter to tab
+   repeat for each line tLine in pChanges
+      put item 1 of tLine into tName
+      if tName is not among the lines of sExtensions[tKind]["web"]["sets"] then next repeat
+      put textDecode(urlDecode(item 2 of tLine), "UTF-8") into tValue
+      try
+         do "set the" && tName && "of pRef to tValue"
+         -- the browser shows it already: no need to send it back
+         put value("the" && tName && "of pRef") into tValue
+         if tValue is not an array and tName is among the lines of sExtensions[tKind]["web"]["props"] then
+            put tValue into sSessions[pID]["snap"]["c"][pControl]["p." & tName]
+         end if
+      end try
+   end repeat
+end webSet
+
+-- Sends a widget's message with the parameters its web version gave, one
+-- per line.
+private command webDispatch pRef, pMessage, pArguments
+   local tLine, tValues, tCount
+   repeat for each line tLine in pArguments
+      add 1 to tCount
+      put textDecode(urlDecode(tLine), "UTF-8") into tValues[tCount]
+   end repeat
+   switch tCount
+      case 1
+         dispatch pMessage to pRef with tValues[1]
+         break
+      case 2
+         dispatch pMessage to pRef with tValues[1], tValues[2]
+         break
+      case 3
+         dispatch pMessage to pRef with tValues[1], tValues[2], tValues[3]
+         break
+      default
+         dispatch pMessage to pRef with tValues[1], tValues[2], tValues[3], tValues[4]
+   end switch
+end webDispatch
+
+-- What a widget's web version draws from: the properties it declared, as
+-- text. An array goes as JSON, and is named so the browser can read it back.
+private command webLook pRef, pKind, @xProps
+   local tName, tValue, tArrays
+   repeat for each line tName in sExtensions[pKind]["web"]["props"]
+      put empty into tValue
+      try
+         put value("the" && tName && "of" && pRef) into tValue
+      end try
+      if tValue is an array then
+         put jsonValue(tValue) into tValue
+         put tName & comma after tArrays
+      end if
+      put tValue into xProps["p." & tName]
+   end repeat
+   put tArrays into xProps["p:json"]
+end webLook
+
+private function jsonValue pValue
+   local tKeys, tSet, tIndex, tCount, tKey, tJSON
+   if pValue is not an array then
+      if matchText(pValue, "^-?(0|[1-9][0-9]*)(\.[0-9]+)?$") then return pValue
+      return jsonString(pValue)
+   end if
+   put the keys of pValue into tKeys
+   put tKeys into tSet
+   split tSet by return as set
+   put the number of lines in tKeys into tCount
+   repeat with tIndex = 1 to tCount
+      if tSet[tIndex] is not true then
+         put 0 into tCount
+         exit repeat
+      end if
+   end repeat
+   if tCount > 0 then
+      -- keys 1 to n: a list
+      repeat with tIndex = 1 to tCount
+         put comma & jsonValue(pValue[tIndex]) after tJSON
+      end repeat
+      return "[" & char 2 to -1 of tJSON & "]"
+   end if
+   repeat for each line tKey in tKeys
+      put comma & jsonString(tKey) & ":" & jsonValue(pValue[tKey]) after tJSON
+   end repeat
+   return "{" & char 2 to -1 of tJSON & "}"
+end jsonValue
+
+private function filesIn pFolder
+   local tWas, tList
+   put the defaultFolder into tWas
+   set the defaultFolder to pFolder
+   put the files into tList
+   set the defaultFolder to tWas
+   return tList
+end filesIn
+
+private function foldersIn pFolder
+   local tWas, tList
+   put the defaultFolder into tWas
+   set the defaultFolder to pFolder
+   put the folders into tList
+   set the defaultFolder to tWas
+   return tList
+end foldersIn
+
+-- The most a browser may send in one event, in megabytes (default 1). What
+-- a browser sends is the text typed or pasted into fields since its last
+-- event, so this is in effect the largest paste the app accepts. A visitor
+-- who exceeds it is told so. Capped at 64.
+command hxtWebSetMaxRequestMB pMegabytes
+   if pMegabytes is a number and pMegabytes > 0 then
+      put round(min(pMegabytes, 64) * 1000000) into sMaxBody
+   end if
+end hxtWebSetMaxRequestMB
+
+-- How a resizable stack is resized in the browser:
+--   "grip"    it opens at its own size and has a corner to drag (default)
+--   "window"  it follows the size of the browser window
+--   "none"    it stays at its own size
+-- Either way the stack is sent resizeStack, as on the desktop, and a stack
+-- whose resizable property is false is never resized.
+-- The app's appearance: "light" or "dark" for every visitor, or "system"
+-- (the default) to follow each visitor's own device.
+command hxtWebSetAppearance pMode
+   if pMode is among the items of "light,dark" then
+      put pMode into sAppearance
+   else
+      put empty into sAppearance
+   end if
+end hxtWebSetAppearance
+
+command hxtWebSetResize pMode
+   put pMode into sResize
+end hxtWebSetResize
+
+-- Table-style data grids are normally redrawn as HTML tables. With this
+-- off, the controls the data grid library itself lays out are sent instead.
+command hxtWebSetGridTables pOn
+   put pOn into sGridTables
+end hxtWebSetGridTables
+
+command hxtWebSetTranslateDialogs pOn
+   put pOn into sRewrite
+end hxtWebSetTranslateDialogs
+
+private function askBrowser pKind, pPrompt, pButtons, pDefault
+   local tID, tSerial, tButton, tList
+   put true into sCancelled
+   put sessionOfTarget() into tID
+   if tID is empty or sSessions[tID]["socket"] is empty then return empty
+   flushSession tID
+   add 1 to sDialogSerial
+   put sDialogSerial into tSerial
+   put tSerial into sSessions[tID]["dialog"]
+   put empty into sSessions[tID]["reply"]
+   repeat for each item tButton in pButtons
+      put jsonString(word 1 to -1 of tButton) & comma after tList
+   end repeat
+   delete the last char of tList
+   pushMessage tID, "{" & quote & "t" & quote & ":" & quote & "dialog" & quote & "," & \
+         quote & "n" & quote & ":" & tSerial & "," & \
+         quote & "kind" & quote & ":" & jsonString(pKind) & "," & \
+         quote & "text" & quote & ":" & jsonString(pPrompt) & "," & \
+         quote & "value" & quote & ":" & jsonString(pDefault) & "," & \
+         quote & "buttons" & quote & ":[" & tList & "]}"
+   -- gives up if the browser goes away, so the handler is never stuck
+   wait until sSessions[tID]["dialog"] is not tSerial or sSessions[tID]["socket"] is empty with messages
+   if sSessions[tID] is not an array or sSessions[tID]["socket"] is empty then return empty
+   put sSessions[tID]["cancelled"] is true into sCancelled
+   return sSessions[tID]["reply"]
+end askBrowser
+
+-- The session whose stack holds the object that received the current message.
+private function sessionOfTarget
+   local tRef
+   put the long id of the target into tRef
+   -- ...of stack "hxtw12": the name is the last quoted item
+   set the itemDelimiter to quote
+   return sStackSessions[item -1 of tRef]
+end sessionOfTarget
+
+------------------------------------------------------------------------
+-- Translating answer and ask
+--
+-- Rewrites these statements in every script of the served stack and its
+-- substacks, in memory:
+--
+--    answer [type] prompt [with a or b ...]   ->  webAnswer (prompt), (a) & comma & (b)
+--    ask [type] [password] prompt [with def]  ->  webAsk (prompt), (def)
+--    answer color [with colour]               ->  webAnswerColor colour
+--    the mouseAction of <header bar>          ->  the hxtMouseAction of <header bar>
+--
+-- "titled ..." and "as sheet" are dropped. File, folder, printer and the
+-- other system dialogs are left alone: they have no web form.
+
+private command translateDialogs pStack
+   local tStacks, tStack, tCard, tControl
+   put the short name of stack pStack & return & the substacks of stack pStack into tStacks
+   lock messages
+   repeat for each line tStack in tStacks
+      if tStack is empty then next repeat
+      translateObject the long id of stack tStack
+      repeat with tCard = 1 to the number of cards of stack tStack
+         translateObject the long id of card tCard of stack tStack
+         repeat with tControl = 1 to the number of controls of card tCard of stack tStack
+            translateObject the long id of control tControl of card tCard of stack tStack
+         end repeat
+      end repeat
+   end repeat
+   unlock messages
+end translateDialogs
+
+private command translateObject pRef
+   local tScript, tOut, tLine, tTrimmed, tRaw, tJoined, tNew, tError, tSlash
+   try
+      put the script of pRef into tScript
+   catch tError
+      exit translateObject
+   end try
+   if tScript contains "the mouseAction of" then
+      -- see the header bar, in handleEvent
+      replace "the mouseAction of" with "the hxtMouseAction of" in tScript
+      set the script of pRef to tScript
+   end if
+   if not (tScript contains "answer" or tScript contains "ask") then exit translateObject
+   put numToCodepoint(92) into tSlash
+   repeat for each line tLine in tScript
+      -- a statement may run over several lines, each ending in a backslash
+      put tLine & return after tRaw
+      put word 1 to -1 of tLine into tTrimmed
+      if tJoined is empty then
+         put tLine into tJoined
+      else
+         put space & tTrimmed after tJoined
+      end if
+      if char -1 of tTrimmed is tSlash then
+         put word 1 to -1 of tJoined into tTrimmed
+         put char 1 to (offset(char 1 of tTrimmed, tJoined) - 1) of tJoined & char 1 to -2 of tTrimmed into tJoined
+         next repeat
+      end if
+      put translateStatement(tJoined) into tNew
+      if tNew is empty then
+         put tRaw after tOut
+      else
+         put tNew & return after tOut
+      end if
+      put empty into tRaw
+      put empty into tJoined
+   end repeat
+   put tRaw after tOut
+   delete the last char of tOut
+   set the caseSensitive to true
+   if tOut is not tScript then set the script of pRef to tOut
+end translateObject
+
+-- Returns the translated statement, or empty if it is to be left as it is.
+private function translateStatement pText
+   local tBody, tNew
+   put word 1 to -1 of pText into tBody
+   if tBody is empty then return empty
+   put translateBody(tBody) into tNew
+   if tNew is empty then return empty
+   return char 1 to (offset(char 1 of tBody, pText) - 1) of pText & tNew
+end translateStatement
+
+private function translateBody pBody
+   local tAt, tHead, tRest, tFirst, tSecond, tNewFirst, tNewSecond
+   switch word 1 of pBody
+      case "answer"
+         return translateAnswer(pBody)
+      case "ask"
+         return translateAsk(pBody)
+      case "else"
+         put word 1 to -1 of (char 5 to -1 of pBody) into tRest
+         if tRest is empty then return empty
+         put translateBody(tRest) into tNewFirst
+         if tNewFirst is empty then return empty
+         return "else" && tNewFirst
+      case "if"
+         -- if ... then statement [else statement], all on one line
+         put topOffset(" then ", pBody & space) into tAt
+         if tAt is 0 then return empty
+         put char 1 to tAt + 4 of pBody into tHead
+         put word 1 to -1 of (char tAt + 6 to -1 of pBody) into tRest
+         if tRest is empty then return empty
+         put topOffset(" else ", tRest) into tAt
+         if tAt is 0 then
+            put translateBody(tRest) into tNewFirst
+            if tNewFirst is empty then return empty
+            return tHead && tNewFirst
+         end if
+         put word 1 to -1 of (char 1 to tAt - 1 of tRest) into tFirst
+         put word 1 to -1 of (char tAt + 6 to -1 of tRest) into tSecond
+         put translateBody(tFirst) into tNewFirst
+         put translateBody(tSecond) into tNewSecond
+         if tNewFirst is empty and tNewSecond is empty then return empty
+         if tNewFirst is empty then put tFirst into tNewFirst
+         if tNewSecond is empty then put tSecond into tNewSecond
+         return tHead && tNewFirst && "else" && tNewSecond
+   end switch
+   return empty
+end translateBody
+
+private function translateAnswer pBody
+   local tRest, tAt, tPrompt, tButtons, tList
+   put dialogArguments(pBody) into tRest
+   if word 1 of tRest is "color" then
+      put word 1 to -1 of (char 6 to -1 of tRest) into tRest
+      if word 1 of tRest is "with" then put word 1 to -1 of (char 5 to -1 of tRest) into tRest
+      if tRest is empty then return "webAnswerColor"
+      return "webAnswerColor (" & tRest & ")"
+   end if
+   if tRest is empty then return empty
+   if word 1 of tRest is among the items of "file,files,folder,folders,printer,page,effect,record" then return empty
+   put topOffset(" with ", tRest) into tAt
+   if tAt is 0 then return "webAnswer (" & tRest & ")"
+   put word 1 to -1 of (char 1 to tAt - 1 of tRest) into tPrompt
+   put char tAt + 6 to -1 of tRest into tButtons
+   repeat
+      put topOffset(" or ", tButtons) into tAt
+      if tAt is 0 then exit repeat
+      put "(" & word 1 to -1 of (char 1 to tAt - 1 of tButtons) & ") & comma & " after tList
+      put char tAt + 4 to -1 of tButtons into tButtons
+   end repeat
+   put "(" & word 1 to -1 of tButtons & ")" after tList
+   return "webAnswer (" & tPrompt & ")," && tList
+end translateAnswer
+
+private function translateAsk pBody
+   local tRest, tAt
+   put dialogArguments(pBody) into tRest
+   if tRest is empty or word 1 of tRest is "file" then return empty
+   if word 1 of tRest is "password" then
+      put word 1 to -1 of (char 9 to -1 of tRest) into tRest
+      if word 1 of tRest is "clear" then put word 1 to -1 of (char 6 to -1 of tRest) into tRest
+   end if
+   if tRest is empty then return empty
+   put topOffset(" with ", tRest) into tAt
+   if tAt is 0 then return "webAsk (" & tRest & ")"
+   return "webAsk (" & word 1 to -1 of (char 1 to tAt - 1 of tRest) & "), (" & word 1 to -1 of (char tAt + 6 to -1 of tRest) & ")"
+end translateAsk
+
+-- What follows "answer" or "ask", without the dialog type, a trailing
+-- comment, a title or "as sheet".
+private function dialogArguments pBody
+   local tRest, tCut, tAt
+   put word 1 to -1 of (char (the number of chars in word 1 of pBody + 1) to -1 of pBody) into tRest
+   repeat for each item tCut in " --, #, //, titled , as sheet"
+      put topOffset(tCut, tRest & space) into tAt
+      if tAt > 0 then put word 1 to -1 of (char 1 to tAt - 1 of tRest) into tRest
+   end repeat
+   if word 1 of tRest is among the items of "information,question,error,warning" then
+      put word 1 to -1 of (char (the number of chars in word 1 of tRest + 1) to -1 of tRest) into tRest
+   end if
+   return tRest
+end dialogArguments
+
+-- Where pNeedle first appears in pText outside quotes and brackets (0 if
+-- nowhere), so a word inside a string or an expression is not mistaken for
+-- part of the statement.
+private function topOffset pNeedle, pText
+   local tQuoted, tDepth, tLength, tAt, tChar
+   put the number of chars in pNeedle into tLength
+   put 0 into tDepth
+   put false into tQuoted
+   repeat with tAt = 1 to the number of chars in pText
+      put char tAt of pText into tChar
+      if not tQuoted and tDepth is 0 then
+         if char tAt to tAt + tLength - 1 of pText is pNeedle then return tAt
+      end if
+      if tChar is quote then
+         put not tQuoted into tQuoted
+      else if not tQuoted then
+         if tChar is "(" or tChar is "[" then
+            add 1 to tDepth
+         else if tChar is ")" or tChar is "]" then
+            subtract 1 from tDepth
+         end if
+      end if
+   end repeat
+   return 0
+end topOffset
+
+------------------------------------------------------------------------
+-- Snapshots
+
+private function takeSnapshot pStack
+   local tSnap, tCard, tRef, tLong, tStackRef, tID, tKind, tIndex, tProps, tGrid, tHaveGrids, tColumn, tColors
+   put the long id of this card of stack pStack into tCard
+   put (there is a stack "revDataGridLibrary") and (sGridTables is not false) into tHaveGrids
+   put the width of stack pStack into tSnap["w"]
+   put the height of stack pStack into tSnap["h"]
+   put ownColor(tCard, "backgroundColor", tColors) into tSnap["bg"]
+   put "none" into tSnap["resize"]
+   if the resizable of stack pStack and sResize is not "none" then
+      put "grip" into tSnap["resize"]
+      if sResize is "window" then put "window" into tSnap["resize"]
+      put the minWidth of stack pStack & comma & the minHeight of stack pStack & comma & \
+            the maxWidth of stack pStack & comma & the maxHeight of stack pStack into tSnap["limits"]
+   end if
+   put " of stack " & quote & pStack & quote into tStackRef
+   repeat with tIndex = 1 to the number of controls of tCard
+      -- The long id ('button id 5 of group id 7 of card id 1002 of stack
+      -- "x"') says what the control is and what it is in. The properties
+      -- are then read through 'control id 5 of stack "x"': the engine finds
+      -- a control by its id in a quarter of the time it takes to work
+      -- through the long form, and that is done for every property.
+      put the long id of control tIndex of tCard into tLong
+      -- a data grid is drawn as a table; the controls inside it are not sent
+      if tGrid is not empty and tLong ends with (" of " & tGrid) then next repeat
+      put word 1 of tLong into tKind
+      put word 3 of tLong into tID
+      put "control id " & tID & tStackRef into tRef
+      -- what it is in, for ownColor: the long id says that too
+      put char (offset(" of ", tLong) + 4) to -1 of tLong into tColors["owner"][tRef]
+      put tID & comma after tSnap["order"]
+      put empty into tProps
+      put tKind into tProps["kind"]
+      put the rect of tRef into tProps["rect"]
+      put the effective visible of tRef into tProps["visible"]
+      put the enabled of tRef into tProps["enabled"]
+      if word 5 of tLong is "group" then put word 7 of tLong into tProps["parent"]
+      switch tKind
+         case "button"
+            if the showName of tRef then
+               put the label of tRef into tProps["label"]
+               if tProps["label"] is empty then put the short name of tRef into tProps["label"]
+            end if
+            put the style of tRef into tProps["style"]
+            put the hilite of tRef into tProps["hilite"]
+            if the default of tRef then put "true" into tProps["default"]
+            if tProps["style"] is "menu" then
+               put the text of tRef into tProps["menu"]
+               put the menuMode of tRef into tProps["menumode"]
+            end if
+            put the backgroundColor of tRef into tProps["bg"]
+            addTextLook tRef, tProps, tColors
+            break
+         case "group"
+            put the opaque of tRef into tProps["opaque"]
+            put the backgroundColor of tRef into tProps["bg"]
+            put the showBorder of tRef into tProps["border"]
+            if tHaveGrids and the dgProps["control type"] of tRef is "Data Grid" and the dgProps["style"] of tRef is "table" then
+               put tLong into tGrid
+               put "datagrid" into tProps["kind"]
+               try
+                  gridLook tRef, tProps
+               end try
+            end if
+            break
+         case "widget"
+            widgetLook tRef, tProps, tColors
+            break
+         case "field"
+            put the textFont of tRef into tProps["font"]
+            put item 1 of the tabStops of tRef into tProps["tabs"]
+            put the lockText of tRef into tProps["locked"]
+            put the dontWrap of tRef into tProps["nowrap"]
+            put the vScrollbar of tRef into tProps["scroll"]
+            if the listBehavior of tRef then
+               put true into tProps["list"]
+               put the text of tRef into tProps["text"]
+               put the hilitedLines of tRef into tProps["hilited"]
+            else if tProps["locked"] then
+               put the htmlText of tRef into tProps["html"]
+            else
+               put the text of tRef into tProps["text"]
+               -- a field that handles Return itself gets no new line from it
+               put (the script of tRef contains "returnInField") into tProps["onreturn"]
+            end if
+            put the opaque of tRef into tProps["opaque"]
+            put the showBorder of tRef into tProps["border"]
+            put ownColor(tRef, "backgroundColor", tColors) into tProps["bg"]
+            addTextLook tRef, tProps, tColors
+            break
+         case "scrollbar"
+            put the style of tRef into tProps["style"]
+            put the thumbPosition of tRef into tProps["value"]
+            put the startValue of tRef into tProps["min"]
+            put the endValue of tRef into tProps["max"]
+            break
+         case "graphic"
+            put the style of tRef into tProps["style"]
+            put the lineSize of tRef into tProps["line"]
+            put the opaque of tRef into tProps["opaque"]
+            put ownColor(tRef, "foregroundColor", tColors) into tProps["color"]
+            put ownColor(tRef, "backgroundColor", tColors) into tProps["bg"]
+            put the blendLevel of tRef into tProps["blend"]
+            if tProps["style"] is "roundrect" then put the roundRadius of tRef into tProps["radius"]
+            -- a shape can show its name or label, in its line colour
+            put empty into tProps["label"]
+            if the showName of tRef then
+               put the label of tRef into tProps["label"]
+               if tProps["label"] is empty then put the short name of tRef into tProps["label"]
+               put the effective textSize of tRef into tProps["size"]
+               -- (the effective style of a shape comes back plain whatever its own is)
+               put the textStyle of tRef into tProps["textstyle"]
+               if tProps["textstyle"] is empty then put the effective textStyle of tRef into tProps["textstyle"]
+               put the textFont of tRef into tProps["font"]
+            end if
+            -- "text" is what the engine calls a rectangle that shows only its label
+            if tProps["style"] is not among the items of "rectangle,roundrect,oval,text" then
+               try
+                  put the effective points of tRef into tProps["points"]
+               end try
+            end if
+            break
+      end switch
+      put tProps into tSnap["c"][tID]
+   end repeat
+   -- anything here changing means the page is rebuilt, not patched
+   put the id of tCard & "|" & tSnap["order"] into tSnap["frame"]
+   return tSnap
+end takeSnapshot
+
+-- What an HTML table needs to stand in for a table-style data grid: the
+-- visible columns, their headings and widths, the rows, and the colours.
+private command gridLook pRef, @xProps
+   local tColumn, tKeep, tPosition, tRow, tData, tColumns, tIndex, tCell
+   put 0 into tPosition
+   repeat for each line tColumn in the dgProp["columns"] of pRef
+      add 1 to tPosition
+      if the dgColumnIsVisible[tColumn] of pRef is false then next repeat
+      put tPosition & comma after tKeep
+      if the dgColumnLabel[tColumn] of pRef is empty then
+         put tColumn & tab after xProps["labels"]
+      else
+         put the dgColumnLabel[tColumn] of pRef & tab after xProps["labels"]
+      end if
+      put the dgColumnWidth[tColumn] of pRef & tab after xProps["widths"]
+   end repeat
+   delete the last char of xProps["labels"]
+   delete the last char of xProps["widths"]
+   -- Rows come from the data itself, not from dgText: a cell holding a
+   -- return or a tab would otherwise be split into extra rows and columns.
+   -- A return inside a cell travels as a line-separator character.
+   put the dgData of pRef into tData
+   put the dgProp["columns"] of pRef into tColumns
+   repeat for each item tIndex in the dgIndexes of pRef
+      put empty into tRow
+      repeat for each item tPosition in tKeep
+         put tData[tIndex][line tPosition of tColumns] into tCell
+         replace tab with space in tCell
+         replace return with numToCodepoint(8232) in tCell
+         put tCell & tab after tRow
+      end repeat
+      delete the last char of tRow
+      put tRow & return after xProps["data"]
+   end repeat
+   delete the last char of xProps["data"]
+   put the dgHilitedLines of pRef into xProps["hilited"]
+   put the dgProp["show header"] of pRef into xProps["header"]
+   put the dgProp["row height"] of pRef into xProps["rowheight"]
+   put the dgProp["row color"] of pRef into xProps["rowcolor"]
+   put the dgProp["alternate row color"] of pRef into xProps["altcolor"]
+   put the dgProp["alternate row colors"] of pRef into xProps["alternate"]
+   put the dgProp["hilite color"] of pRef into xProps["hilitecolor"]
+   put the dgProp["text color"] of pRef into xProps["color"]
+   put the effective textSize of pRef into xProps["size"]
+end gridLook
+
+-- A widget is described by its kind. The common ones are redrawn as real
+-- web controls from their properties; any other is shown as a picture, with
+-- a fingerprint of its properties so the browser knows when to fetch a new
+-- one.
+private command widgetLook pRef, @xProps, @xColors
+   local tKind, tName, tValue, tAll, tError
+   put the kind of pRef into tKind
+   put tKind into xProps["style"]
+   if sExtensions[tKind]["web"] is an array then
+      webLook pRef, tKind, xProps
+      exit widgetLook
+   end if
+   try
+      switch tKind
+         case "com.livecode.widget.svgpath"
+            put the iconPath of pRef into xProps["path"]
+            put the fillRule of pRef into xProps["fillrule"]
+            put the angle of pRef into xProps["angle"]
+            put the flipped of pRef into xProps["flipped"]
+            put the maintainAspectRatio of pRef into xProps["aspect"]
+            put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+            break
+         case "com.livecode.widget.segmented"
+            put the itemLabels of pRef into xProps["labels"]
+            put the itemStyle of pRef into xProps["itemstyle"]
+            put the hilitedItems of pRef into xProps["hilited"]
+            put the multipleHilites of pRef into xProps["multiple"]
+            put the toggleHilites of pRef into xProps["toggle"]
+            put the cornerRadius of pRef into xProps["radius"]
+            -- one drawing per item, in place of its label
+            if xProps["itemstyle"] is "icons" then put iconPaths(the itemIcons of pRef) into xProps["icons"]
+            break
+         case "com.livecode.widget.switchbutton"
+            put the highlight of pRef into xProps["hilite"]
+            break
+         case "com.livecode.widget.colorswatch"
+            put the swatchColor of pRef into xProps["color"]
+            break
+         case "com.livecode.widget.spinner"
+            put the markerCount of pRef into xProps["count"]
+            put the scaleMarkers of pRef into xProps["scale"]
+            put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+            break
+         case "com.livecode.widget.clock"
+            -- the browser draws the hands and keeps them moving; with no
+            -- time zone set it shows the visitor's own time, as a desktop
+            -- clock shows its computer's
+            put the timeZone of pRef into xProps["zone"]
+            put the dayNumberColor of pRef & return & the nightNumberColor of pRef & return & \
+                  the dayHourHandColor of pRef & return & the nightHourHandColor of pRef & return & \
+                  the dayMinuteHandColor of pRef & return & the nightMinuteHandColor of pRef & return & \
+                  the daySecondHandColor of pRef & return & the nightSecondHandColor of pRef & return & \
+                  the dayFaceColor of pRef & return & the nightFaceColor of pRef into xProps["colors"]
+            break
+         case "com.livecode.widget.linegraph"
+            put the graphData of pRef into xProps["data"]
+            put the graphColors of pRef into xProps["colors"]
+            put the graphXLines of pRef into xProps["xlines"]
+            put the graphYLines of pRef into xProps["ylines"]
+            put the showLines of pRef into xProps["lines"]
+            put the markerStyles of pRef into xProps["markers"]
+            put the markerScale of pRef into xProps["mscale"]
+            put the hilitedCoordinates of pRef into xProps["hilited"]
+            put the hilitedCoordinatesColor of pRef into xProps["hcolor"]
+            put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+            put the effective textSize of pRef into xProps["size"]
+            -- a marker may be any icon: its drawing, one line per marker
+            put xProps["markers"] into tValue
+            replace return with comma in tValue
+            if tValue is not empty then put iconPaths(tValue) into xProps["icons"]
+            break
+         case "com.livecode.widget.treeview"
+            -- only the rows that are showing: what is folded away is not sent
+            put treeRows(pRef) into xProps["rows"]
+            put the hilitedElement of pRef into xProps["hilited"]
+            put the pathDelimiter of pRef into xProps["delim"]
+            put the sortType of pRef && the sortOrder of pRef into xProps["sort"]
+            put the arrayStyle of pRef into xProps["itemstyle"]
+            put the charsToTrimFromKey of pRef into xProps["trim"]
+            put the alternateRowBackgrounds of pRef into xProps["alternate"]
+            put the showBorder of pRef into xProps["border"]
+            put the showHover of pRef into xProps["hover"]
+            put the showValues of pRef into xProps["values"]
+            put the showSeparator of pRef into xProps["separator"]
+            put the separatorRatio of pRef into xProps["ratio"]
+            put the textHeight of pRef into xProps["rowheight"]
+            put the effective textSize of pRef into xProps["size"]
+            put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+            put the backgroundColor of pRef into xProps["bg"]
+            put the hiliteColor of pRef into xProps["hilitecolor"]
+            put the borderColor of pRef into xProps["bordercolor"]
+            break
+         case "com.livecode.widget.browser"
+            -- shown as a frame holding the same address
+            put the URL of pRef into xProps["url"]
+            break
+         case "com.livecode.widget.headerbar"
+            put the label of pRef into xProps["label"]
+            put the showLabel of pRef into xProps["showlabel"]
+            put the itemNames of pRef into xProps["names"]
+            put the itemLabels of pRef into xProps["labels"]
+            put the itemStyle of pRef into xProps["itemstyle"]
+            put the firstItemLeft of pRef into xProps["firstleft"]
+            -- The widget's look is "native" unless a script sets it, and
+            -- native here is the server's (Android on Linux). Only a look
+            -- that differs from that was chosen; otherwise the browser
+            -- uses the visitor's own (iOS on Apple devices).
+            put the theme of pRef into xProps["theme"]
+            if (xProps["theme"] is "iOS") is (the platform is "MacOS") then put empty into xProps["theme"]
+            put the opaque of pRef into xProps["opaque"]
+            put the showBorder of pRef into xProps["border"]
+            put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+            put the backgroundColor of pRef into xProps["bg"]
+            put iconPaths(the itemIcons of pRef) into xProps["icons"]
+            break
+         case "com.livecode.widget.navbar"
+            put the itemNames of pRef into xProps["names"]
+            put the itemLabels of pRef into xProps["labels"]
+            put the itemStyle of pRef into xProps["itemstyle"]
+            put the hilitedItem of pRef into xProps["hilited"]
+            put the opaque of pRef into xProps["opaque"]
+            put the showBorder of pRef into xProps["border"]
+            put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+            put the backgroundColor of pRef into xProps["bg"]
+            put iconPaths(the itemIcons of pRef) into xProps["icons"]
+            put iconPaths(the hilitedItemIcons of pRef) into xProps["hiliteicons"]
+            break
+         default
+            -- A widget drawn by the engine is drawn in the server's own
+            -- appearance, which is light. One with an hxtAppearance
+            -- property (several that come with the IDE have one, and a
+            -- widget of your own can) is told the visitor's, and draws its
+            -- default colours for it. On any other the line below only
+            -- leaves a custom property behind.
+            try
+               put char offset("stack ", pRef) to -1 of pRef into tName
+               put the webAppearance of tName into tValue
+               if tValue is among the items of "light,dark" then
+                  if the hxtAppearance of pRef is not tValue then set the hxtAppearance of pRef to tValue
+                  put "appearance=" & tValue & return after tAll
+               end if
+            end try
+            repeat for each line tName in sExtensions[tKind]["props"]
+               try
+                  put value("the" && tName && "of" && pRef) into tValue
+                  if tValue is an array then put arrayEncode(tValue) into tValue
+                  put tName & "=" & tValue & return after tAll
+               end try
+            end repeat
+            -- what else changes how it looks: the control's own colours
+            -- and font, and (where the engine counts them) how many times
+            -- the widget has asked to be drawn again
+            repeat for each item tName in "foregroundColor,backgroundColor,hiliteColor,borderColor,textFont,textSize,textStyle,enabled"
+               put tName & "=" & value("the" && tName && "of" && pRef) & return after tAll
+            end repeat
+            try
+               put "redraws=" & value("the redrawCount of" && pRef) & return after tAll
+            end try
+            put md5Digest(tAll & xProps["rect"]) into tAll
+            get binaryDecode("H*", tAll, xProps["sig"])
+      end switch
+   catch tError
+      -- its module is not loaded: nothing can be said about it
+      put "missing" into xProps["sig"]
+   end try
+end widgetLook
+
+-- A click on a widget that is shown as a picture. An engine that can click
+-- with no window is asked to click there, so the widget's own code decides
+-- what the click means, as on the desktop. pWhere is the place within the
+-- widget. False if that could not be done, and the script should just be
+-- sent mouseUp.
+private function widgetClick pID, pControl, pRef, pWhere
+   local tX, tY, tRect
+   if sClicks is false then return false
+   if sSessions[pID]["snap"]["c"][pControl]["sig"] is empty then return false
+   if not matchText(pWhere, "^([0-9]+),([0-9]+)$", tX, tY) then return false
+   put the rect of pRef into tRect
+   if tX >= item 3 of tRect - item 1 of tRect or tY >= item 4 of tRect - item 2 of tRect then return false
+   try
+      click at (item 1 of tRect + tX),(item 2 of tRect + tY)
+   catch tRect
+      -- "stack is not open": an engine that needs a window to click in
+      put false into sClicks
+      return false
+   end try
+   return true
+end widgetClick
+
+-- A click on a shape, a picture or a locked field, at the place it was
+-- made: a control built from these by script (a calendar of shapes, say)
+-- works out what was clicked from where the mouse is. The engine does the
+-- click, so the control that gets it and the messages it gets (mouseMove,
+-- mouseDown, mouseUp) are the desktop's. True when the click was made.
+private function pointClick pID, pControl, pRef, pWhere
+   local tX, tY, tRect, tKind
+   if not matchText(pWhere, "^([0-9]+),([0-9]+)$", tX, tY) then return false
+   put sSessions[pID]["snap"]["c"][pControl]["kind"] into tKind
+   if tKind is not among the items of "graphic,image,field" then return false
+   put the rect of pRef into tRect
+   add item 1 of tRect to tX
+   add item 2 of tRect to tY
+   if mouseFollows() then
+      click at tX,tY
+      return true
+   end if
+   -- the next best thing: the control is told where the mouse is first
+   dispatch "mouseMove" to pRef with tX, tY
+   return false
+end pointClick
+
+-- A drag that began on a shape or a picture, from one point of the card to
+-- another: mouseDown at the first, mouseMove to the second, mouseUp there.
+private command pointDrag pRef, pPoints
+   local tX1, tY1, tX2, tY2, tSpeed, tError
+   if not matchText(pPoints, "^(-?[0-9]+),(-?[0-9]+),(-?[0-9]+),(-?[0-9]+)$", tX1, tY1, tX2, tY2) then exit pointDrag
+   -- a script that drags reads where the mouse is: no use without that
+   if not mouseFollows() then exit pointDrag
+   put the dragSpeed into tSpeed
+   -- 0 is "at once": no time is spent drawing the drag for nobody
+   set the dragSpeed to 0
+   try
+      drag from tX1,tY1 to tX2,tY2
+   catch tError
+      write "hxtWeb: script error in a drag" & return & tError & return to stderr
+   end try
+   set the dragSpeed to tSpeed
+end pointDrag
+
+-- Can this engine click and drag with no window, and does a script run by
+-- that find the mouse where the click was? Older engines refuse the click,
+-- or answer 0,0 for the mouseLoc, which sends a control that follows the
+-- mouse round in circles. Found out once, by clicking in a stack of our own.
+private function mouseFollows
+   local tWas, tError
+   if sMouse is not empty then return sMouse
+   put false into sMouse
+   put the defaultStack into tWas
+   try
+      create invisible stack "hxtWebMouseProbe"
+      set the script of stack "hxtWebMouseProbe" to "on mouseDown" & return & "set the cAt of me to the mouseLoc" & return & "end mouseDown"
+      go invisible stack "hxtWebMouseProbe"
+      set the defaultStack to "hxtWebMouseProbe"
+      click at 7,9
+      put (the cAt of stack "hxtWebMouseProbe" is "7,9") into sMouse
+   catch tError
+   end try
+   set the defaultStack to tWas
+   if there is a stack "hxtWebMouseProbe" then delete stack "hxtWebMouseProbe"
+   return sMouse
+end mouseFollows
+
+-- The rows a tree view is showing, one per line: how deep, what it is ("o"
+-- an open branch, "c" a closed one, "l" a value, "L" a value too long to
+-- show whole), the key and the value, separated by tabs. They are in the
+-- array's own order; the browser sorts them as the widget would.
+private function treeRows pRef
+   local tRows, tCount
+   put 0 into tCount
+   treeLevel the arrayData of pRef, the foldState of pRef, 0, tRows, tCount
+   delete the last char of tRows
+   return tRows
+end treeRows
+
+private command treeLevel pData, pFold, pLevel, @xRows, @xCount
+   local tKey, tShown, tValue, tKind
+   if pData is not an array then exit treeLevel
+   repeat for each key tKey in pData
+      if xCount >= kTreeRows then exit repeat
+      add 1 to xCount
+      put tKey into tShown
+      replace tab with space in tShown
+      replace return with space in tShown
+      if pData[tKey] is an array then
+         if pFold[tKey]["folded"] is false then
+            put pLevel & tab & "o" & tab & tShown & return after xRows
+            treeLevel pData[tKey], pFold[tKey]["array"], pLevel + 1, xRows, xCount
+         else
+            put pLevel & tab & "c" & tab & tShown & return after xRows
+         end if
+      else
+         put pData[tKey] into tValue
+         put "l" into tKind
+         if tValue contains return or the number of chars in tValue > 300 then
+            put "L" into tKind
+            put char 1 to 300 of line 1 of tValue into tValue
+         end if
+         replace tab with space in tValue
+         put pLevel & tab & tKind & tab & tShown & tab & tValue & return after xRows
+      end if
+   end repeat
+end treeLevel
+
+-- Chooses a row of a tree view, or none. The widget works out its rows as
+-- it is drawn, and until it has been drawn once it cannot choose one; on a
+-- server nothing draws it, so if choosing fails it is drawn (to nowhere)
+-- and asked again.
+private command treeSelect pRef, pPath
+   local tPicture
+   try
+      set the hilitedElement of pRef to pPath
+   catch tPicture
+      export snapshot from pRef to tPicture as PNG
+      set the hilitedElement of pRef to pPath
+   end try
+end treeSelect
+
+-- Opens or closes one branch of a tree view, as a click on its arrow does.
+private command treeFold pRef, pPath, pFolded
+   local tState, tKeys, tKey, tCount, tDelimiter
+   put the foldState of pRef into tState
+   put the pathDelimiter of pRef into tDelimiter
+   if tDelimiter is empty then put comma into tDelimiter
+   set the itemDelimiter to tDelimiter
+   put 0 into tCount
+   repeat for each item tKey in pPath
+      if tCount > 0 then
+         add 1 to tCount
+         put "array" into tKeys[tCount]
+      end if
+      add 1 to tCount
+      put tKey into tKeys[tCount]
+   end repeat
+   if tCount is 0 then exit treeFold
+   add 1 to tCount
+   put "folded" into tKeys[tCount]
+   put pFolded into tState[tKeys]
+   set the foldState of pRef to tState
+end treeFold
+
+-- The drawings for a list of icon names, one path per line.
+private function iconPaths pNames
+   local tName, tPaths
+   repeat for each item tName in pNames
+      try
+         put iconSVGPathFromName(tName) after tPaths
+      end try
+      put return after tPaths
+   end repeat
+   delete the last char of tPaths
+   return tPaths
+end iconPaths
+
+private command addTextLook pRef, @xProps, @xColors
+   put ownColor(pRef, "foregroundColor", xColors) into xProps["color"]
+   put the effective textSize of pRef into xProps["size"]
+   put the effective textStyle of pRef into xProps["textstyle"]
+   put the textAlign of pRef into xProps["align"]
+end addTextLook
+
+-- The colour the stack's author set on a control or on something that
+-- contains it. Colours that come from the server's own system theme are
+-- left out: the page should not turn dark because the server's desktop is.
+private function ownColor pRef, pProp, @xCache
+   local tValue, tOwner
+   if pProp is "foregroundColor" then
+      put the foregroundColor of pRef into tValue
+   else
+      put the backgroundColor of pRef into tValue
+   end if
+   if tValue is not empty then return tValue
+   if word 1 of pRef is "stack" then return empty
+   put xCache["owner"][pRef] into tOwner
+   if tOwner is empty then put the long id of the owner of pRef into tOwner
+   if tOwner is empty then return empty
+   if xCache[pProp][tOwner] is empty then
+      put "." & ownColor(tOwner, pProp, xCache) into xCache[pProp][tOwner]
+   end if
+   return char 2 to -1 of xCache[pProp][tOwner]
+end ownColor
+
+private function initJSON pSnap
+   local tJSON, tID
+   repeat for each item tID in pSnap["order"]
+      put controlJSON(tID, pSnap["c"][tID]) & comma after tJSON
+   end repeat
+   delete the last char of tJSON
+   return "{" & quote & "t" & quote & ":" & quote & "init" & quote & "," & \
+         quote & "w" & quote & ":" & pSnap["w"] & "," & \
+         quote & "h" & quote & ":" & pSnap["h"] & "," & \
+         quote & "bg" & quote & ":" & jsonString(pSnap["bg"]) & "," & \
+         quote & "resize" & quote & ":" & jsonString(pSnap["resize"]) & "," & \
+         quote & "limits" & quote & ":" & jsonString(pSnap["limits"]) & "," & \
+         quote & "c" & quote & ":[" & tJSON & "]}"
+end initJSON
+
+-- The stack's own size and colour, sent when they change without the page
+-- needing to be rebuilt.
+private function stageJSON pSnap
+   return "{" & quote & "t" & quote & ":" & quote & "stage" & quote & "," & \
+         quote & "w" & quote & ":" & pSnap["w"] & "," & \
+         quote & "h" & quote & ":" & pSnap["h"] & "," & \
+         quote & "bg" & quote & ":" & jsonString(pSnap["bg"]) & "}"
+end stageJSON
+
+private function diffJSON pOld, pNew
+   local tJSON, tID, tProp, tChanged
+   repeat for each item tID in pNew["order"]
+      put empty into tChanged
+      repeat for each key tProp in pNew["c"][tID]
+         -- the "x" stops "1.0" = "1" and, with caseSensitive, "a" = "A"
+         set the caseSensitive to true
+         if ("x" & pNew["c"][tID][tProp]) is not ("x" & pOld["c"][tID][tProp]) then
+            put pNew["c"][tID][tProp] into tChanged[tProp]
+         end if
+      end repeat
+      if tChanged is an array then
+         put controlJSON(tID, tChanged) & comma after tJSON
+      end if
+   end repeat
+   if tJSON is empty then return empty
+   delete the last char of tJSON
+   return "{" & quote & "t" & quote & ":" & quote & "set" & quote & "," & \
+         quote & "c" & quote & ":[" & tJSON & "]}"
+end diffJSON
+
+private function controlJSON pID, pProps
+   local tJSON, tProp
+   put quote & "id" & quote & ":" & pID into tJSON
+   repeat for each key tProp in pProps
+      put comma & quote & tProp & quote & ":" & jsonString(pProps[tProp]) after tJSON
+   end repeat
+   return "{" & tJSON & "}"
+end controlJSON
+
+private function jsonString pText
+   local tSlash, tCode
+   put numToCodepoint(92) into tSlash
+   replace tSlash with tSlash & tSlash in pText
+   replace quote with tSlash & quote in pText
+   replace numToCodepoint(13) with tSlash & "r" in pText
+   replace numToCodepoint(10) with tSlash & "n" in pText
+   replace numToCodepoint(9) with tSlash & "t" in pText
+   -- any other control character would make the message unreadable
+   if matchText(pText, "[\x00-\x08\x0B\x0C\x0E-\x1F]") then
+      repeat with tCode = 0 to 31
+         if tCode is among the items of "9,10,13" then next repeat
+         replace numToCodepoint(tCode) with tSlash & "u00" & format("%02x", tCode) in pText
+      end repeat
+   end if
+   return quote & pText & quote
+end jsonString
+
+private function residentKilobytes
+   return word 1 of shell("ps -o rss= -p" && the processID)
+end residentKilobytes

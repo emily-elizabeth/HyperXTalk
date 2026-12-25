@@ -1,0 +1,159 @@
+script "hxtWebServe"
+/*
+The launcher used on a server. It serves the app found in one folder (the
+"site", /site unless HXTWEB_SITE says otherwise):
+
+   site/
+      MyApp.hyperxtalk      the stack (any one stack file)
+      app.conf              settings, all optional
+      libs/                 libraries the stack needs, if any
+      extensions/           widgets of your own, if any (a folder each)
+
+Libraries are loaded without being asked for:
+ - everything in libs/ (a script library is also put in use);
+ - the data grid library, if the stack has a data grid;
+ - the geometry manager, if the stack was laid out with it;
+ - the modules of the widgets the stack uses;
+ - the database library (SQLite, MySQL, PostgreSQL), revxml and revzip.
+
+The site folder cannot be written to. A stack that saves anything (an
+SQLite database, say) should keep it in specialFolderPath("documents") or
+specialFolderPath("home"): those are kept when the app is deployed again.
+
+app.conf holds "name = value" lines:
+   domain        the web address (read by the deploy scripts, not here)
+   stack         the stack file, if the folder has more than one
+   resize        grip (default), window or none
+   appearance    system (default: each visitor's device), light or dark
+   idle          seconds a session is kept after its browser has gone
+   max_sessions  how many visitors at once (default 200)
+   max_request_mb  the largest event a browser may send, in MB (default 1);
+                 in effect the largest paste into a field
+*/
+
+on startup
+   local tSite, tFolder, tConf, tStackFile, tStack, tFile, tGrid, tGeometry, tIDE, tError, tExtensions, tExternals
+   try
+      set the itemDelimiter to slash
+      put item 1 to -2 of the effective filename of me into tFolder
+      put $HXTWEB_SITE into tSite
+      if tSite is empty then put "/site" into tSite
+      put $HXTWEB_IDELIBS into tIDE
+      if tIDE is empty then put "/opt/hxt/ide" into tIDE
+
+      start using stack (tFolder & "/hxtweb.hyperxtalkscript")
+      put readSettings(tSite & "/app.conf") into tConf
+
+      -- databases, XML and zip, as the IDE has them
+      put $HXTWEB_EXTERNALS into tExternals
+      if tExternals is empty then put "/opt/hxt/externals" into tExternals
+      hxtWebLoadExternals tExternals
+
+      -- the app's own libraries
+      if there is a folder (tSite & "/libs") then
+         repeat for each line tFile in filesIn(tSite & "/libs")
+            if char 1 of tFile is "." then next repeat
+            loadLibrary tSite & "/libs/" & tFile
+         end repeat
+      end if
+
+      -- the stack
+      put tConf["stack"] into tStackFile
+      if tStackFile is empty then
+         repeat for each line tFile in filesIn(tSite)
+            if tFile ends with ".hyperxtalk" or tFile ends with ".livecode" or tFile ends with ".rev" then
+               put tFile into tStackFile
+               exit repeat
+            end if
+         end repeat
+      end if
+      if tStackFile is empty then throw "no stack file found in" && tSite
+      if there is not a file (tSite & "/" & tStackFile) then
+         throw "no stack file found in" && tSite
+      end if
+      -- Widgets are extension modules, and need loading before the stack
+      -- too: any in the app's own extensions/ folder (one folder per
+      -- extension, as the IDE keeps them), then the ones shipped with the
+      -- engine. The app's come first, so the copy sent with the app is the
+      -- one used when the engine has that extension too.
+      put $HXTWEB_EXTENSIONS into tExtensions
+      if tExtensions is empty then put "/opt/hxt/extensions" into tExtensions
+      put tSite & "/extensions" & return before tExtensions
+      hxtWebLoadExtensions tExtensions, hxtWebExtensionsIn(tSite & "/" & tStackFile, tExtensions)
+      
+      -- What the IDE would have provided. These go in before the stack: a
+      -- data grid loaded while its library is missing stays without it.
+      examineFile tSite & "/" & tStackFile, tGrid, tGeometry
+      if tGrid then loadLibrary tIDE & "/revdatagridlibrary.rev"
+      if tGeometry then
+         loadLibrary tIDE & "/revcommonlibrary.livecodescript"
+         loadLibrary tIDE & "/revgeometrylibrary.livecodescript"
+      end if
+      
+      lock messages
+      put the short name of stack (tSite & "/" & tStackFile) into tStack
+      unlock messages
+      
+      if tConf["resize"] is not empty then hxtWebSetResize tConf["resize"]
+      if tConf["appearance"] is not empty then hxtWebSetAppearance tConf["appearance"]
+      if tConf["idle"] is a number then hxtWebSetIdleSeconds tConf["idle"]
+      if tConf["max_sessions"] is a number then hxtWebSetMaxSessions tConf["max_sessions"]
+      if tConf["max_request_mb"] is a number then hxtWebSetMaxRequestMB tConf["max_request_mb"]
+
+      hxtWebStart tStack, 8765
+      if the result is not empty then throw the result
+      -- to stderr: a container's stdout is held back until its buffer fills
+      write "hxtWeb: serving" && tStackFile & " (data grid:" && tGrid & ", geometry:" && tGeometry & ")" & return to stderr
+   catch tError
+      write "hxtWeb: " & tError & return to stderr
+      quit 1
+   end try
+end startup
+
+private command loadLibrary pFile
+   local tName
+   if there is not a file pFile then
+      write "hxtWeb: library not found:" && pFile & return to stderr
+      exit loadLibrary
+   end if
+   if pFile ends with ".lcm" then
+      load extension from file pFile
+      exit loadLibrary
+   end if
+   lock messages
+   put the short name of stack pFile into tName
+   unlock messages
+   -- a script library has to be in use, not just in memory
+   if the scriptOnly of stack tName then start using stack tName
+end loadLibrary
+
+-- Reads "name = value" lines; "#" starts a comment.
+private function readSettings pFile
+   local tConf, tLine
+   if there is not a file pFile then return empty
+   set the itemDelimiter to "="
+   repeat for each line tLine in url ("file:" & pFile)
+      if char 1 of word 1 of tLine is "#" or the number of items in tLine < 2 then next repeat
+      put word 1 to -1 of item 2 to -1 of tLine into tConf[word 1 to -1 of item 1 of tLine]
+   end repeat
+   return tConf
+end readSettings
+
+-- Does the stack have a data grid, and was it laid out with the geometry
+-- manager? Read from the file itself, since the answer is needed before the
+-- stack is loaded: both leave a recognisable name in it.
+private command examineFile pFile, @rGrid, @rGeometry
+   local tData
+   put url ("binfile:" & pFile) into tData
+   put (tData contains "revDataGridLibrary") into rGrid
+   put (tData contains "cREVGeometryCache") into rGeometry
+end examineFile
+
+private function filesIn pFolder
+   local tWas, tList
+   put the defaultFolder into tWas
+   set the defaultFolder to pFolder
+   put the files into tList
+   set the defaultFolder to tWas
+   return tList
+end filesIn

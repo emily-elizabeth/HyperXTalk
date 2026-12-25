@@ -311,6 +311,12 @@ struct __MCGContextLayer
 	
 	uint32_t nesting;
 	
+	// Only on the SVG layer of an SVG context. A single fill or stroke at
+	// less than full opacity needs no layer there: the opacity goes into its
+	// paint. flat_opacity_nesting is the nesting level that began it, or 0.
+	MCGFloat flat_opacity;
+	uint32_t flat_opacity_nesting;
+	
 	int32_t origin_x, origin_y;
 	
 	bool has_effects : 1;
@@ -350,8 +356,14 @@ struct __MCGContext
 	MCGPathRef			path;
 	
 	bool				is_valid;
+	// the base layer's canvas writes SVG (see svgcontext.cpp)
+	bool				is_svg;
 	uint32_t			references;
 };
+
+class SkCanvas;
+SkCanvas *MCGSvgCanvasCreate(uint32_t p_width, uint32_t p_height, MCGFloat p_scale);
+bool MCGSvgCanvasCopyData(SkCanvas *p_canvas, void*& r_bytes, size_t& r_size);
 
 ////////////////////////////////////////////////////////////////////////////////
 
