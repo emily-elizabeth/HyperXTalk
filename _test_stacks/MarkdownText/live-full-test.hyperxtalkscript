@@ -1,0 +1,62 @@
+script "revMdFullTest"
+local sDir, sLog
+
+on snap pName
+   export snapshot from card 1 of stack "mdf" at size 1280,1500 to file (sDir & "/full-" & pName & ".png") as PNG
+end snap
+
+on logLine pText
+   put pText & cr after sLog
+end logLine
+
+on startup
+   put $MDT_DIR into sDir
+   try
+      create invisible stack "mdf"
+      set the rect of stack "mdf" to 0,0,640,750
+      set the defaultStack to "mdf"
+      create field "f"
+      set the rect of field "f" to 10,10,630,740
+      set the textSize of field "f" to 14
+      set the fixedLineHeight of field "f" to false
+      go invisible stack "mdf"
+      choose browse tool
+      set the liveMarkdown of field "f" to true
+      set the text of field "f" to textDecode(URL ("binfile:" & sDir & "/full.md"), "utf8")
+      snap "1-unfocused"
+      -- caret in a table cell (Apples row), inside the bold
+      put lineOffset("| **Apples", the text of field "f") into tRow
+      select after char 6 of line tRow of field "f"
+      snap "2-caret-in-cell"
+      -- caret in the delimiter row
+      select after char 3 of line (tRow - 1) of field "f"
+      snap "3-caret-in-delimiter"
+      -- caret on a bullet and in a fence line and on the rule
+      put lineOffset("- Unordered", the text of field "f") into tItem
+      select before line tItem of field "f"
+      snap "4-caret-on-bullet"
+      -- Return at the end of the second numbered item, then type
+      put lineOffset("2. Second", the text of field "f") into tNum
+      select after line tNum of field "f"
+      type return
+      type "third"
+      logLine "after return in numbered list: [" & line (tNum + 1) of field "f" & "]"
+      type return
+      type return
+      logLine "after return on empty item: [" & line (tNum + 2) of field "f" & "] [" & line (tNum + 3) of field "f" & "]"
+      -- add a row to the table by typing
+      put lineOffset("| Kiwi", the text of field "f") into tKiwi
+      select after line tKiwi of field "f"
+      type return
+      type "| Watermelon, extra large | 2 | 4.50 | **new**"
+      snap "5-typed-wide-row"
+      type " |"
+      focus on nothing
+      snap "6-final-unfocused"
+      logLine "done"
+   catch tErr
+      logLine "ERROR: " & tErr
+   end try
+   put textEncode(sLog, "utf8") into URL ("binfile:" & sDir & "/full-log.txt")
+   quit
+end startup

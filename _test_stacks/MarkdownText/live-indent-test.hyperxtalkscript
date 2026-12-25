@@ -1,0 +1,36 @@
+script "revMdIndentTest"
+local sDir
+on snap pName
+   export snapshot from card 1 of stack "mdf" at size 1000,760 to file (sDir & "/indent-" & pName & ".png") as PNG
+end snap
+on startup
+   put $MDT_DIR into sDir
+   create invisible stack "mdf"
+   set the rect of stack "mdf" to 0,0,500,380
+   set the defaultStack to "mdf"
+   create field "f"
+   set the rect of field "f" to 10,10,490,370
+   set the textSize of field "f" to 14
+   set the fixedLineHeight of field "f" to false
+   go invisible stack "mdf"
+   choose browse tool
+   set the liveMarkdown of field "f" to true
+   put "Plain paragraph before the list." & cr & cr into t
+   put "- Unordered item with enough text that it has to wrap onto a second line in this field" & cr after t
+   put "- Second item" & cr after t
+   put "  - Nested item, also long enough that it wraps onto a second line of the field here" & cr & cr after t
+   put "1. First numbered item that is long enough to wrap onto a second line of the field" & cr after t
+   put "2. Second" & cr after t
+   put "10. Tenth, with a wider number, and long enough to wrap onto a second line too" & cr & cr after t
+   put "> A blockquote with **bold** that is long enough to wrap onto a second line of the field" & cr after t
+   put "> Second quoted line" & cr & cr after t
+   put "Plain paragraph after." after t
+   set the text of field "f" to t
+   select after char 5 of line 1 of field "f"
+   snap "1-caret-elsewhere"
+   select after char 12 of line 11 of field "f"
+   snap "2-caret-in-quote"
+   select before line 3 of field "f"
+   snap "3-caret-on-bullet"
+   quit
+end startup

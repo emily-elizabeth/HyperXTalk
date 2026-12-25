@@ -324,6 +324,11 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #define F_INHERIT_FSIZE	        (1UL << 25)
 #define F_INHERIT_FSTYLE        (1UL << 26)
 
+// Live Markdown (not persistent): the block is Markdown markup, and whether it
+//   is currently hidden (laid out with no width and not drawn).
+#define F_MD_MARKUP             (1UL << 12)
+#define F_MD_HIDDEN             (1UL << 13)
+
 #define F_HILITED               (1UL << 27)
 #define F_VISITED               (1UL << 28)
 #define F_HAS_UNICODE           (1UL << 29)

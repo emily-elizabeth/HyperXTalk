@@ -1,0 +1,28 @@
+script "revMdCodeBgTest"
+local sDir
+on snap pName
+   export snapshot from card 1 of stack "mdf" at size 1000,560 to file (sDir & "/codebg-" & pName & ".png") as PNG
+end snap
+on startup
+   put $MDT_DIR into sDir
+   create invisible stack "mdf"
+   set the rect of stack "mdf" to 0,0,500,280
+   set the defaultStack to "mdf"
+   create field "f"
+   set the rect of field "f" to 10,10,490,270
+   set the textSize of field "f" to 14
+   set the fixedLineHeight of field "f" to false
+   go invisible stack "mdf"
+   choose browse tool
+   set the liveMarkdown of field "f" to true
+   set the text of field "f" to "A `code span`, a ``code span with a ` backtick``, and a [link to example](https://example.com)." & cr & "```" & cr & "fenced code block" & cr & "    with indented line and **no styling**" & cr & "```" & cr & "Text between" & cr & cr & "    indented code line one" & cr & "    indented code line two" & cr & cr & "Text after"
+   select after line 11 of field "f"
+   snap "1-caret-outside"
+   select after char 8 of line 1 of field "f"
+   snap "2-selection-in-code"
+   set the backgroundColor of field "f" to "30,30,32"
+   set the textColor of field "f" to "230,230,230"
+   select after char 4 of line 3 of field "f"
+   snap "3-dark"
+   quit
+end startup

@@ -1,0 +1,37 @@
+script "revMdLinkTest"
+local sDir, sLog
+on logLine pText
+   put pText & cr after sLog
+end logLine
+on startup
+   put $MDT_DIR into sDir
+   try
+      create invisible stack "mdf"
+      set the rect of stack "mdf" to 0,0,500,200
+      set the defaultStack to "mdf"
+      create field "f"
+      set the rect of field "f" to 10,10,490,190
+      set the fixedLineHeight of field "f" to false
+      set the script of field "f" to "on linkClicked pLink" & cr & "set the cClicked of me to pLink" & cr & "end linkClicked"
+      go invisible stack "mdf"
+      choose browse tool
+      set the liveMarkdown of field "f" to true
+      set the text of field "f" to "A [link to example](https://example.com/page) and [a **bold** one](mailto:someone@example.com)."
+      put the formattedHeight of field "f" into tDummy
+      logLine "linkText of char 5: [" & the linkText of char 5 of field "f" & "]"
+      logLine "linkText of char 52: [" & the linkText of char 52 of field "f" & "]"
+      logLine "linkText of char 58 (bold part): [" & the linkText of char 58 of field "f" & "]"
+      logLine "linkText of char 1 (plain): [" & the linkText of char 1 of field "f" & "]"
+      -- click on the first link with the field locked
+      set the lockText of field "f" to true
+      put the formattedRect of char 8 to 9 of field "f" into tRect
+      logLine "rect of link chars: " & tRect
+      put (item 1 of tRect + 3) & comma & ((item 2 of tRect + item 4 of tRect) div 2) into tPoint
+      click at tPoint
+      logLine "locked click reported: [" & the cClicked of field "f" & "]"
+   catch tErr
+      logLine "ERROR: " & tErr
+   end try
+   put textEncode(sLog, "utf8") into URL ("binfile:" & sDir & "/link-log.txt")
+   quit
+end startup

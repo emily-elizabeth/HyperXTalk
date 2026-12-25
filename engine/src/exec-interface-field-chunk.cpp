@@ -1494,6 +1494,13 @@ void MCField::SetRtfTextOfCharChunk(MCExecContext& ctxt, uint32_t p_part_id, int
 
 void MCField::GetMarkdownTextOfCharChunk(MCExecContext& ctxt, uint32_t p_part_id, int32_t p_start, int32_t p_finish, MCStringRef& r_value)
 {
+    // A live Markdown field holds Markdown as its text, so the two are the same.
+    if (getlivemarkdown())
+    {
+        GetTextOfCharChunk(ctxt, p_part_id, p_start, p_finish, r_value);
+        return;
+    }
+
     if (exportasmarkdowntext(p_part_id, p_start, p_finish, r_value))
         return;
 
@@ -1502,6 +1509,13 @@ void MCField::GetMarkdownTextOfCharChunk(MCExecContext& ctxt, uint32_t p_part_id
 
 void MCField::SetMarkdownTextOfCharChunk(MCExecContext& ctxt, uint32_t p_part_id, int32_t p_start, int32_t p_finish, MCStringRef p_value)
 {
+    // A live Markdown field holds Markdown as its text, so the two are the same.
+    if (getlivemarkdown())
+    {
+        SetTextOfCharChunk(ctxt, p_part_id, p_start, p_finish, p_value);
+        return;
+    }
+
     state |= CS_NO_FILE;
     setparagraphs(importmarkdowntext(p_value), p_part_id, p_start, p_finish);
     state &= ~CS_NO_FILE;

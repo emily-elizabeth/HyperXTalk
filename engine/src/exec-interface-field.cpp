@@ -946,6 +946,13 @@ void MCField::SetRtfText(MCExecContext& ctxt, uint32_t part, MCStringRef p_text)
 
 void MCField::GetMarkdownText(MCExecContext& ctxt, uint32_t part, MCStringRef& r_text)
 {
+	// A live Markdown field holds Markdown as its text, so the two are the same.
+	if (getlivemarkdown())
+	{
+		GetText(ctxt, part, r_text);
+		return;
+	}
+
 	if (exportasmarkdowntext(part, 0, INT32_MAX, r_text))
 		return;
 
@@ -954,6 +961,13 @@ void MCField::GetMarkdownText(MCExecContext& ctxt, uint32_t part, MCStringRef& r
 
 void MCField::SetMarkdownText(MCExecContext& ctxt, uint32_t part, MCStringRef p_text)
 {
+	// A live Markdown field holds Markdown as its text, so the two are the same.
+	if (getlivemarkdown())
+	{
+		SetText(ctxt, part, p_text);
+		return;
+	}
+
 	setmarkdown(part, p_text);
 }
 
@@ -1826,6 +1840,40 @@ void MCField::SetEffectiveRectangle(MCExecContext& ctxt, MCRectangle p_rect)
 {
     MCObject::SetEffectiveRectangle(ctxt, p_rect);
     Redraw(true, textx, texty);
+}
+
+void MCField::GetLiveMarkdown(MCExecContext& ctxt, bool& r_setting)
+{
+    r_setting = m_live_markdown;
+}
+
+void MCField::SetLiveMarkdown(MCExecContext& ctxt, bool p_setting)
+{
+    if (m_live_markdown == p_setting)
+        return;
+    
+    m_live_markdown = p_setting;
+    
+    // The styling of every paragraph is either derived from its text now, or
+    // dropped again.
+    MCParagraph *t_paragraph = paragraphs;
+    if (t_paragraph != nil)
+    {
+        do
+        {
+            if (!p_setting)
+                t_paragraph -> mdclear();
+            t_paragraph -> layoutchanged();
+            t_paragraph = t_paragraph -> next();
+        }
+        while (t_paragraph != paragraphs);
+    }
+    
+    if (opened)
+    {
+        do_recompute(true);
+        layer_redrawall();
+    }
 }
 
 void MCField::GetVerticalTextAlign(MCExecContext& ctxt, intenum_t& r_align)

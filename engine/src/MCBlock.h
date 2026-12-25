@@ -73,6 +73,11 @@ protected:
     coord_t m_justify_extra;
     findex_t m_justify_start;
     findex_t m_justify_end;
+    // Live Markdown: an explicit width for the block (a table cell boundary),
+    //   or -1; and a character to draw in place of the block's text (a list
+    //   bullet), or 0.
+    coord_t m_md_width;
+    unichar_t m_md_glyph;
     uint2 visual_index;     // Visual ordering index from left to right
     uint8_t direction_level;
 
@@ -202,6 +207,37 @@ public:
 	
 	// MW-2012-01-26: [[ FlaggedField ]] Returns whether the given block has the
 	//   'flagged' status set.
+	// Live Markdown: mark the block as markup and say whether it is hidden.
+	void setmarkup(bool p_markup, bool p_hidden)
+	{
+		flags &= ~(F_MD_MARKUP | F_MD_HIDDEN);
+		if (p_markup)
+			flags |= F_MD_MARKUP;
+		if (p_markup && p_hidden)
+			flags |= F_MD_HIDDEN;
+		width = 0;
+	}
+	// Live Markdown: give the block an explicit width; its text is not drawn.
+	void setmdwidth(coord_t p_width)
+	{
+		m_md_width = p_width;
+		width = 0;
+	}
+	// Live Markdown: draw the given character in place of the block's text.
+	void setmdglyph(unichar_t p_glyph)
+	{
+		m_md_glyph = p_glyph;
+		width = 0;
+	}
+	bool ismdspecial(void) const
+	{
+		return m_md_width >= 0 || m_md_glyph != 0;
+	}
+	bool ishiddenmarkup(void) const
+	{
+		return (flags & F_MD_HIDDEN) != 0;
+	}
+
 	bool getflagged(void) const
 	{
 		return (flags & F_FLAGGED) != 0;

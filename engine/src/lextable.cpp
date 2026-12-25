@@ -1213,6 +1213,7 @@ const LT factor_table[] =
 		{"listindex", TT_PROPERTY, P_LIST_INDEX},
 		{"listregistry", TT_FUNCTION, F_LIST_REGISTRY},
 		{"liststyle", TT_PROPERTY, P_LIST_STYLE},
+        {"livemarkdown", TT_PROPERTY, P_LIVE_MARKDOWN},
         {"liveresizing", TT_PROPERTY, P_LIVE_RESIZING},
         {"ln", TT_FUNCTION, F_LN},
         {"ln1", TT_FUNCTION, F_LN1},
