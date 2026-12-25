@@ -8008,18 +8008,28 @@ end revIDENewSubstackOfStack
 
 on revIDEActionOpenStack
    # Popup a file choose
-   revIDEAnswerFileWithTypes "stack,all"
+   local tTypesA
+   put __answerGetTypeString("stack") into tTypesA[1]
+   if the platform is not "MacOS" then
+      -- Only macOS shows a project as a single item. Elsewhere it is an ordinary
+      -- folder, and the user opens the JSON file inside it.
+      replace "hyperxtalk_project" with "hyperxtalk_project,json" in tTypesA[1]
+   end if
+   put __answerGetTypeString("all") into tTypesA[2]
+   revIDEAnswerFile "stack", empty, empty, tTypesA
    
    # Get the path of to the file
    local tStackFilePaths
    put the result into tStackFilePaths
    
    repeat for each line tStackFilePath in tStackFilePaths
-      -- Route .hyperxtalk_project to the project loader
-      if tStackFilePath ends with ".hyperxtalk_project" then
+      -- Route projects to the project loader, which reports a JSON file that
+      -- is not a project
+      if tStackFilePath ends with ".hyperxtalk_project" or tStackFilePath ends with ".json" then
          local tProjectFilePath
          if there is a file tStackFilePath then
-            -- Windows / Linux: user opened the JSON file directly
+            -- Windows / Linux: user opened the JSON file directly (or, in a
+            -- project saved by an older version, a .hyperxtalk_project file)
             put tStackFilePath into tProjectFilePath
          else
             -- macOS: user selected the package folder; construct the inner JSON path
