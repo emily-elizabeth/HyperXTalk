@@ -237,7 +237,14 @@ on revCheckQuit
    
    global gREVMessageDispatch
    repeat for each line l in gREVMessageDispatch["revShutDown"]
-      send "revShutDown" to this cd of stack l
+      # A stack that asked for the message may be gone by now, or have
+      # another name (a plugin standing in for the Tools palette takes
+      # the name "revTools" and gives it up when closed). That must not
+      # stop the IDE from quitting.
+      try
+         send "revShutDown" to this cd of stack l
+      catch tShutDownError
+      end try
    end repeat
    
    local tPalettes
